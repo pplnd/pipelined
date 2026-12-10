@@ -11,3 +11,5 @@
 - [ ] New modules include a guide, a sidebar entry, and a `size-limit` budget.
 - [ ] `pnpm size:update` was run when bundle sizes changed, and the diff was reviewed.
 - [ ] Performance-sensitive changes include benchmark results.
+- [ ] Every commit carries a `Signed-off-by` trailer matching its author (`git commit -s`,
+      [DCO](DCO)).

@@ -49,6 +49,21 @@ jobs:
           echo "docs=$DOCS" >> $GITHUB_OUTPUT
           echo "deps=$DEPS" >> $GITHUB_OUTPUT
 
+  dco:
+    name: DCO Sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify Signed-off-by trailers
+        run: node scripts/check-dco.ts "origin/${{ github.base_ref }}"
+
   verify-code:
     name: Code Verification
     needs: changes
@@ -106,7 +121,7 @@ jobs:
 
   ci-gate:
     name: CI Status Gate
-    needs: [changes, verify-code, verify-docs, dependency-review]
+    needs: [changes, dco, verify-code, verify-docs, dependency-review]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -116,6 +131,7 @@ jobs:
         run: |
           echo "Summary of dependent job states:"
           echo "changes: ${{ needs.changes.result }}"
+          echo "dco: ${{ needs.dco.result }}"
           echo "verify-code: ${{ needs.verify-code.result }}"
           echo "verify-docs: ${{ needs.verify-docs.result }}"
           echo "dependency-review: ${{ needs.dependency-review.result }}"

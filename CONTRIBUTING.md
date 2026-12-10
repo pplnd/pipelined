@@ -111,8 +111,33 @@ If you do not use [mise](https://mise.jdx.dev/), install the same Node and pnpm 
 The [module authoring guide](docs/src/content/docs/contributing/modules.md) explains the structure,
 naming rules, and the exact new-module checklist.
 
+## Sign off your commits
+
+Every commit in a pull request must carry a `Signed-off-by` trailer that certifies the
+[Developer Certificate of Origin](DCO) (DCO 1.1). The trailer email must match the commit author:
+
+```text
+Signed-off-by: Ada Lovelace <ada@example.com>
+```
+
+The sign-off is a statement that you wrote the change or have the right to submit it under the
+project license. It is not a cryptographic signature; commit signing with GPG or SSH is separate.
+
+Git adds the trailer for you:
+
+```sh
+git commit -s                     # sign off a new commit
+git commit --amend -s             # sign off the most recent commit
+git rebase --signoff origin/main  # sign off every commit on the branch
+```
+
+The CI DCO check verifies each commit in the pull request. Commits made through the GitHub web
+interface are signed off automatically, and bot accounts are exempt. Pull requests are
+rebase-merged, so every sign-off is preserved in `main` history.
+
 ## Before you open a pull request
 
+- Every commit is signed off (`git commit -s`); see [Sign off your commits](#sign-off-your-commits).
 - For code changes, run `pnpm check:pr`.
 - For docs-only changes, run `pnpm check:docs`.
 - If a bundle size changed, run `pnpm size:update` and review the diff.
@@ -132,4 +157,4 @@ naming rules, and the exact new-module checklist.
 
 This project follows the [Code of Conduct](CODE_OF_CONDUCT.md). Security reports go through
 [SECURITY.md](SECURITY.md), not public issues. Contributions are accepted under the repository's
-BSD-3-Clause license.
+BSD-3-Clause license and certified through the [Developer Certificate of Origin](DCO).

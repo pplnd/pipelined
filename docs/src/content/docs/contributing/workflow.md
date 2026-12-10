@@ -67,6 +67,9 @@ claim a performance win without a benchmark.
 - Keep one concern per pull request. A focused change is easier to review and revert.
 - Use a short imperative subject. The repository history uses prefixes such as `feat:`, `fix:`,
   `docs:`, and `test:`.
+- Sign off every commit (`git commit -s`). CI rejects commits without a `Signed-off-by` trailer
+  matching the commit author; pull requests are rebase-merged, so the trailer stays in `main`. See
+  the [Developer Certificate of Origin](https://github.com/pplnd/pipelined/blob/main/DCO).
 - Link the issue for a public API change or a new module.
 - Do not edit the package version. Maintainers handle releases.
 
@@ -78,6 +81,7 @@ suite, because guide snippets compile against `src` and the API reference is gen
 
 | Job                        | What it runs                                                                          |
 | :------------------------- | :------------------------------------------------------------------------------------ |
+| DCO Sign-off               | Verifies the `Signed-off-by` trailer on every commit in a pull request.               |
 | Code Verification          | `pnpm check`, `pnpm build`, and `pnpm test:coverage`.                                 |
 | Documentation Verification | `pnpm check:docs`: formatting, bundle metadata, links, snippets, and the Astro build. |
 
