@@ -115,10 +115,14 @@ export const Logged = {
 	 * ); // { value: 42, log: ["STEP 1", "STEP 2"] }
 	 * ```
 	 */
-	mapLog: <L1, L2>(transform: (logEntry: L1) => L2) => <A = never>(logged: Logged<L1, A>): Logged<L2, A> => ({
-		value: logged.value,
-		log: logged.log.map(transform),
-	}),
+	mapLog: <L1, L2>(transform: (logEntry: L1) => L2) => <A = never>({ value, log }: Logged<L1, A>): Logged<L2, A> => {
+		const n = log.length;
+		const mapped = new Array<L2>(n);
+		for (let i = 0; i < n; i++) {
+			mapped[i] = transform(log[i]);
+		}
+		return { value, log: mapped };
+	},
 
 	/**
 	 * Sequences two `Logged` computations, concatenating their logs in order.

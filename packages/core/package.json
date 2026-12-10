@@ -313,7 +313,7 @@
 			"name": "Logged",
 			"import": "{ Logged }",
 			"path": "dist/index.mjs",
-			"limit": "300 B",
+			"limit": "320 B",
 			"gzip": true
 		},
 		{
