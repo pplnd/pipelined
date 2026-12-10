@@ -60,13 +60,19 @@ export function useActor<States extends { readonly kind: string; }, Events exten
 	equality: (left: S, right: S) => boolean = Object.is,
 ): UseActorResult<States, Events, S> {
 	// Whole-state binding reads the snapshot directly; sliced binding consults a projection
-	// cache keyed on the store snapshot reference — an equality-matched slice returns the
-	// previously selected reference, so useSyncExternalStore's Object.is check bails out of
-	// the re-render. Both shapes share one unconditional hook sequence: the React Compiler's
+	// cache keyed on the selector identity and the store snapshot reference — an
+	// equality-matched slice returns the previously selected reference, so
+	// useSyncExternalStore's Object.is check bails out of the re-render. The selector key
+	// matters: a per-render selector closure (a projection hoisted over a changing prop) must
+	// re-derive the slice even though the store snapshot is unchanged, or the render would
+	// show the previous selector's value. Both shapes share one unconditional hook sequence:
+	// the React Compiler's
 	// static analysis rejects conditionally-called hook functions, so the dispatch lives
 	// inside getSnapshot. The single `as S` below is the overload-dispatch seam — the public
 	// overloads keep every call site's typing exact.
-	const cacheRef = useRef<{ readonly source: States; readonly selected: S; } | null>(null);
+	const cacheRef = useRef<
+		{ readonly selector: (state: States) => S; readonly source: States; readonly selected: S; } | null
+	>(null);
 	const getSnapshot = useCallback((): S => {
 		const source = actor.getState();
 		if (selector === undefined) {
@@ -75,17 +81,17 @@ export function useActor<States extends { readonly kind: string; }, Events exten
 			return source as unknown as S;
 		}
 		const cache = cacheRef.current;
-		if (cache !== null && cache.source === source) {
+		if (cache !== null && cache.selector === selector && cache.source === source) {
 			return cache.selected;
 		}
 		const selected = selector(source);
 		if (cache !== null && equality(cache.selected, selected)) {
 			// Keep the previously selected reference stable so React's Object.is check bails
 			// out of the re-render.
-			cacheRef.current = { source, selected: cache.selected };
+			cacheRef.current = { selector, source, selected: cache.selected };
 			return cache.selected;
 		}
-		cacheRef.current = { source, selected };
+		cacheRef.current = { selector, source, selected };
 		return selected;
 	}, [actor, selector, equality]);
 	const state = useSyncExternalStore(actor.subscribe, getSnapshot, getSnapshot);

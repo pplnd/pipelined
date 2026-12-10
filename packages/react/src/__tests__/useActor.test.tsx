@@ -69,6 +69,23 @@ test("useActor: projects a slice and skips re-renders for untouched slices", () 
 	expect(result.current.state).toBe("intel");
 });
 
+test("useActor: follows a selector that changed with the render (prop-driven projection)", () => {
+	const actor = buildActor();
+	let observed: string | null = null;
+	function Slice({ tab }: { readonly tab: "cpu" | "psu"; }) {
+		const { state } = useActor(actor, (s) => ("build" in s.value ? s.value.build[tab] : null));
+		observed = state;
+		return null;
+	}
+	const { rerender } = render(<Slice tab="cpu" />);
+	expect(observed).toBe("amd");
+
+	// The new tab passes a new selector closure: the projection must re-derive from the
+	// current selector even though no actor transition happened in between.
+	rerender(<Slice tab="psu" />);
+	expect(observed).toBe("650w");
+});
+
 test("useActor: custom equality keeps the slice stable across value-semantic changes", () => {
 	const actor = buildActor();
 	const { result } = renderHook(() =>
