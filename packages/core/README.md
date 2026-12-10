@@ -1,7 +1,7 @@
 # pipelined (@pplnd/core)
 
 [![npm](https://img.shields.io/npm/v/@pplnd/core?style=for-the-badge&color=000&logo=npm&label&logoColor=fff)](https://www.npmjs.com/package/@pplnd/core)
-[![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/pplnd/core/ci.yml?style=for-the-badge&color=000&logo=githubactions&label&logoColor=fff)](https://github.com/pplnd/core/actions/workflows/ci.yml)
+[![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/pplnd/pipelined/ci.yml?branch=main&style=for-the-badge&color=000&logo=githubactions&label&logoColor=fff)](https://github.com/pplnd/pipelined/actions/workflows/ci.yml)
 [![Codecov](https://img.shields.io/codecov/c/github/pplnd/core?style=for-the-badge&color=000&logo=codecov&label&logoColor=fff)](https://app.codecov.io/github/pplnd/core)
 
 Typed errors, explicit optional values, and composable pipelines for TypeScript.
@@ -392,12 +392,15 @@ results.
 
 ## Contributing
 
-Contributions of every size are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) or the
-[contributor handbook](docs/src/content/docs/contributing/index.md). It covers setup, the local
-commands, testing, module authoring, and guide writing.
+Contributions of every size are welcome. Start with the
+[contributor handbook](https://github.com/pplnd/pipelined/blob/main/CONTRIBUTING.md) or the
+[contributor docs](https://pplnd.dev/contributing/). It covers setup, the local commands, testing,
+module authoring, and guide writing.
 
-Participation follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues through
-[SECURITY.md](SECURITY.md), not public issues.
+Participation follows the
+[Code of Conduct](https://github.com/pplnd/pipelined/blob/main/CODE_OF_CONDUCT.md). Report security
+issues through [SECURITY.md](https://github.com/pplnd/pipelined/blob/main/SECURITY.md), not public
+issues.
 
 ## License
 
