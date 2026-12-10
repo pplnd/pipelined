@@ -11,9 +11,8 @@ concurrency.
 
 Peer dependencies: `react >= 19` and `@pplnd/core`. Zero runtime dependencies.
 
-> **Status:** not published yet. The hooks live in this repository
-> ([`packages/react`](https://github.com/pplnd/pipelined/tree/main/packages/react)) and are
-> documented on [pplnd.dev](https://pplnd.dev/guides/react-bindings/).
+> **Install:** `npm install @pplnd/react`. The hooks are documented on
+> [pplnd.dev](https://pplnd.dev/guides/react-bindings/).
 
 ## Example: a fallible load
 

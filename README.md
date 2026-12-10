@@ -77,7 +77,7 @@ Every module follows the same conventions: a plain object with a `kind` field, `
 | Package        | Location         | What it is                                                                                                             |
 | -------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `@pplnd/core`  | `packages/core`  | Typed errors (`Result`), optional values (`Maybe`), async and stateful engines (`Task`, `Op`, `Machine`), data helpers |
-| `@pplnd/react` | `packages/react` | React hooks that bind the core engines to the component lifecycle — not published yet                                  |
+| `@pplnd/react` | `packages/react` | React hooks that bind the core engines to the component lifecycle                                                      |
 | `@pplnd/docs`  | `docs`           | The documentation site at [pplnd.dev](https://pplnd.dev/)                                                              |
 
 The complete module index, four worked examples, and the per-module bundle sizes live in the
