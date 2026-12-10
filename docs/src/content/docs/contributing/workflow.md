@@ -103,6 +103,17 @@ If a check fails, reproduce it with the matching local command before pushing ag
 
 ## Versioning and releases
 
-The project is pre-1.0. Maintainers bump versions and publish from a tag; contributors do not edit
-`package.json` version fields. Breaking API changes are allowed when they remove a concrete defect
-or materially improve the developer experience, but they need an issue and a migration note.
+`@pplnd/core` carries the release version: a `vX.Y.Z` tag must match `packages/core/package.json`,
+and CI rejects a tag that disagrees with it. `@pplnd/react` starts its published history at the
+`0.0.0-stage` pre-release, staged under the `stage` dist-tag, and joins the stable line when a
+release adopts the tag version in its manifest. The root manifest is private and versionless, so the
+published manifests are the only sources of truth.
+
+To cut a release, a maintainer sets the version in the manifests that ship, commits, and pushes a
+`vX.Y.Z` tag. The publish workflow validates the tag, packs each workspace package, and stages them
+on npm with provenance: stable versions under `latest`, the react pre-release under `stage`. A
+maintainer then approves the staged packages with 2FA, approving `@pplnd/core` before `@pplnd/react`
+so the pre-release peer dependency resolves. Install the pre-release with
+`npm install @pplnd/react@stage`. Contributors do not edit version fields. Breaking API changes are
+allowed when they remove a concrete defect or materially improve the developer experience, but they
+need an issue and a migration note.

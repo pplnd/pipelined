@@ -26,14 +26,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
 
-      - name: Check tag matches package.json version
+      # @pplnd/core carries the release version, so the tag must match it exactly. @pplnd/react
+      # starts its published history at the 0.0.0-stage pre-release and adopts the tag version
+      # when it joins the stable line. The root manifest is private and versionless on purpose.
+      - name: Resolve release plan
+        id: plan
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          TAG=${GITHUB_REF_NAME#v}
-          VERSION=$(node -e "console.log(require('./package.json').version)")
-          if [ "$TAG" != "$VERSION" ]; then
-            echo "Tag $TAG does not match package.json version $VERSION"
-            exit 1
-          fi
+          node -e '
+            const fs = require("node:fs");
+            const tag = process.env.TAG.replace(/^v/, "");
+            const read = (path) => JSON.parse(fs.readFileSync(path, "utf8"));
+            const core = read("packages/core/package.json");
+            const react = read("packages/react/package.json");
+            const preRelease = "0.0.0-stage";
+            const errors = [];
+            if (core.version !== tag) {
+              errors.push(`packages/core/package.json has version ${core.version}; the tag says ${tag}`);
+            }
+            if (react.version !== tag && react.version !== preRelease) {
+              errors.push(`packages/react/package.json has version ${react.version}; expected ${tag} or ${preRelease}`);
+            }
+            if (errors.length > 0) {
+              for (const error of errors) console.error(error);
+              process.exit(1);
+            }
+            const channel = react.version === tag ? "latest" : "stage";
+            console.log(`@pplnd/core@${core.version} -> latest`);
+            console.log(`@pplnd/react@${react.version} -> ${channel}`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `react_channel=${channel}\nreact_version=${react.version}\n`);
+          '
 
       - name: Get pnpm store directory
         shell: bash
@@ -50,31 +73,65 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
-      - name: Stage package on npm registry
-        run: npm stage publish --provenance --access public
+      # pnpm substitutes workspace: ranges in the packed manifest; npm never does. Both packages
+      # are packed so the staged artifacts match what a consumer installs.
+      - name: Pack workspace packages
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          pnpm --filter @pplnd/core pack --pack-destination "$GITHUB_WORKSPACE/artifacts"
+          pnpm --filter @pplnd/react pack --pack-destination "$GITHUB_WORKSPACE/artifacts"
+
+      # Trusted publishing authenticates through the GitHub OIDC token; no npm token is stored.
+      # Pre-releases go to their own dist-tag so a plain install never picks them up.
+      - name: Stage packages on npm registry
+        env:
+          REACT_CHANNEL: ${{ steps.plan.outputs.react_channel }}
+          REACT_VERSION: ${{ steps.plan.outputs.react_version }}
+        run: |
+          npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-core-*.tgz --provenance --access public --tag latest
+          if [ "$REACT_CHANNEL" = "stage" ]; then
+            if npm view "@pplnd/react@$REACT_VERSION" version >/dev/null 2>&1; then
+              echo "@pplnd/react@$REACT_VERSION is already published; skipping its staging step"
+            elif ! npm view "@pplnd/react" version >/dev/null 2>&1; then
+              # Trusted publishing cannot authenticate a package that does not exist yet.
+              echo "::notice title=React bootstrap required::@pplnd/react is not on the registry. Run the Bootstrap React Release workflow, approve the staged pre-release with 2FA, then re-tag to stage later versions."
+            else
+              npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz --provenance --access public --tag stage
+            fi
+          else
+            npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz --provenance --access public --tag latest
+          fi
 
       - name: Output staging summary
         if: success()
+        env:
+          REACT_CHANNEL: ${{ steps.plan.outputs.react_channel }}
+          REACT_VERSION: ${{ steps.plan.outputs.react_version }}
         run: |
-          PKG=$(node -e "console.log(require('./package.json').name)")
-          VERSION=$(node -e "console.log(require('./package.json').version)")
-          cat << EOF >> "$GITHUB_STEP_SUMMARY"
-          ### 📦 npm Staged Release: \`$PKG@$VERSION\`
-
-          Package version was submitted to the npm staging queue with Sigstore provenance.
-
-          #### Maintainer Promotion Required (2FA):
-          Staged releases remain non-public until approved by a package maintainer.
-
-          1. **Inspect staged package**:
-             \`\`\`sh
-             npm stage list $PKG
-             npm stage view <stage-id>
-             \`\`\`
-          2. **Approve release (prompts for 2FA)**:
-             \`\`\`sh
-             npm stage approve <stage-id>
-             \`\`\`
-          3. **Web UI Approval**:
-             Visit [\`npmjs.com/package/$PKG\`](https://www.npmjs.com/package/$PKG) under the **Staged Packages** tab.
-          EOF
+          node -e '
+            const fs = require("node:fs");
+            const core = JSON.parse(fs.readFileSync("packages/core/package.json", "utf8"));
+            const react = JSON.parse(fs.readFileSync("packages/react/package.json", "utf8"));
+            const rows = [`- \`${core.name}@${core.version}\` (latest)`];
+            rows.push(
+              process.env.REACT_CHANNEL === "latest"
+                ? `- \`${react.name}@${react.version}\` (latest)`
+                : `- \`${react.name}@${process.env.REACT_VERSION}\` (stage; skipped if already published, or pending the Bootstrap React Release workflow)`,
+            );
+            const summary = [
+              "### 📦 npm Staged Release",
+              "",
+              ...rows,
+              "",
+              "Every staged package carries Sigstore provenance.",
+              "",
+              "#### Maintainer Promotion Required (2FA)",
+              "",
+              "Staged releases remain non-public until approved by a package maintainer.",
+              "",
+              "1. Inspect a staged package: `npm stage list <package>` then `npm stage view <stage-id>`.",
+              "2. Approve @pplnd/core first, then @pplnd/react, with `npm stage approve <stage-id>` (2FA prompt).",
+              "3. Alternatively, approve from the package page on npmjs.com under the Staged Packages tab.",
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+          '

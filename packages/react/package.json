@@ -1,6 +1,6 @@
 {
 	"name": "@pplnd/react",
-	"version": "0.0.0",
+	"version": "0.0.0-stage",
 	"description": "React bindings for @pplnd/core: hooks that bind Op managers, machine actors, event buses, and fallible loads to the component lifecycle",
 	"homepage": "https://pplnd.dev/",
 	"bugs": {
