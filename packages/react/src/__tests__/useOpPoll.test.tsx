@@ -1,5 +1,6 @@
 import { Deferred, Duration, Op, Result, type Task } from "@pplnd/core";
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { StrictMode } from "react";
 import { expect, test, vi } from "vitest";
 import { useOp } from "../useOp.ts";
 import { useOpPoll } from "../useOpPoll.ts";
@@ -102,4 +103,30 @@ test("useOpPoll: composes with useOp — polled runs drive the state union", asy
 		await Promise.resolve();
 	});
 	expect(Op.Outcome.is.ok(result.current.state)).toBe(true);
+});
+
+test("useOpPoll: StrictMode double mount leaves exactly one polling schedule", () => {
+	vi.useFakeTimers();
+	const { manager, load } = managerUnderTest();
+	function Panel() {
+		useOpPoll(manager, { every: Duration.milliseconds(50) }, "u_1");
+		return null;
+	}
+	const { unmount } = render(
+		<StrictMode>
+			<Panel />
+		</StrictMode>,
+	);
+	const runsAtMount = load.count();
+
+	vi.advanceTimersByTime(150);
+	// One live schedule adds three repeats; a second surviving schedule (or a zombie
+	// first-mount timer) would add more.
+	expect(load.count() - runsAtMount).toBe(3);
+
+	unmount();
+	vi.advanceTimersByTime(500);
+	expect(load.count()).toBe(runsAtMount + 3);
+
+	vi.useRealTimers();
 });

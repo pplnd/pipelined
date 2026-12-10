@@ -141,3 +141,30 @@ test("useMachine: send is a stable identity across re-renders", () => {
 	rerender();
 	expect(result.current.send).toBe(send);
 });
+
+test("useMachine: send after unmount queues without touching the aborted actor", () => {
+	const exits: number[] = [];
+	const exitingMachine = Machine.make<Machine.State<"counting", { readonly n: number; }>, CountingEvents>({
+		counting: {
+			exit: () => {
+				exits.push(1);
+			},
+			on: { BUMP: ({ value }) => Machine.state("counting", { n: value.n + 1 }) },
+		},
+	});
+	const { result, unmount } = renderHook(() =>
+		useMachine(exitingMachine, { initial: Machine.state("counting", { n: 1 }) })
+	);
+	unmount();
+	expect(exits).toHaveLength(1);
+
+	let returned: ReturnType<typeof result.current.send> | undefined;
+	act(() => {
+		returned = result.current.send({ kind: "BUMP", value: undefined });
+	});
+	// The event lands in the pre-start queue and is never delivered: the actor was aborted
+	// with the component, so the send resolves to the frozen initial state untouched.
+	expect(exits).toHaveLength(1);
+	expect(returned?.kind).toBe("counting");
+	expect(returned?.kind === "counting" ? returned.value.n : null).toBe(1);
+});

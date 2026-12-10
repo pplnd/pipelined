@@ -1,5 +1,6 @@
 import { Deferred, Op, Result, type Task } from "@pplnd/core";
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { StrictMode } from "react";
 import { expect, test } from "vitest";
 import { useOp } from "../useOp.ts";
 
@@ -171,4 +172,29 @@ test("useOp: renders Queued with its position under a queue strategy", async () 
 		await Promise.resolve();
 	});
 	expect(okValue(result.current.state)).toBe(2);
+});
+
+test("useOp: StrictMode double mount keeps the surviving subscription delivering", async () => {
+	const { manager, load } = managerUnderTest();
+	let observedKind = "";
+	function Probe() {
+		const { state } = useOp(manager);
+		observedKind = state.kind;
+		return null;
+	}
+	render(
+		<StrictMode>
+			<Probe />
+		</StrictMode>,
+	);
+	expect(observedKind).toBe("Idle");
+
+	await act(async () => {
+		void manager.run("u_1");
+		load.resolve(42);
+		await Promise.resolve();
+	});
+	// The mount-paired subscribe/unsubscribe cycle leaves exactly one listener, and it is
+	// the live one: the settled transition reaches the component.
+	expect(observedKind).toBe("OpOk");
 });

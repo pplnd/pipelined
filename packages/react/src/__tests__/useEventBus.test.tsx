@@ -1,5 +1,6 @@
 import { EventBus, type EventBus as EventBusType } from "@pplnd/core";
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { StrictMode } from "react";
 import { expect, test } from "vitest";
 import { useEventBus } from "../useEventBus.ts";
 
@@ -107,4 +108,28 @@ test("useEventBus: does not replay events emitted before mount", () => {
 		useEventBus(t.bus, "itemAdded", (payload) => t.added.push(payload));
 	});
 	expect(t.added).toStrictEqual([]);
+});
+
+test("useEventBus: StrictMode double mount leaves exactly one subscription delivering", () => {
+	const t = busUnderTest();
+	function Badge() {
+		useEventBus(t.bus, "itemAdded", (payload) => t.added.push(payload));
+		return null;
+	}
+	const { unmount } = render(
+		<StrictMode>
+			<Badge />
+		</StrictMode>,
+	);
+
+	act(() => {
+		t.emitAdded("a");
+	});
+	expect(t.added).toStrictEqual([{ id: "a" }]);
+
+	unmount();
+	act(() => {
+		t.emitAdded("after");
+	});
+	expect(t.added).toStrictEqual([{ id: "a" }]);
 });
