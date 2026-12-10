@@ -206,12 +206,19 @@ const makeSupervisor = <E>(
 					tick: current.completed,
 					elapsed: Duration.milliseconds(Date.now() - current.startedAt),
 				});
-				// The repeat timer is armed only after the attempt settled, so attempts can never
-				// overlap; clearTimers removes it on abort and on terminal failure.
+				// A non-positive repeat delay schedules no repeat: the lifetime completes with the
+				// current success instead of arming a zero-delay loop. The repeat timer is armed
+				// only after the attempt settled, so attempts can never overlap; clearTimers
+				// removes it on abort and on terminal failure.
+				const repeatMs = Duration.to.milliseconds(delay);
+				if (!(repeatMs > 0)) {
+					stop(current, "completed");
+					return;
+				}
 				current.repeat = setTimeout(() => {
 					current.repeat = undefined;
 					startAttempt(current, 1);
-				}, clampTimerDelay(Duration.to.milliseconds(delay)));
+				}, clampTimerDelay(repeatMs));
 				return;
 			}
 

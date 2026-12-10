@@ -212,6 +212,49 @@ test("run: starts a new lifetime after the previous one ended", async () => {
 	expect(second).not.toBe(first);
 });
 
+test("run: a non-positive repeat delay completes the lifetime instead of arming a zero-delay loop", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const task = Task.from.sync(() => {
+			calls++;
+			return Result.make.ok(undefined);
+		});
+		const supervisor = Supervisor.make(task, {
+			restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+			repeat: RepeatPolicy.spacing({ every: Duration.milliseconds(0) }),
+		});
+
+		const lifetime = supervisor.run();
+		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "completed" }));
+		expect(calls).toBe(1);
+		expect(supervisor.state()).toStrictEqual({ kind: "SupervisorStopped", reason: "completed" });
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(calls).toBe(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+});
+
+test("run: a cadence policy with a non-positive every completes the lifetime", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const task = Task.from.sync(() => {
+			calls++;
+			return Result.make.ok(undefined);
+		});
+		const supervisor = Supervisor.make(task, {
+			restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+			repeat: RepeatPolicy.cadence({ every: Duration.milliseconds(0) }),
+		});
+
+		const lifetime = supervisor.run();
+		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "completed" }));
+		expect(calls).toBe(1);
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(calls).toBe(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+});
+
 test("run: resets the repeat counter when a new lifetime starts", async () => {
 	await withFakeTimers(async () => {
 		let calls = 0;

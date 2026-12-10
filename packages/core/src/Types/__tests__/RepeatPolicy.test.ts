@@ -37,3 +37,17 @@ test("cadence: jitter offsets the grid within one period", () => {
 		expect(ms).toBeLessThan(100);
 	}
 });
+
+test("spacing: a non-positive every returns a non-positive delay, scheduling no repeat", () => {
+	const zero = RepeatPolicy.spacing({ every: Duration.milliseconds(0) });
+	expect(Duration.to.milliseconds(zero.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) }))).toBe(0);
+	const negative = RepeatPolicy.spacing({ every: Duration.milliseconds(-50) });
+	expect(Duration.to.milliseconds(negative.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) }))).toBe(0);
+});
+
+test("cadence: a non-positive every returns a non-positive delay, scheduling no repeat", () => {
+	const zero = RepeatPolicy.cadence({ every: Duration.milliseconds(0) });
+	expect(Duration.to.milliseconds(zero.getDelay({ tick: 1, elapsed: Duration.milliseconds(25) }))).toBe(0);
+	const negative = RepeatPolicy.cadence({ every: Duration.milliseconds(-10) });
+	expect(Duration.to.milliseconds(negative.getDelay({ tick: 1, elapsed: Duration.milliseconds(25) }))).toBe(0);
+});
