@@ -216,13 +216,12 @@ export const TaskValidation = {
 	 * ```
 	 */
 	apply:
-		<E2 = never, A = never>(arg: Task.Validation<E2, A>) =>
-		<B, E1 = never>(task: Task.Validation<E1, (value: A) => B>): Task.Validation<E1 | E2, B> =>
+		<E2 = never, A = never>(taskValidationValue: Task.Validation<E2, A>) =>
+		<B, E1 = never>(taskValidationFunction: Task.Validation<E1, (value: A) => B>): Task.Validation<E1 | E2, B> =>
 		(signal) =>
 			Deferred.from.Promise(
-				Promise.all([Deferred.to.Promise(task(signal)), Deferred.to.Promise(arg(signal))]).then(([vf, va]) =>
-					CoreValidation.apply(va)(vf)
-				),
+				Promise.all([Deferred.to.Promise(taskValidationFunction(signal)), Deferred.to.Promise(taskValidationValue(signal))])
+					.then(([vf, va]) => CoreValidation.apply(va)(vf)),
 			),
 
 	/**

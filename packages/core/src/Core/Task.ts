@@ -68,9 +68,13 @@ type _TaskResult<E, A> = Task<CoreResult<E, A>>;
 type _TaskValidation<E, A> = Task<CoreValidation<E, A>>;
 
 export namespace Task {
+	/** A task tagged with a diagnostic label by `Task.withLabel`. */
 	export type LabeledTask<L extends string, A> = Task<A> & { readonly label: L; };
+	/** A lazy task that may produce a value or nothing: `Task<Maybe<A>>`. */
 	export type Maybe<A> = _TaskMaybe<A>;
+	/** A fallible lazy task: `Task<Result<E, A>>` — failures are values, never throws. */
 	export type Result<E, A> = _TaskResult<E, A>;
+	/** A lazy task whose failures accumulate: `Task<Validation<E, A>>`. */
 	export type Validation<E, A> = _TaskValidation<E, A>;
 }
 
@@ -233,8 +237,10 @@ export const Task = {
 	 * )(); // Deferred<8>
 	 * ```
 	 */
-	apply: <A>(arg: Task<A>) => <B>(task: Task<(value: A) => B>): Task<B> =>
-		fromPromise((signal) => Promise.all([toPromise(task, signal), toPromise(arg, signal)]).then(([f, a]) => f(a))),
+	apply: <A>(taskValue: Task<A>) => <B>(taskFunction: Task<(value: A) => B>): Task<B> =>
+		fromPromise((signal) =>
+			Promise.all([toPromise(taskFunction, signal), toPromise(taskValue, signal)]).then(([f, a]) => f(a))
+		),
 
 	/**
 	 * Executes a side effect on the value without changing the Task.

@@ -3,6 +3,8 @@ import { Deferred } from "./Deferred.ts";
 import { Result } from "./Result.ts";
 import { type Task } from "./Task.ts";
 
+declare const _resourceBrand: unique symbol;
+
 /**
  * A Resource encapsulates an async acquisition step paired with a guaranteed cleanup step.
  *
@@ -29,8 +31,6 @@ import { type Task } from "./Task.ts";
  * // conn.close() runs after queryUser succeeds or returns an error
  * ```
  */
-declare const _resourceBrand: unique symbol;
-
 export type Resource<E, A> = WithKind<"Resource"> & {
 	readonly [_resourceBrand]: { readonly _error: () => E; readonly _value: () => A; };
 };

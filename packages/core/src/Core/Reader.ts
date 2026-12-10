@@ -120,8 +120,9 @@ export const Reader = {
 	 * ```
 	 */
 	apply:
-		<R2, A>(arg: Reader<R2, A>) => <B, R1 = unknown>(reader: Reader<R1, (value: A) => B>): Reader<R1 & R2, B> => (env) =>
-			reader(env)(arg(env)),
+		<R2, A>(readerValue: Reader<R2, A>) =>
+		<B, R1 = unknown>(readerFunction: Reader<R1, (value: A) => B>): Reader<R1 & R2, B> =>
+		(env) => readerFunction(env)(readerValue(env)),
 
 	/**
 	 * Executes a side effect on the produced value without changing the Reader.

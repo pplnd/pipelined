@@ -158,9 +158,9 @@ export const State = {
 	 * State.evaluate(3)(program); // 6 + 3 = 9
 	 * ```
 	 */
-	apply: <S, A>(arg: State<S, A>) => <B>(state: State<S, (value: A) => B>): State<S, B> => (s) => {
-		const [f, s1] = state(s);
-		const [a, s2] = arg(s1);
+	apply: <S, A>(stateValue: State<S, A>) => <B>(stateFunction: State<S, (value: A) => B>): State<S, B> => (s) => {
+		const [f, s1] = stateFunction(s);
+		const [a, s2] = stateValue(s1);
 		return [f(a), s2];
 	},
 

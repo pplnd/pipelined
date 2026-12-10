@@ -155,10 +155,10 @@ export const Logged = {
 	 * ```
 	 */
 	apply:
-		<L2 = never, A = unknown>(arg: Logged<L2, A>) =>
-		<B, L1 = never>(logged: Logged<L1, (value: A) => B>): Logged<L1 | L2, B> => ({
-			value: logged.value(arg.value),
-			log: [...logged.log, ...arg.log],
+		<L2 = never, A = unknown>(loggedValue: Logged<L2, A>) =>
+		<B, L1 = never>(loggedFunction: Logged<L1, (value: A) => B>): Logged<L1 | L2, B> => ({
+			value: loggedFunction.value(loggedValue.value),
+			log: [...loggedFunction.log, ...loggedValue.log],
 		}),
 
 	/**

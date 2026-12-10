@@ -32,11 +32,11 @@ const signalNeverOp = Op.make((_: number) =>
 		}), { onError: () => "aborted" })
 );
 
-const arbOkOutcome = fc.integer().map((n) => Op.Outcome.make.ok(n) as Op.Outcome<string, number>);
-const arbErrOutcome = fc.string().map((s) => Op.Outcome.make.err(s) as Op.Outcome<string, number>);
-const arbNilOutcome = fc.constantFrom<Op.NilReason>("aborted", "dropped", "replaced", "evicted").map((r) =>
-	Op.Outcome.make.nil(r) as Op.Outcome<string, number>
-);
+const arbOkOutcome = fc.integer().map((n): Op.Outcome<string, number> => Op.Outcome.make.ok(n));
+const arbErrOutcome = fc.string().map((s): Op.Outcome<string, number> => Op.Outcome.make.err(s));
+const arbNilOutcome = fc.constantFrom<Op.NilReason>("aborted", "dropped", "replaced", "evicted").map((
+	r,
+): Op.Outcome<string, number> => Op.Outcome.make.nil(r));
 const arbOutcome = fc.oneof(arbOkOutcome, arbErrOutcome, arbNilOutcome);
 
 /** Already-resolved Deferred wrapping an outcome value. */
@@ -158,9 +158,9 @@ test("interpret: exclusive burst produces exactly 1 Ok and N-1 DroppedNil", asyn
 	await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 8 }), async (n) => {
 		const manager = Op.interpret(immediateOp, { strategy: "exclusive" });
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 		expect(outcomes.filter(Op.Outcome.is.ok)).toHaveLength(1);
-		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "dropped")).toHaveLength(n - 1);
+		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && o.reason === "dropped")).toHaveLength(n - 1);
 	}));
 });
 
@@ -172,9 +172,9 @@ test("interpret: restartable burst produces exactly 1 Ok and N-1 ReplacedNil", a
 	await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 8 }), async (n) => {
 		const manager = Op.interpret(immediateOp, { strategy: "restartable" });
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 		expect(outcomes.filter(Op.Outcome.is.ok)).toHaveLength(1);
-		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "replaced")).toHaveLength(n - 1);
+		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && o.reason === "replaced")).toHaveLength(n - 1);
 	}));
 });
 
@@ -191,7 +191,7 @@ test("interpret: restartable abort resolves all in-flight Deferreds as Nil", asy
 		const manager = Op.interpret(neverOp, { strategy: "restartable" });
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
 		manager.abort();
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 		expect(outcomes.every(Op.Outcome.is.nil)).toBe(true);
 	}));
 });
@@ -203,10 +203,7 @@ test("interpret: restartable abort resolves all in-flight Deferreds as Nil", asy
 test("interpret: queue resolves all runs to Ok when op succeeds", async () => {
 	await fc.assert(fc.asyncProperty(fc.array(fc.integer(), { minLength: 1, maxLength: 6 }), async (inputs) => {
 		const manager = Op.interpret(immediateOp, { strategy: "queue" });
-		const outcomes = (await Promise.all(inputs.map((i) => manager.run(i)).map(Deferred.to.Promise))) as Op.Outcome<
-			string,
-			number
-		>[];
+		const outcomes = await Promise.all(inputs.map((i) => manager.run(i)).map(Deferred.to.Promise));
 		expect(outcomes.every(Op.Outcome.is.ok)).toBe(true);
 	}));
 });
@@ -214,11 +211,8 @@ test("interpret: queue resolves all runs to Ok when op succeeds", async () => {
 test("interpret: queue preserves submission order for Ok values", async () => {
 	await fc.assert(fc.asyncProperty(fc.array(fc.integer(), { minLength: 1, maxLength: 6 }), async (inputs) => {
 		const manager = Op.interpret(immediateOp, { strategy: "queue" });
-		const outcomes = (await Promise.all(inputs.map((i) => manager.run(i)).map(Deferred.to.Promise))) as Op.Outcome<
-			string,
-			number
-		>[];
-		expect(outcomes.map((o) => (o as Op.Ok<number>).value)).toStrictEqual(inputs);
+		const outcomes = await Promise.all(inputs.map((i) => manager.run(i)).map(Deferred.to.Promise));
+		expect(outcomes).toStrictEqual(inputs.map((input) => Op.Outcome.make.ok(input)));
 	}));
 });
 
@@ -228,9 +222,8 @@ test("interpret: queue abort resolves all Deferreds as AbortedNil", async () => 
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
 		await Promise.resolve(); // let the first item start running
 		manager.abort();
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
-		expect(outcomes.every(Op.Outcome.is.nil)).toBe(true);
-		expect(outcomes.every((o) => (o as Op.Nil).reason === "aborted")).toBe(true);
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
+		expect(outcomes.every((o) => Op.Outcome.is.nil(o) && o.reason === "aborted")).toBe(true);
 	}));
 });
 
@@ -242,9 +235,9 @@ test("interpret: once produces Ok on first run and DroppedNil on subsequent burs
 	await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 8 }), async (n) => {
 		const manager = Op.interpret(tickOp, { strategy: "once" });
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 		expect(outcomes[0]).toMatchObject({ kind: "OpOk", value: 0 });
-		expect(outcomes.slice(1).every((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "dropped")).toBe(true);
+		expect(outcomes.slice(1).every((o) => Op.Outcome.is.nil(o) && o.reason === "dropped")).toBe(true);
 	}));
 });
 
@@ -253,8 +246,8 @@ test("interpret: once post-completion runs produce DroppedNil", async () => {
 		const manager = Op.interpret(immediateOp, { strategy: "once" });
 		await manager.run(0);
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i + 1));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
-		expect(outcomes.every((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "dropped")).toBe(true);
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
+		expect(outcomes.every((o) => Op.Outcome.is.nil(o) && o.reason === "dropped")).toBe(true);
 	}));
 });
 
@@ -269,7 +262,7 @@ test("interpret: retries factory exactly specified attempts when failing", async
 			Task.Result.tryCatch(() => {
 				calls++;
 				return Promise.reject(new Error("fail"));
-			}, { onError: (e) => (e as Error).message })
+			}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 		);
 		const manager = Op.interpret(countingOp, {
 			strategy: "exclusive",
@@ -289,8 +282,8 @@ test("interpret: exclusive cooldown synchronous burst after completion produces 
 		const manager = Op.interpret(immediateOp, { strategy: "exclusive", cooldown: Duration.milliseconds(200) });
 		await manager.run(0); // completes; starts 200ms cooldown
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i + 1));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
-		expect(outcomes.every((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "dropped")).toBe(true);
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
+		expect(outcomes.every((o) => Op.Outcome.is.nil(o) && o.reason === "dropped")).toBe(true);
 	}));
 });
 
@@ -303,9 +296,9 @@ test("interpret: restartable with zero minInterval burst produces 1 Ok and N-1 R
 		// minInterval: 0 means gap=0 so no actual wait; algebraic invariant is unchanged
 		const manager = Op.interpret(immediateOp, { strategy: "restartable", minInterval: Duration.milliseconds(0) });
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 		expect(outcomes.filter(Op.Outcome.is.ok)).toHaveLength(1);
-		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "replaced")).toHaveLength(n - 1);
+		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && o.reason === "replaced")).toHaveLength(n - 1);
 	}));
 });
 
@@ -320,9 +313,9 @@ test("interpret: buffered maxSize burst exceeding capacity produces EvictedNil",
 			async ({ k, n }) => {
 				const manager = Op.interpret(immediateOp, { strategy: "buffered", maxSize: k });
 				const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
-				const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+				const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 				expect(outcomes.filter(Op.Outcome.is.ok)).toHaveLength(k + 1);
-				expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "evicted")).toHaveLength(n - k - 1);
+				expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && o.reason === "evicted")).toHaveLength(n - k - 1);
 			},
 		),
 	);
@@ -335,7 +328,7 @@ test("interpret: buffered maxSize burst within capacity all resolve to Ok", asyn
 			async ({ k, n }) => {
 				const manager = Op.interpret(immediateOp, { strategy: "buffered", maxSize: k });
 				const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
-				const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+				const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 				expect(outcomes.every(Op.Outcome.is.ok)).toBe(true);
 			},
 		),
@@ -353,9 +346,9 @@ test("interpret: queue maxSize burst exceeding capacity produces DroppedNil", as
 			async ({ m, n }) => {
 				const manager = Op.interpret(immediateOp, { strategy: "queue", maxSize: m });
 				const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
-				const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+				const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 				expect(outcomes.filter(Op.Outcome.is.ok)).toHaveLength(m + 1);
-				expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "dropped")).toHaveLength(n - m - 1);
+				expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && o.reason === "dropped")).toHaveLength(n - m - 1);
 			},
 		),
 	);
@@ -372,9 +365,9 @@ test("interpret: queue replace-last overflow burst produces EvictedNil", async (
 			async ({ m, n }) => {
 				const manager = Op.interpret(immediateOp, { strategy: "queue", maxSize: m, overflow: "replace-last" });
 				const deferreds = Array.from({ length: n }, (_, i) => manager.run(i));
-				const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+				const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 				expect(outcomes.filter(Op.Outcome.is.ok)).toHaveLength(m + 1);
-				expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "evicted")).toHaveLength(n - m - 1);
+				expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && o.reason === "evicted")).toHaveLength(n - m - 1);
 			},
 		),
 	);
@@ -391,10 +384,7 @@ test("interpret: queue concurrency resolves all inputs to Ok when op succeeds", 
 			fc.array(fc.integer(), { minLength: 1, maxLength: 8 }),
 			async (k, inputs) => {
 				const manager = Op.interpret(immediateOp, { strategy: "queue", concurrency: k });
-				const outcomes = (await Promise.all(inputs.map((i) => manager.run(i)).map(Deferred.to.Promise))) as Op.Outcome<
-					string,
-					number
-				>[];
+				const outcomes = await Promise.all(inputs.map((i) => manager.run(i)).map(Deferred.to.Promise));
 				expect(outcomes.every(Op.Outcome.is.ok)).toBe(true);
 			},
 		),
@@ -411,9 +401,9 @@ test("interpret: queue dedupe drops duplicate queued inputs", async () => {
 	await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 8 }), fc.integer(), async (n, input) => {
 		const manager = Op.interpret(immediateOp, { strategy: "queue", dedupe: (a, b) => a[0] === b[0] });
 		const deferreds = Array.from({ length: n }, () => manager.run(input));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 		expect(outcomes.filter(Op.Outcome.is.ok)).toHaveLength(2);
-		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "dropped")).toHaveLength(n - 2);
+		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && o.reason === "dropped")).toHaveLength(n - 2);
 	}));
 });
 
@@ -445,9 +435,9 @@ test("interpret: throttled trailing burst produces leading and trailing Ok with 
 			trailing: true,
 		});
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i + 1));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 		expect(outcomes.filter(Op.Outcome.is.ok)).toHaveLength(2);
-		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "evicted")).toHaveLength(n - 2);
+		expect(outcomes.filter((o) => Op.Outcome.is.nil(o) && o.reason === "evicted")).toHaveLength(n - 2);
 	}));
 });
 
@@ -463,9 +453,9 @@ test("interpret: debounced leading burst produces Ok for first and last and Evic
 			leading: true,
 		});
 		const deferreds = Array.from({ length: n }, (_, i) => manager.run(i + 1));
-		const outcomes = (await Promise.all(deferreds.map(Deferred.to.Promise))) as Op.Outcome<string, number>[];
+		const outcomes = await Promise.all(deferreds.map(Deferred.to.Promise));
 		expect(outcomes[0]).toMatchObject({ kind: "OpOk" }); // leading
 		expect(outcomes[n - 1]).toMatchObject({ kind: "OpOk" }); // trailing
-		expect(outcomes.slice(1, -1).every((o) => Op.Outcome.is.nil(o) && (o as Op.Nil).reason === "evicted")).toBe(true);
+		expect(outcomes.slice(1, -1).every((o) => Op.Outcome.is.nil(o) && o.reason === "evicted")).toBe(true);
 	}));
 });

@@ -45,12 +45,19 @@ import { type Result, Result as CoreResult } from "./Result.ts";
 export type Validation<E, A> = Validation.Passed<A> | Validation.Failed<E>;
 
 export namespace Validation {
+	/** A validation that succeeded, holding the checked value. */
 	export type Passed<A> = WithKind<"Passed"> & WithValue<A>;
+	/** A validation that failed with one or more errors. */
 	export type Failed<E> = WithKind<"Failed"> & WithErrors<E>;
+	/** Per-field error lists collected by `Validation.keyed`. */
 	export type KeyedErrors<T, E = unknown> = { readonly [K in keyof T]?: NonEmptyArr<E>; };
+	/** Per-field validation outcomes keyed by input field. */
 	export type KeyedResult<T, E> = { readonly [K in keyof T]: Validation<E, T[K]>; };
+	/** Extracts the input type a validator function accepts. */
 	export type ValidatorInput<V> = V extends (value: infer A) => unknown ? A : never;
+	/** The input object a keyed validator schema accepts, inferred from its validators. */
 	export type KeyedInput<Validators> = { readonly [K in keyof Validators]: ValidatorInput<Validators[K]>; };
+	/** The per-field validation outcomes a keyed validator schema produces. */
 	export type KeyedResultOf<Validators> = {
 		readonly [K in keyof Validators]: Validators[K] extends (value: any) => infer R ? R : never;
 	};
@@ -87,19 +94,19 @@ function toResult<E1, E2, A>(arg: ((errors: NonEmptyArr<E1>) => E2) | Validation
 }
 
 function apply<E2 = never, A = never>(
-	arg: Validation<E2, A>,
-): <B, E1 = never>(validation: Validation<E1, (value: A) => B>) => Validation<E1 | E2, B>;
+	validationValue: Validation<E2, A>,
+): <B, E1 = never>(validationFunction: Validation<E1, (value: A) => B>) => Validation<E1 | E2, B>;
 function apply<E2 = never, A = never>(
-	arg: Validation<E2, A>,
-): <B, E1 = never>(validation: Validation<E1, (value: A) => B>) => Validation<E1 | E2, B> {
-	return <B, E1 = never>(validation: Validation<E1, (value: A) => B>): Validation<E1 | E2, B> => {
-		if (isPassed(validation)) {
-			return isPassed(arg) ? makePassed(validation.value(arg.value)) : arg;
+	validationValue: Validation<E2, A>,
+): <B, E1 = never>(validationFunction: Validation<E1, (value: A) => B>) => Validation<E1 | E2, B> {
+	return <B, E1 = never>(validationFunction: Validation<E1, (value: A) => B>): Validation<E1 | E2, B> => {
+		if (isPassed(validationFunction)) {
+			return isPassed(validationValue) ? makePassed(validationFunction.value(validationValue.value)) : validationValue;
 		}
-		if (isPassed(arg)) {
-			return validation;
+		if (isPassed(validationValue)) {
+			return validationFunction;
 		}
-		return makeFailedAll([...validation.errors, ...arg.errors]);
+		return makeFailedAll([...validationFunction.errors, ...validationValue.errors]);
 	};
 }
 

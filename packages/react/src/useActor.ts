@@ -52,12 +52,12 @@ export function useActor<States extends { readonly kind: string; }, Events exten
 export function useActor<States extends { readonly kind: string; }, Events extends Record<string, unknown>, S>(
 	actor: MachineType.Actor<States, Events>,
 	selector: (state: States) => S,
-	equality?: (a: S, b: S) => boolean,
+	equality?: (left: S, right: S) => boolean,
 ): UseActorResult<States, Events, S>;
 export function useActor<States extends { readonly kind: string; }, Events extends Record<string, unknown>, S>(
 	actor: MachineType.Actor<States, Events>,
 	selector?: (state: States) => S,
-	equality: (a: S, b: S) => boolean = Object.is,
+	equality: (left: S, right: S) => boolean = Object.is,
 ): UseActorResult<States, Events, S> {
 	// Whole-state binding reads the snapshot directly; sliced binding consults a projection
 	// cache keyed on the store snapshot reference — an equality-matched slice returns the

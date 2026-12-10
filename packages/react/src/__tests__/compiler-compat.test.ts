@@ -12,7 +12,15 @@ import { expect, test } from "vitest";
 
 type CompilerEvent = { kind: string; detail: string | null; };
 
-const hookSources = ["useLoad.ts", "useOp.ts", "useOpPoll.ts", "useEventBus.ts", "useMachine.ts", "useActor.ts"];
+const hookSources = [
+	"useLoad.ts",
+	"useOp.ts",
+	"useOpPoll.ts",
+	"useEventBus.ts",
+	"useMachine.ts",
+	"useActor.ts",
+	"useResource.ts",
+];
 
 test("compiler-compat: every hook compiles under the Babel React Compiler without bail-outs", () => {
 	const srcDir = path.resolve(import.meta.dirname, "..");

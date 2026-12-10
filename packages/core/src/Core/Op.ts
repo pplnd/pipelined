@@ -115,25 +115,41 @@ export type Op<Args extends readonly unknown[] = readonly unknown[], E = unknown
 };
 
 export namespace Op {
+	/** Normalizes a factory parameter list into the tuple type carried by `Op<Args, …>`. */
 	export type ToArgs<T> = NormalizeArgs<T>;
+	/** The settled result of one run: `Ok`, `Err`, or `Nil`. */
 	export type Outcome<E, A> = Ok<A> | Err<E> | Nil;
+	/** A successful outcome holding the produced value. */
 	export type Ok<A> = WithKind<"OpOk"> & WithValue<A>;
+	/** A failed outcome holding the modeled error. */
 	export type Err<E> = WithKind<"OpErr"> & WithError<E>;
+	/** A run that ended without a value; `reason` says why. */
 	export type Nil = WithKind<"OpNil"> & { readonly reason: NilReason; };
+	/** Why a run ended without a value: aborted, dropped, replaced, or evicted. */
 	export type NilReason = "aborted" | "dropped" | "replaced" | "evicted";
+	/** The run was cancelled through `manager.abort()` or an external signal. */
 	export type AbortedNil = Nil & { readonly reason: "aborted"; };
+	/** The run was rejected because another run was already active. */
 	export type DroppedNil = Nil & { readonly reason: "dropped"; };
+	/** The run was superseded by a newer one under the `restartable` strategy. */
 	export type ReplacedNil = Nil & { readonly reason: "replaced"; };
+	/** A waiting run was displaced by a newer call in a buffer or throttle slot. */
 	export type EvictedNil = Nil & { readonly reason: "evicted"; };
+	/** The full observable state of a manager: lifecycle states plus the settled outcome. */
 	export type State<E, A> = Idle | Pending | Queued | Retrying<E> | Outcome<E, A>;
+	/** No run has started yet. */
 	export type Idle = WithKind<"Idle">;
+	/** A run is in flight. */
 	export type Pending = WithKind<"Pending">;
+	/** A run is waiting in line; `position` is its zero-based place in the queue. */
 	export type Queued = WithKind<"Queued"> & { readonly position: number; };
+	/** A failed attempt is waiting to retry; carries the attempt count, the last error, and the remaining delay. */
 	export type Retrying<E> = WithKind<"Retrying"> & {
 		readonly attempt: number;
 		readonly lastError: E;
 		readonly nextRetryIn?: number;
 	};
+	/** A running interpreter of an `Op`: runs work, controls overlap, and exposes the current state. */
 	export type Manager<Args extends readonly unknown[], E, A, S extends State<E, A>> = {
 		/**
 		 * An optional diagnostic identifier for this running manager instance.
@@ -179,6 +195,7 @@ export namespace Op {
 		 */
 		poll: (options: { every: Duration; }) => (...args: Args) => () => void;
 	};
+	/** A per-key manager: runs are isolated by key and the state is a keyed map. */
 	export type KeyedManager<Args extends readonly unknown[], K, E, PerKeyS> = {
 		/**
 		 * An optional diagnostic identifier for this running manager instance.
@@ -221,15 +238,25 @@ export namespace Op {
 		 */
 		poll: (options: { every: Duration; }) => (...args: Args) => () => void;
 	};
+	/** Manager state under `strategy: "once"`. */
 	export type OnceState<E, A> = Idle | Pending | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** Manager state under `strategy: "once"` with a retry policy. */
 	export type RetryableOnceState<E, A> = Idle | Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** Manager state under `strategy: "restartable"`. */
 	export type RestartableState<E, A> = Idle | Pending | Ok<A> | Err<E> | AbortedNil | ReplacedNil;
+	/** Manager state under `strategy: "restartable"` with a retry policy. */
 	export type RetryableRestartableState<E, A> = Idle | Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | ReplacedNil;
+	/** Manager state under `strategy: "exclusive"`. */
 	export type ExclusiveState<E, A> = Idle | Pending | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** Manager state under `strategy: "exclusive"` with a retry policy. */
 	export type RetryableExclusiveState<E, A> = Idle | Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** Manager state under `strategy: "queue"`. */
 	export type QueueState<E, A> = Idle | Pending | Queued | Ok<A> | Err<E> | AbortedNil;
+	/** Manager state under `strategy: "queue"` with a retry policy. */
 	export type RetryableQueueState<E, A> = Idle | Pending | Queued | Retrying<E> | Ok<A> | Err<E> | AbortedNil;
+	/** Queue state when overflow `"drop"` can reject new calls. */
 	export type QueueDropState<E, A> = Idle | Pending | Queued | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** Queue state with overflow `"drop"` and a retry policy. */
 	export type RetryableQueueDropState<E, A> =
 		| Idle
 		| Pending
@@ -239,7 +266,9 @@ export namespace Op {
 		| Err<E>
 		| AbortedNil
 		| DroppedNil;
+	/** Queue state when overflow `"replace-last"` can evict the newest waiting call. */
 	export type QueueReplaceState<E, A> = Idle | Pending | Queued | Ok<A> | Err<E> | AbortedNil | EvictedNil;
+	/** Queue state with overflow `"replace-last"` and a retry policy. */
 	export type RetryableQueueReplaceState<E, A> =
 		| Idle
 		| Pending
@@ -249,6 +278,7 @@ export namespace Op {
 		| Err<E>
 		| AbortedNil
 		| EvictedNil;
+	/** Queue state that can both drop new calls and evict waiting ones. */
 	export type QueueDropAndReplaceState<E, A> =
 		| Idle
 		| Pending
@@ -258,6 +288,7 @@ export namespace Op {
 		| AbortedNil
 		| DroppedNil
 		| EvictedNil;
+	/** Mixed drop/evict queue state with a retry policy. */
 	export type RetryableQueueDropAndReplaceState<E, A> =
 		| Idle
 		| Pending
@@ -268,7 +299,9 @@ export namespace Op {
 		| AbortedNil
 		| DroppedNil
 		| EvictedNil;
+	/** Manager state under `strategy: "buffered"`. */
 	export type BufferedState<E, A> = Idle | Pending | Queued | Ok<A> | Err<E> | AbortedNil | EvictedNil;
+	/** Buffered state with a retry policy. */
 	export type RetryableBufferedState<E, A> =
 		| Idle
 		| Pending
@@ -278,11 +311,17 @@ export namespace Op {
 		| Err<E>
 		| AbortedNil
 		| EvictedNil;
+	/** Manager state under `strategy: "debounced"`. */
 	export type DebouncedState<E, A> = Idle | Pending | Ok<A> | Err<E> | AbortedNil | EvictedNil;
+	/** Debounced state with a retry policy. */
 	export type RetryableDebouncedState<E, A> = Idle | Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | EvictedNil;
+	/** Manager state under `strategy: "throttled"` without trailing execution. */
 	export type ThrottledState<E, A> = Idle | Pending | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** Throttled state with a retry policy. */
 	export type RetryableThrottledState<E, A> = Idle | Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** Manager state under `strategy: "throttled"` with trailing execution. */
 	export type ThrottledTrailingState<E, A> = Idle | Pending | Ok<A> | Err<E> | AbortedNil | EvictedNil;
+	/** Throttled trailing state with a retry policy. */
 	export type RetryableThrottledTrailingState<E, A> =
 		| Idle
 		| Pending
@@ -291,9 +330,13 @@ export namespace Op {
 		| Err<E>
 		| AbortedNil
 		| EvictedNil;
+	/** Manager state under `strategy: "concurrent"` with overflow `"queue"`. */
 	export type ConcurrentQueueState<E, A> = Idle | Pending | Queued | Ok<A> | Err<E> | AbortedNil;
+	/** Concurrent queue state with a retry policy. */
 	export type RetryableConcurrentQueueState<E, A> = Idle | Pending | Queued | Retrying<E> | Ok<A> | Err<E> | AbortedNil;
+	/** Manager state under `strategy: "concurrent"` with overflow `"drop"`. */
 	export type ConcurrentDropState<E, A> = Idle | Pending | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** Concurrent drop state with a retry policy. */
 	export type RetryableConcurrentDropState<E, A> =
 		| Idle
 		| Pending
@@ -302,7 +345,9 @@ export namespace Op {
 		| Err<E>
 		| AbortedNil
 		| DroppedNil;
+	/** The state of one key under `perKey: "exclusive"`. */
 	export type KeyedExclusivePerKey<E, A> = Pending | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	/** The state of one key under `perKey: "restartable"`. */
 	export type KeyedRestartablePerKey<E, A> = Pending | Ok<A> | Err<E> | AbortedNil | ReplacedNil;
 
 	/**

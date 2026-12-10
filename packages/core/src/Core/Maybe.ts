@@ -28,7 +28,9 @@ import { type Validation, Validation as CoreValidation } from "./Validation.ts";
 export type Maybe<A> = Maybe.Some<A> | Maybe.None;
 
 export namespace Maybe {
+	/** A present value. */
 	export type Some<A> = WithKind<"Some"> & WithValue<A>;
+	/** The absence of a value. */
 	export type None = WithKind<"None">;
 }
 
@@ -468,8 +470,8 @@ export const Maybe = {
 	 * ); // Some(8)
 	 * ```
 	 */
-	apply: <A = never>(arg: Maybe<A>) => <B>(maybe: Maybe<(value: A) => B>): Maybe<B> =>
-		isSome(maybe) && isSome(arg) ? makeSome(maybe.value(arg.value)) : makeNone(),
+	apply: <A = never>(maybeValue: Maybe<A>) => <B>(maybeFunction: Maybe<(value: A) => B>): Maybe<B> =>
+		isSome(maybeFunction) && isSome(maybeValue) ? makeSome(maybeFunction.value(maybeValue.value)) : makeNone(),
 
 	/**
 	 * Converts a Maybe value into an object containing a single property.

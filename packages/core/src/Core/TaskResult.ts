@@ -383,13 +383,13 @@ export const TaskResult = {
 	 * ```
 	 */
 	apply:
-		<E2 = never, A = never>(arg: Task.Result<E2, A>) =>
-		<B, E1 = never>(task: Task.Result<E1, (value: A) => B>): Task.Result<E1 | E2, B> =>
+		<E2 = never, A = never>(taskResultValue: Task.Result<E2, A>) =>
+		<B, E1 = never>(taskResultFunction: Task.Result<E1, (value: A) => B>): Task.Result<E1 | E2, B> =>
 		(signal) =>
 			Deferred.from.Promise(
-				Promise.all([Deferred.to.Promise(task(signal)), Deferred.to.Promise(arg(signal))]).then(([of_, oa]) =>
-					CoreResult.apply(oa)(of_)
-				),
+				Promise.all([Deferred.to.Promise(taskResultFunction(signal)), Deferred.to.Promise(taskResultValue(signal))]).then((
+					[of_, oa],
+				) => CoreResult.apply(oa)(of_)),
 			),
 
 	/**

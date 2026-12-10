@@ -729,5 +729,6 @@ export const Rec = {
 };
 
 export namespace Rec {
+	/** A non-empty record: at least one key is present. */
 	export type NonEmpty<A, K extends string = string> = NonEmptyRecord<A, K>;
 }

@@ -34,9 +34,13 @@ import { type Result, Result as CoreResult } from "./Result.ts";
 export type RemoteData<E, A> = RemoteData.NotAsked | RemoteData.Loading | RemoteData.Failure<E> | RemoteData.Success<A>;
 
 export namespace RemoteData {
+	/** No load has been started. */
 	export type NotAsked = WithKind<"NotAsked">;
+	/** A load is in flight. */
 	export type Loading = WithKind<"Loading">;
+	/** The last load failed with this error. */
 	export type Failure<E> = WithKind<"Failure"> & WithError<E>;
+	/** The last load succeeded with this value. */
 	export type Success<A> = WithKind<"Success"> & WithValue<A>;
 }
 
@@ -270,14 +274,14 @@ export const RemoteData = {
 	 * ```
 	 */
 	apply:
-		<E2 = never, A = never>(arg: RemoteData<E2, A>) =>
-		<B, E1 = never>(remoteData: RemoteData<E1, (value: A) => B>): RemoteData<E1 | E2, B> => {
-			if (isSuccess(remoteData) && isSuccess(arg)) {
-				return makeSuccess(remoteData.value(arg.value));
+		<E2 = never, A = never>(remoteDataValue: RemoteData<E2, A>) =>
+		<B, E1 = never>(remoteDataFunction: RemoteData<E1, (value: A) => B>): RemoteData<E1 | E2, B> => {
+			if (isSuccess(remoteDataFunction) && isSuccess(remoteDataValue)) {
+				return makeSuccess(remoteDataFunction.value(remoteDataValue.value));
 			}
-			if (isFailure(remoteData)) { return remoteData; }
-			if (isFailure(arg)) { return arg; }
-			if (isLoading(remoteData) || isLoading(arg)) { return makeLoading(); }
+			if (isFailure(remoteDataFunction)) { return remoteDataFunction; }
+			if (isFailure(remoteDataValue)) { return remoteDataValue; }
+			if (isLoading(remoteDataFunction) || isLoading(remoteDataValue)) { return makeLoading(); }
 			return makeNotAsked();
 		},
 

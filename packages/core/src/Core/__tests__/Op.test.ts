@@ -1,3 +1,4 @@
+import { constFalseBool, constTruthyBool } from "#test-utils";
 import { expect, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Duration } from "../../Types/Duration.ts";
@@ -34,7 +35,7 @@ const failingOp = (error: string, delayMs = 0): Op<[input: number], string, numb
 					clearTimeout(id);
 					reject(new Error("abort"));
 				}, { once: true });
-			}), { onError: (e) => (e as Error).message })
+			}), { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 
 /**
@@ -197,7 +198,10 @@ test("make: creates an op from a plain async function", async () => {
 	const manager = Op.interpret(op, { strategy: "restartable" });
 	const outcome = await manager.run(5);
 	expect(Op.Outcome.is.ok(outcome)).toBe(true);
-	expect((outcome as Op.Ok<number>).value).toBe(10);
+	if (!Op.Outcome.is.ok(outcome)) {
+		throw new Error("Expected an Ok outcome");
+	}
+	expect(outcome.value).toBe(10);
 });
 
 test("make: captures rejection as Err with unknown error type", async () => {
@@ -207,7 +211,10 @@ test("make: captures rejection as Err with unknown error type", async () => {
 	const manager = Op.interpret(op, { strategy: "restartable" });
 	const outcome = await manager.run(0);
 	expect(Op.Outcome.is.err(outcome)).toBe(true);
-	expect((outcome as Op.Err<Error>).error.message).toBe("boom");
+	if (!Op.Outcome.is.err(outcome)) {
+		throw new Error("Expected an Err outcome");
+	}
+	expect(outcome.error).toStrictEqual(new Error("boom"));
 });
 
 test("make: passes signal to async function", async () => {
@@ -565,11 +572,13 @@ test("getOrElse: returns value for Ok", () => {
 });
 
 test("getOrElse: returns default for Err", () => {
-	expect(Op.Outcome.getOrElse(() => 0)(Op.Outcome.make.err("e") as Op.Outcome<string, number>)).toBe(0);
+	expect(Op.Outcome.getOrElse(() => 0)(constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("e"))).toBe(0);
 });
 
 test("getOrElse: returns default for Nil", () => {
-	expect(Op.Outcome.getOrElse(() => 0)(Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>)).toBe(0);
+	expect(Op.Outcome.getOrElse(() => 0)(constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted"))).toBe(
+		0,
+	);
 });
 
 // --- map ---
@@ -579,43 +588,43 @@ test("map: transforms Ok value", () => {
 });
 
 test("map: passes Err through unchanged", () => {
-	const outcome = Op.Outcome.make.err("e") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("e");
 	expect(Op.Outcome.map((n: number) => n * 2)(outcome)).toStrictEqual(Op.Outcome.make.err("e"));
 });
 
 test("map: passes Nil through unchanged reference", () => {
-	const outcome = Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
 	expect(Op.Outcome.map((n: number) => n * 2)(outcome)).toBe(outcome);
 });
 
 // --- mapError ---
 
 test("mapError: transforms Err", () => {
-	const outcome = Op.Outcome.make.err("oops") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("oops");
 	expect(Op.Outcome.mapError((e: string) => e.toUpperCase())(outcome)).toStrictEqual(Op.Outcome.make.err("OOPS"));
 });
 
 test("mapError: passes Ok through unchanged", () => {
-	const outcome = Op.Outcome.make.ok(1) as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constTruthyBool() ? Op.Outcome.make.ok(1) : Op.Outcome.make.err("e");
 	expect(Op.Outcome.mapError((e: string) => e.toUpperCase())(outcome)).toStrictEqual(Op.Outcome.make.ok(1));
 });
 
 test("mapError: passes Nil through unchanged reference", () => {
-	const outcome = Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
 	expect(Op.Outcome.mapError((e: string) => e.toUpperCase())(outcome)).toBe(outcome);
 });
 
 // --- chain ---
 
 test("chain: runs f on Ok and returns new Outcome", () => {
-	const outcome = Op.Outcome.make.ok(5) as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constTruthyBool() ? Op.Outcome.make.ok(5) : Op.Outcome.make.err("e");
 	expect(Op.Outcome.chain((n: number) => (n > 0 ? Op.Outcome.make.ok(n * 2) : Op.Outcome.make.err("negative")))(outcome))
 		.toStrictEqual(Op.Outcome.make.ok(10));
 });
 
 test("chain: does not call f on Err", () => {
 	let called = false;
-	const outcome = Op.Outcome.make.err("e") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("e");
 	const result = Op.Outcome.chain((n: number) => {
 		called = true;
 		return Op.Outcome.make.ok(n);
@@ -626,7 +635,7 @@ test("chain: does not call f on Err", () => {
 
 test("chain: does not call f on Nil", () => {
 	let called = false;
-	const outcome = Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
 	const result = Op.Outcome.chain((n: number) => {
 		called = true;
 		return Op.Outcome.make.ok(n);
@@ -639,7 +648,7 @@ test("chain: does not call f on Nil", () => {
 
 test("tap: runs side effect on Ok and returns unchanged outcome", () => {
 	let seen: number | undefined;
-	const outcome = Op.Outcome.make.ok(7) as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constTruthyBool() ? Op.Outcome.make.ok(7) : Op.Outcome.make.err("e");
 	const result = Op.Outcome.tap((n: number) => {
 		seen = n;
 	})(outcome);
@@ -649,7 +658,7 @@ test("tap: runs side effect on Ok and returns unchanged outcome", () => {
 
 test("tap: does not run on Err", () => {
 	let called = false;
-	const outcome = Op.Outcome.make.err("e") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("e");
 	Op.Outcome.tap((_: number) => {
 		called = true;
 	})(outcome);
@@ -658,7 +667,7 @@ test("tap: does not run on Err", () => {
 
 test("tap: does not run on Nil", () => {
 	let called = false;
-	const outcome = Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
 	Op.Outcome.tap((_: number) => {
 		called = true;
 	})(outcome);
@@ -669,7 +678,7 @@ test("tap: does not run on Nil", () => {
 
 test("tapError: runs side effect on Err and returns unchanged outcome", () => {
 	let seen: string | undefined;
-	const outcome = Op.Outcome.make.err("e") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("e");
 	const result = Op.Outcome.tapError((e: string) => {
 		seen = e;
 	})(outcome);
@@ -679,7 +688,7 @@ test("tapError: runs side effect on Err and returns unchanged outcome", () => {
 
 test("tapError: does not run on Ok", () => {
 	let called = false;
-	const outcome = Op.Outcome.make.ok(1) as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constTruthyBool() ? Op.Outcome.make.ok(1) : Op.Outcome.make.err("e");
 	Op.Outcome.tapError((_: string) => {
 		called = true;
 	})(outcome);
@@ -688,7 +697,7 @@ test("tapError: does not run on Ok", () => {
 
 test("tapError: does not run on Nil", () => {
 	let called = false;
-	const outcome = Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
 	Op.Outcome.tapError((_: string) => {
 		called = true;
 	})(outcome);
@@ -698,7 +707,7 @@ test("tapError: does not run on Nil", () => {
 // --- recover ---
 
 test("recover: provides fallback on Err", () => {
-	const outcome = Op.Outcome.make.err("oops") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("oops");
 	expect(Op.Outcome.recover((e: string) => Op.Outcome.make.ok(`recovered:${e}`))(outcome)).toStrictEqual(
 		Op.Outcome.make.ok("recovered:oops"),
 	);
@@ -706,7 +715,7 @@ test("recover: provides fallback on Err", () => {
 
 test("recover: does not call f on Ok", () => {
 	let called = false;
-	const outcome = Op.Outcome.make.ok(5) as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constTruthyBool() ? Op.Outcome.make.ok(5) : Op.Outcome.make.err("e");
 	const result = Op.Outcome.recover((_: string) => {
 		called = true;
 		return Op.Outcome.make.ok(0);
@@ -717,7 +726,7 @@ test("recover: does not call f on Ok", () => {
 
 test("recover: does not call f on Nil", () => {
 	let called = false;
-	const outcome = Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
 	const result = Op.Outcome.recover((_: string) => {
 		called = true;
 		return Op.Outcome.make.ok(0);
@@ -733,12 +742,12 @@ test("to.Result: converts Ok to Result.make.ok", () => {
 });
 
 test("to.Result: converts Err to Result.make.err", () => {
-	const outcome = Op.Outcome.make.err("boom") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("boom");
 	expect(Op.Outcome.to.Result(() => "no-result")(outcome)).toStrictEqual(Result.make.err("boom"));
 });
 
 test("to.Result: converts Nil via onNil", () => {
-	const outcome = Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
 	expect(Op.Outcome.to.Result(() => "no-result")(outcome)).toStrictEqual(Result.make.err("no-result"));
 });
 
@@ -749,11 +758,13 @@ test("to.Maybe: converts Ok to Some", () => {
 });
 
 test("to.Maybe: converts Err to None", () => {
-	expect(Op.Outcome.to.Maybe(Op.Outcome.make.err("e") as Op.Outcome<string, number>)).toStrictEqual(Maybe.make.none());
+	expect(Op.Outcome.to.Maybe(constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("e"))).toStrictEqual(
+		Maybe.make.none(),
+	);
 });
 
 test("to.Maybe: converts Nil to None", () => {
-	expect(Op.Outcome.to.Maybe(Op.Outcome.make.nil("aborted") as Op.Outcome<string, number>)).toStrictEqual(
+	expect(Op.Outcome.to.Maybe(constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted"))).toStrictEqual(
 		Maybe.make.none(),
 	);
 });
@@ -832,7 +843,7 @@ test("interpret: restartable with retry emits Retrying between attempts", async 
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "restartable",
@@ -852,7 +863,7 @@ test("interpret: restartable with retry stops retrying on Ok", async () => {
 		Task.Result.tryCatch(() => {
 			calls++;
 			return calls < 2 ? Promise.reject(new Error("not yet")) : Promise.resolve(99);
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "restartable",
@@ -869,7 +880,7 @@ test("interpret: restartable with retry respects when guard", async () => {
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("non-retryable"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "restartable",
@@ -913,7 +924,7 @@ test("interpret: restartable retry and timeout wraps entire retry sequence with 
 					clearTimeout(id);
 					reject(new Error("abort"));
 				}, { once: true });
-			}), { onError: (e) => (e as Error).message })
+			}), { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "restartable",
@@ -974,7 +985,7 @@ test("interpret: queue runs calls in submission order", async () => {
 		let okCount = 0;
 		manager.subscribe((s) => {
 			if (Op.Outcome.is.ok(s)) {
-				results.push((s as Op.Ok<number>).value);
+				results.push(s.value);
 				okCount++;
 				if (okCount === 3) { resolve(); }
 			}
@@ -1038,7 +1049,7 @@ test("interpret: buffered in-flight completes before waiting slot runs", async (
 		let okCount = 0;
 		manager.subscribe((s) => {
 			if (Op.Outcome.is.ok(s)) {
-				okValues.push((s as Op.Ok<number>).value);
+				okValues.push(s.value);
 				okCount++;
 				if (okCount === 2) { resolve(); }
 			}
@@ -1057,7 +1068,7 @@ test("interpret: buffered newer call replaces waiting slot", async () => {
 		let okCount = 0;
 		manager.subscribe((s) => {
 			if (Op.Outcome.is.ok(s)) {
-				okValues.push((s as Op.Ok<number>).value);
+				okValues.push(s.value);
 				okCount++;
 				if (okCount === 2) { resolve(); }
 			}
@@ -1194,7 +1205,7 @@ test("interpret: once with retry retries on Err then settles", async () => {
 		Task.Result.tryCatch(() => {
 			calls++;
 			return calls < 3 ? Promise.reject(new Error("not yet")) : Promise.resolve(99);
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "once",
@@ -2046,7 +2057,7 @@ test("interpret: queue with retry emits Retrying states between attempts", async
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "queue",
@@ -2066,7 +2077,7 @@ test("interpret: buffered with retry emits Retrying states between attempts", as
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "buffered",
@@ -2086,7 +2097,7 @@ test("interpret: debounced leading with retry emits Retrying states between atte
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "debounced",
@@ -2108,7 +2119,7 @@ test("interpret: debounced trailing with retry emits Retrying states between att
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "debounced",
@@ -2129,7 +2140,7 @@ test("interpret: throttled with retry emits Retrying states between attempts", a
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "throttled",
@@ -2150,7 +2161,7 @@ test("interpret: concurrent with retry emits Retrying states between attempts", 
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "concurrent",
@@ -2205,30 +2216,30 @@ test("interpret: concurrent subscribe after run started fires immediately with c
 
 // --- Op.interpret — default parameter values (Op.ts branch coverage) ---
 
-test("interpret: debounced without duration or leading uses zero duration and false leading defaults", async () => {
-	// Exercises options.ms ?? 0 and options.leading ?? false in the interpret switch
-	const manager = Op.interpret(delayedOp(), { strategy: "debounced" } as any);
+test("interpret: debounced without leading uses the non-leading default", async () => {
+	// Exercises options.leading ?? false in the interpret switch
+	const manager = Op.interpret(delayedOp(), { strategy: "debounced", duration: Duration.milliseconds(0) });
 	await expect(manager.run(42)).resolves.toStrictEqual({ kind: "OpOk", value: 42 });
 });
 
-test("interpret: throttled without duration or trailing uses zero duration and false trailing defaults", async () => {
-	// Exercises options.ms ?? 0 and options.trailing ?? false in the interpret switch
-	const manager = Op.interpret(delayedOp(), { strategy: "throttled" } as any);
+test("interpret: throttled without trailing uses the non-trailing default", async () => {
+	// Exercises options.trailing ?? false in the interpret switch
+	const manager = Op.interpret(delayedOp(), { strategy: "throttled", duration: Duration.milliseconds(0) });
 	await expect(manager.run(42)).resolves.toStrictEqual({ kind: "OpOk", value: 42 });
 });
 
-test("interpret: concurrent without n or overflow uses default values", async () => {
-	// Exercises options.n ?? 1 and options.overflow ?? "drop" in the interpret switch
-	const manager = Op.interpret(delayedOp(20), { strategy: "concurrent" } as any);
-	const p1 = manager.run(1); // fills the single slot (n=1 default)
-	const p2 = manager.run(2); // dropped — overflow=drop default
+test("interpret: concurrent without concurrency or overflow uses default values", async () => {
+	// Exercises options.concurrency ?? 1 and options.overflow ?? "drop" in the interpret switch
+	const manager = Op.interpret(delayedOp(20), { strategy: "concurrent" });
+	const p1 = manager.run(1); // fills the single slot (concurrency defaults to 1)
+	const p2 = manager.run(2); // dropped — overflow defaults to drop
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
 
-test("interpret: keyed without key or perKey uses identity key and exclusive defaults", async () => {
-	// Exercises options.key ?? identity and options.perKey ?? "exclusive" in the interpret switch
-	const manager = Op.interpret(delayedOp(20), { strategy: "keyed" } as any);
+test("interpret: keyed without keyBy or perKey uses identity key and exclusive defaults", async () => {
+	// Exercises options.keyBy ?? identity and options.perKey ?? "exclusive" in the interpret switch
+	const manager = Op.interpret(delayedOp(20), { strategy: "keyed" });
 	const p1 = manager.run(1);
 	const p2 = manager.run(1); // identity key → same key → exclusive drops
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
@@ -2243,7 +2254,7 @@ test("interpret: restartable with retry policy emits Retrying with nextRetryIn",
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "restartable",
@@ -2262,7 +2273,7 @@ test("interpret: exclusive with retry policy emits Retrying with nextRetryIn", a
 		Task.Result.tryCatch(() => {
 			calls++;
 			return Promise.reject(new Error("fail"));
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "exclusive",
@@ -2787,7 +2798,7 @@ test("poll: works with a Duration every", async () => {
 // --- pipe composition ---
 
 test("pipe: composes outcome with map chain and recover", () => {
-	const outcome = Op.Outcome.make.ok(5) as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constTruthyBool() ? Op.Outcome.make.ok(5) : Op.Outcome.make.err("e");
 	const result = pipe(
 		outcome,
 		Op.Outcome.map((n) => n * 2),
@@ -2798,7 +2809,7 @@ test("pipe: composes outcome with map chain and recover", () => {
 });
 
 test("pipe: composes outcome with mapError and to.Result", () => {
-	const outcome = Op.Outcome.make.err("fail") as Op.Outcome<string, number>;
+	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("fail");
 	const res = pipe(outcome, Op.Outcome.mapError((e) => `error: ${e}`), Op.Outcome.to.Result(() => "nil"));
 	expect(res).toStrictEqual(Result.make.err("error: fail"));
 });
@@ -2932,7 +2943,7 @@ test("interpret: retries with RetryPolicy", async () => {
 			attempts++;
 			if (attempts < 2) { return Promise.reject(new Error("transient")); }
 			return Promise.resolve(42);
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 	const manager = Op.interpret(op, {
 		strategy: "restartable",
@@ -3083,7 +3094,7 @@ test("retry: executes onRetry callback on each attempt before delay", async () =
 		Task.Result.tryCatch(() => {
 			calls++;
 			return calls < 3 ? Promise.reject(new Error(`err_${calls}`)) : Promise.resolve(99);
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 
 	const manager = Op.interpret(op, {
@@ -3108,7 +3119,7 @@ test("retry: executes onRetry callback on each attempt before delay", async () =
 test("retry: does not invoke onRetry when first attempt succeeds", async () => {
 	let onRetryCalled = false;
 	const op = Op.make((_: number) =>
-		Task.Result.tryCatch(() => Promise.resolve("ok"), { onError: (e) => (e as Error).message })
+		Task.Result.tryCatch(() => Promise.resolve("ok"), { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 
 	const manager = Op.interpret(op, {
@@ -3134,7 +3145,7 @@ test("retry: accepts RetryPolicy directly in Op.interpret", async () => {
 		Task.Result.tryCatch(() => {
 			calls++;
 			return calls < 3 ? Promise.reject(new Error("retry_me")) : Promise.resolve("done");
-		}, { onError: (e) => (e as Error).message })
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
 	);
 
 	const policy = RetryPolicy.constant<string>({

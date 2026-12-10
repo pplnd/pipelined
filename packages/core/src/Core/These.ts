@@ -28,8 +28,11 @@ import { type Pair, Pair as CorePair } from "./Pair.ts";
 export type These<A, B> = These.First<A> | These.Second<B> | These.Both<A, B>;
 
 export namespace These {
+	/** Only the first value is present. */
 	export type First<A> = WithKind<"First"> & WithFirst<A>;
+	/** Only the second value is present. */
 	export type Second<B> = WithKind<"Second"> & WithSecond<B>;
+	/** Both values are present. */
 	export type Both<A, B> = WithKind<"Both"> & WithFirst<A> & WithSecond<B>;
 }
 

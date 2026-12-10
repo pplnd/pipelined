@@ -472,9 +472,11 @@ export const Result = {
 	 * ```
 	 */
 	apply:
-		<E2 = never, A = never>(arg: Result<E2, A>) =>
-		<B, E1 = never>(result: Result<E1, (value: A) => B>): Result<E1 | E2, B> =>
-			isOk(result) && isOk(arg) ? makeOk(result.value(arg.value)) : (isErr(result) ? result : (arg as Result.Err<E2>)),
+		<E2 = never, A = never>(resultValue: Result<E2, A>) =>
+		<B, E1 = never>(resultFunction: Result<E1, (value: A) => B>): Result<E1 | E2, B> =>
+			isOk(resultFunction) && isOk(resultValue)
+				? makeOk(resultFunction.value(resultValue.value))
+				: (isErr(resultFunction) ? resultFunction : (resultValue as Result.Err<E2>)),
 
 	/**
 	 * Converts a Result value into an object containing a single property.

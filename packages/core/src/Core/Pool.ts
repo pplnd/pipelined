@@ -135,6 +135,7 @@ export namespace Pool {
 		readonly waiting: number;
 	};
 
+	/** Pool lifecycle: `Idle`, `Active` (with lease counts), or `Closed`. */
 	export type State = Idle | Active | Closed;
 }
 

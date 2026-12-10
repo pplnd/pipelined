@@ -217,6 +217,7 @@ function makeState<Kind extends string, Data = void>(kind: Kind, value?: Data): 
 // =============================================================================
 
 export namespace Machine {
+	/** A machine state value: the declared `kind` plus that state's payload. */
 	export type State<Kind extends string, Data = void, AllowedTargets extends string = string> = MachineState<
 		Kind,
 		Data,
@@ -255,27 +256,34 @@ export namespace Machine {
 		}
 		& { readonly [K in string]?: MachineFragmentAttachConfig<Events>; };
 
+	/** A machine event value, discriminated by its `kind` with the payload under `value`. */
 	export type EventMessage<Events extends Record<string, unknown>> = MachineEventMessage<Events>;
 
+	/** Computes the next state for one event in one state; returns the current state to stay put. */
 	export type TransitionHandler<S extends AnyMachineState, Payload, States extends AnyMachineState> =
 		MachineTransitionHandler<S, Payload, States>;
 
+	/** Context given to entry effects: `send` for in-state events and a scoped `signal`. */
 	export type EntryContext<Events extends Record<string, unknown>> = MachineEntryContext<Events>;
 
+	/** Per-state configuration: transition handlers plus entry and exit effects. */
 	export type StateConfig<
 		S extends AnyMachineState,
 		States extends AnyMachineState,
 		Events extends Record<string, unknown>,
 	> = MachineStateConfig<S, States, Events>;
 
+	/** The states table of a machine definition, with one entry per state kind. */
 	export type TransitionTable<States extends AnyMachineState, Events extends Record<string, unknown>> =
 		MachineTransitionTable<States, Events>;
 
+	/** A running machine instance: holds the current state, accepts events, and notifies subscribers. */
 	export type Actor<States extends AnyMachineState, Events extends Record<string, unknown>> = MachineActor<
 		States,
 		Events
 	>;
 
+	/** Options for `Machine.interpret`: the initial state, an optional id, and an optional event bus. */
 	export type InterpretOptions<
 		States extends AnyMachineState = AnyMachineState,
 		Events extends Record<string, unknown> = Record<string, unknown>,

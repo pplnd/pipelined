@@ -26,7 +26,7 @@ import { Refinement } from "./Refinement.ts";
  * isWorkingAge(70);  // false
  * ```
  */
-export type Predicate<A> = (a: A) => boolean;
+export type Predicate<A> = (value: A) => boolean;
 
 const fromRefinement = <A, B extends A>(refinement: Refinement<A, B>): Predicate<A> => refinement;
 

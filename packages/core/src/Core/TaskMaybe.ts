@@ -178,12 +178,15 @@ export const TaskMaybe = {
 	 * ); // Task.Maybe resolving to Some(8)
 	 * ```
 	 */
-	apply: <A = never>(arg: Task.Maybe<A>) => <B>(task: Task.Maybe<(value: A) => B>): Task.Maybe<B> => (signal) =>
-		Deferred.from.Promise(
-			Promise.all([Deferred.to.Promise(task(signal)), Deferred.to.Promise(arg(signal))]).then(([of_, oa]) =>
-				CoreMaybe.apply(oa)(of_)
+	apply:
+		<A = never>(taskMaybeValue: Task.Maybe<A>) =>
+		<B>(taskMaybeFunction: Task.Maybe<(value: A) => B>): Task.Maybe<B> =>
+		(signal) =>
+			Deferred.from.Promise(
+				Promise.all([Deferred.to.Promise(taskMaybeFunction(signal)), Deferred.to.Promise(taskMaybeValue(signal))]).then((
+					[of_, oa],
+				) => CoreMaybe.apply(oa)(of_)),
 			),
-		),
 
 	/**
 	 * Pattern matches on a Task.Maybe, returning a Task of the result.

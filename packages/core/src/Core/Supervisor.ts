@@ -103,6 +103,7 @@ export namespace Supervisor {
 	 */
 	export type Failed<E> = WithKind<"SupervisorFailed"> & { readonly attempts: number; readonly error: E; };
 
+	/** Supervisor lifecycle: `Idle`, `Running`, `BackingOff`, `Stopped`, or `Failed`. */
 	export type State<E> = Idle | Running | BackingOff<E> | Stopped | Failed<E>;
 }
 

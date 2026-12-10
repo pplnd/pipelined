@@ -1414,5 +1414,6 @@ export const Arr = {
 };
 
 export namespace Arr {
+	/** A non-empty array: the head element plus the rest. */
 	export type NonEmpty<A> = NonEmptyArr<A>;
 }
