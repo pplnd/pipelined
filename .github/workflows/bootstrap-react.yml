@@ -108,9 +108,10 @@ jobs:
         if: steps.precheck.outputs.skip != 'true'
         run: echo "//registry.npmjs.org/:_authToken=\${NODE_AUTH_TOKEN}" > ~/.npmrc
 
-      # npm stage publish does not require 2FA; the OTP is forwarded so the same dispatch also
-      # works when the stored token does not bypass 2FA.
-      - name: Stage react package
+      # npm reserves 0.0.0-stage as the placeholder version it creates for a new package, so
+      # staging cannot use it. The bootstrap publishes directly instead; the OTP is the 2FA gate.
+      # --tag stage keeps the pre-release off latest.
+      - name: Publish react package
         if: steps.precheck.outputs.skip != 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -119,4 +120,4 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS="$ARGS --dry-run"
           fi
-          npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz $ARGS --otp=${{ inputs.otp }}
+          npm publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz $ARGS --otp=${{ inputs.otp }}
