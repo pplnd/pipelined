@@ -1630,6 +1630,19 @@ test("interpret: keyed exclusive abort cancels all keys", async () => {
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
+test("interpret: keyed exclusive abort(undefined) targets only the key undefined, not every key", async () => {
+	const manager = Op.interpret(delayedOp(50), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
+	const p1 = manager.run(1);
+	const p2 = manager.run(2);
+	manager.abort(undefined); // one argument: aborts only the key `undefined` — a no-op here
+	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
+	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
+
+	const p3 = manager.run(3);
+	manager.abort(); // zero arguments: aborts every key
+	await expect(p3).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+});
+
 test("interpret: keyed exclusive abort on inactive key is a no-op", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
 	manager.abort(99); // key 99 has no active slot — no-op

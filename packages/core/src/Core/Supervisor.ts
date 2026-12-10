@@ -116,6 +116,8 @@ type Session<E> = {
 	repeat: ReturnType<typeof setTimeout> | undefined;
 	aborting: boolean;
 	startedAt: number;
+	/** Successful attempts since this lifetime started — resets on every new `run`. */
+	completed: number;
 };
 
 const makeSupervisor = <E>(
@@ -130,7 +132,6 @@ const makeSupervisor = <E>(
 
 	let state: Supervisor.State<E> = { kind: "SupervisorIdle" };
 	let session: Session<E> | undefined;
-	let completed = 0;
 	const subscribers = new Set<(state: Supervisor.State<E>) => void>();
 
 	const notify = (): void => {
@@ -182,7 +183,7 @@ const makeSupervisor = <E>(
 	const startAttempt = (current: Session<E>, attempt: number): void => {
 		const controller = new AbortController();
 		current.controller = controller;
-		state = { kind: "SupervisorRunning", restarts: attempt - 1, completed };
+		state = { kind: "SupervisorRunning", restarts: attempt - 1, completed: current.completed };
 		notify();
 
 		void Deferred.to.Promise(task(controller.signal)).then((result) => {
@@ -198,11 +199,11 @@ const makeSupervisor = <E>(
 					stop(current, "completed");
 					return;
 				}
-				completed++;
-				state = { kind: "SupervisorRunning", restarts: 0, completed };
+				current.completed++;
+				state = { kind: "SupervisorRunning", restarts: 0, completed: current.completed };
 				notify();
 				const delay = repeatPolicy.getDelay({
-					tick: completed,
+					tick: current.completed,
 					elapsed: Duration.milliseconds(Date.now() - current.startedAt),
 				});
 				// The repeat timer is armed only after the attempt settled, so attempts can never
@@ -296,6 +297,7 @@ const makeSupervisor = <E>(
 			repeat: undefined,
 			aborting: false,
 			startedAt: Date.now(),
+			completed: 0,
 		};
 
 		session = created;

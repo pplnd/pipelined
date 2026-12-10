@@ -212,6 +212,38 @@ test("run: starts a new lifetime after the previous one ended", async () => {
 	expect(second).not.toBe(first);
 });
 
+test("run: resets the repeat counter when a new lifetime starts", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const task = Task.from.sync(() => {
+			calls++;
+			return Result.make.ok(undefined);
+		});
+		const supervisor = Supervisor.make(task, {
+			restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+			repeat: RepeatPolicy.spacing({ every: Duration.milliseconds(20) }),
+		});
+
+		const first = supervisor.run();
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(20);
+		expect(calls).toBe(2);
+		expect(supervisor.state()).toStrictEqual({ kind: "SupervisorRunning", restarts: 0, completed: 2 });
+		supervisor.abort();
+		await expect(first).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+
+		const second = supervisor.run();
+		// The counter starts at zero for the new lifetime — synchronously, before the first
+		// attempt settles; without the per-session counter it would carry the stale value 2.
+		expect(supervisor.state()).toStrictEqual({ kind: "SupervisorRunning", restarts: 0, completed: 0 });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(calls).toBe(3);
+		expect(supervisor.state()).toStrictEqual({ kind: "SupervisorRunning", restarts: 0, completed: 1 });
+		supervisor.abort();
+		await expect(second).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+	});
+});
+
 test("abort: waits for the running attempt before settling", async () => {
 	const controlled = makeControlledTask<"offline">();
 	const supervisor = Supervisor.make(controlled.task, {

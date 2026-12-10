@@ -47,7 +47,7 @@ export const MODULE_BUNDLE_SIZES = {
 	"Task": { module: "Task", bytes: 4952, formatted: "4.95 kB" },
 	"Transaction": { module: "Transaction", bytes: 2657, formatted: "2.66 kB" },
 	"Op": { module: "Op", bytes: 6548, formatted: "6.55 kB" },
-	"Supervisor": { module: "Supervisor", bytes: 2830, formatted: "2.83 kB" },
+	"Supervisor": { module: "Supervisor", bytes: 2835, formatted: "2.83 kB" },
 	"Optional": { module: "Optional", bytes: 1899, formatted: "1.90 kB" },
 	"Lens": { module: "Lens", bytes: 233, formatted: "233 B" },
 	"Arr": { module: "Arr", bytes: 6973, formatted: "6.97 kB" },

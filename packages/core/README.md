@@ -25,7 +25,7 @@ work reads top to bottom in a `pipe`.
 <!-- BUNDLE_OVERVIEW:START -->
 
 It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–6.97 kB
-gzipped for individual modules and 28.93 kB for the entire package.
+gzipped for individual modules and 28.92 kB for the entire package.
 
 <!-- BUNDLE_OVERVIEW:END -->
 

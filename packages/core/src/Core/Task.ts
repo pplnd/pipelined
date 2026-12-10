@@ -324,6 +324,11 @@ export const Task = {
 	 * Delays the execution of a Task by the specified duration.
 	 * Useful for debouncing or rate limiting.
 	 *
+	 * Aborting the caller's signal skips the remaining wait and starts the task immediately.
+	 * The task receives the aborted signal, so signal-aware work settles at once; the caller
+	 * still receives the task's value, because `Task` is infallible and has no channel to
+	 * report cancellation.
+	 *
 	 * @example
 	 * ```ts
 	 * pipe(
