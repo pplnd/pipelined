@@ -92,9 +92,6 @@ jobs:
           if [ "$REACT_CHANNEL" = "stage" ]; then
             if npm view "@pplnd/react@$REACT_VERSION" version >/dev/null 2>&1; then
               echo "@pplnd/react@$REACT_VERSION is already published; skipping its staging step"
-            elif ! npm view "@pplnd/react" version >/dev/null 2>&1; then
-              # Trusted publishing cannot authenticate a package that does not exist yet.
-              echo "::notice title=React bootstrap required::@pplnd/react is not on the registry. Run the Bootstrap React Release workflow, approve the staged pre-release with 2FA, then re-tag to stage later versions."
             else
               npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz --provenance --access public --tag stage
             fi
@@ -116,7 +113,7 @@ jobs:
             rows.push(
               process.env.REACT_CHANNEL === "latest"
                 ? `- \`${react.name}@${react.version}\` (latest)`
-                : `- \`${react.name}@${process.env.REACT_VERSION}\` (stage; skipped if already published, or pending the Bootstrap React Release workflow)`,
+                : `- \`${react.name}@${process.env.REACT_VERSION}\` (stage; skipped if already published)`,
             );
             const summary = [
               "### 📦 npm Staged Release",

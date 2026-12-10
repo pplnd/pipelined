@@ -143,7 +143,7 @@ rebase-merged, so every sign-off is preserved in `main` history.
 - If a bundle size changed, run `pnpm size:update` and review the diff.
 - If you changed a hot path, run `pnpm bench` and include the before/after numbers.
 - Keep the pull request focused. Maintainers review every change.
-- Do not edit the version in `package.json`; maintainers handle releases.
+- Do not edit the version in `packages/*/package.json`; maintainers handle releases.
 
 ## Read next
 
