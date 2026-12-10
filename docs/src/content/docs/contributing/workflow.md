@@ -105,9 +105,10 @@ If a check fails, reproduce it with the matching local command before pushing ag
 
 `@pplnd/core` carries the release version: a `vX.Y.Z` tag must match `packages/core/package.json`,
 and CI rejects a tag that disagrees with it. `@pplnd/react` starts its published history at the
-`0.0.0-stage` pre-release, staged under the `stage` dist-tag, and joins the stable line when a
+`0.0.1-stage` pre-release, staged under the `stage` dist-tag, and joins the stable line when a
 release adopts the tag version in its manifest. The root manifest is private and versionless, so the
-published manifests are the only sources of truth.
+published manifests are the only sources of truth. The `0.0.0-stage` identifier is reserved by npm
+as the placeholder version it creates for a brand-new package, so release versions must avoid it.
 
 To cut a release, a maintainer sets the version in the manifests that ship, commits, and pushes a
 `vX.Y.Z` tag. The publish workflow validates the tag, packs each workspace package, and stages them

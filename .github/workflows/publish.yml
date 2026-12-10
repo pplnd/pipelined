@@ -27,7 +27,7 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
 
       # @pplnd/core carries the release version, so the tag must match it exactly. @pplnd/react
-      # starts its published history at the 0.0.0-stage pre-release and adopts the tag version
+      # starts its published history at the 0.0.1-stage pre-release and adopts the tag version
       # when it joins the stable line. The root manifest is private and versionless on purpose.
       - name: Resolve release plan
         id: plan
@@ -40,7 +40,7 @@ jobs:
             const read = (path) => JSON.parse(fs.readFileSync(path, "utf8"));
             const core = read("packages/core/package.json");
             const react = read("packages/react/package.json");
-            const preRelease = "0.0.0-stage";
+            const preRelease = "0.0.1-stage";
             const errors = [];
             if (core.version !== tag) {
               errors.push(`packages/core/package.json has version ${core.version}; the tag says ${tag}`);

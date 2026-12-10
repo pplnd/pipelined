@@ -53,7 +53,7 @@ jobs:
             const { execSync } = require("node:child_process");
             const react = JSON.parse(fs.readFileSync("packages/react/package.json", "utf8"));
             const core = JSON.parse(fs.readFileSync("packages/core/package.json", "utf8"));
-            const expected = "0.0.0-stage";
+            const expected = "0.0.1-stage";
             if (react.version !== expected) {
               console.error(`packages/react/package.json has version ${react.version}; bootstrap expects ${expected}`);
               process.exit(1);
@@ -108,10 +108,9 @@ jobs:
         if: steps.precheck.outputs.skip != 'true'
         run: echo "//registry.npmjs.org/:_authToken=\${NODE_AUTH_TOKEN}" > ~/.npmrc
 
-      # npm reserves 0.0.0-stage as the placeholder version it creates for a new package, so
-      # staging cannot use it. The bootstrap publishes directly instead; the OTP is the 2FA gate.
-      # --tag stage keeps the pre-release off latest.
-      - name: Publish react package
+      # Staging keeps the pre-release behind a maintainer 2FA approval; --tag stage keeps it off
+      # latest. The OTP is forwarded so the dispatch also works with a token that does not bypass 2FA.
+      - name: Stage react package
         if: steps.precheck.outputs.skip != 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -120,4 +119,4 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS="$ARGS --dry-run"
           fi
-          npm publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz $ARGS --otp=${{ inputs.otp }}
+          npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz $ARGS --otp=${{ inputs.otp }}
