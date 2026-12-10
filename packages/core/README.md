@@ -24,8 +24,8 @@ work reads top to bottom in a `pipe`.
 
 <!-- BUNDLE_OVERVIEW:START -->
 
-It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–6.97 kB
-gzipped for individual modules and 28.93 kB for the entire package.
+It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–6.99 kB
+gzipped for individual modules and 28.94 kB for the entire package.
 
 <!-- BUNDLE_OVERVIEW:END -->
 
@@ -375,9 +375,9 @@ These measurements include each listed import and its dependencies, minified and
 | `Supervisor`     | **2.84 kB**        |
 | `Optional`       | **1.90 kB**        |
 | `Lens`           | **233 B**          |
-| `Arr`            | **6.97 kB**        |
-| `Rec`            | **3.33 kB**        |
-| `Dict`           | **2.52 kB**        |
+| `Arr`            | **6.99 kB**        |
+| `Rec`            | **3.34 kB**        |
+| `Dict`           | **2.51 kB**        |
 | `Uniq`           | **2.08 kB**        |
 | `Str`            | **2.44 kB**        |
 | `Num`            | **2.12 kB**        |

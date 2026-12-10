@@ -534,12 +534,17 @@ const _nonEmptyEntries = <K, V>(dict: NonEmptyMap<K, V>): NonEmptyArr<readonly [
 	entries(dict) as unknown as NonEmptyArr<readonly [K, V]>;
 
 const _nonEmptyReduce = <V>(reducer: (accumulator: V, value: V) => V) => <K>(dict: NonEmptyMap<K, V>): V => {
-	const vals = Array.from(dict.values());
-	let [acc] = vals;
-	for (let i = 1; i < vals.length; i++) {
-		acc = reducer(acc, vals[i]);
+	let accumulator: V | undefined;
+	let isFirst = true;
+	for (const value of dict.values()) {
+		if (isFirst) {
+			accumulator = value;
+			isFirst = false;
+		} else {
+			accumulator = reducer(accumulator as V, value);
+		}
 	}
-	return acc;
+	return accumulator as V;
 };
 
 const _nonEmptyMap = <A, B>(transform: (value: A) => B) => <K>(dict: NonEmptyMap<K, A>): NonEmptyMap<K, B> =>

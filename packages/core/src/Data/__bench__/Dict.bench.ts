@@ -382,3 +382,54 @@ test("dict-filter-varied-10k", async ({ bench }) => {
 		bench("2. native filter loop varied 10k", () => nativeFilter(variedDict10k)),
 	);
 });
+
+// --- Dict.NonEmpty.reduce strategies ---
+
+const addPair = (accumulator: number, value: number) => accumulator + value;
+// Current implementation: materialize values into an array, then index.
+const nonEmptyReduceFromArray = (dict: ReadonlyMap<string, number>): number => {
+	const vals = Array.from(dict.values());
+	let [accumulator] = vals;
+	for (let i = 1; i < vals.length; i++) {
+		accumulator = addPair(accumulator, vals[i]);
+	}
+	return accumulator;
+};
+// Zero-allocation alternative: iterate with a first-entry flag (the Uniq.NonEmpty.reduce pattern).
+const nonEmptyReduceForOf = (dict: ReadonlyMap<string, number>): number => {
+	let accumulator: number | undefined;
+	let isFirst = true;
+	for (const value of dict.values()) {
+		if (isFirst) {
+			accumulator = value;
+			isFirst = false;
+		} else {
+			accumulator = addPair(accumulator as number, value);
+		}
+	}
+	return accumulator as number;
+};
+
+test("dict-nonEmpty-reduce-approaches-100", async ({ bench }) => {
+	assertEquivalent(
+		"dict-nonEmpty-reduce-approaches-100",
+		nonEmptyReduceFromArray(dict100),
+		nonEmptyReduceForOf(dict100),
+	);
+	await bench.compare(
+		bench("1. (current) NonEmpty.reduce Array.from 100", () => nonEmptyReduceFromArray(dict100)),
+		bench("2. NonEmpty.reduce for-of first-flag 100", () => nonEmptyReduceForOf(dict100)),
+	);
+});
+
+test("dict-nonEmpty-reduce-approaches-10k", async ({ bench }) => {
+	assertEquivalent(
+		"dict-nonEmpty-reduce-approaches-10k",
+		nonEmptyReduceFromArray(dict10k),
+		nonEmptyReduceForOf(dict10k),
+	);
+	await bench.compare(
+		bench("1. (current) NonEmpty.reduce Array.from 10k", () => nonEmptyReduceFromArray(dict10k)),
+		bench("2. NonEmpty.reduce for-of first-flag 10k", () => nonEmptyReduceForOf(dict10k)),
+	);
+});

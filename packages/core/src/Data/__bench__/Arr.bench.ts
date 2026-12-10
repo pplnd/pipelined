@@ -19,6 +19,7 @@ const arrReverse = Arr.reverse;
 const arrInsertAt = Arr.insertAt;
 const arrRemoveAt = Arr.removeAt;
 const arrZip = Arr.zip;
+const arrCompact = Arr.compact;
 
 const data100 = Array.from({ length: 100 }, (_, i) => i);
 const data10k = Array.from({ length: 10_000 }, (_, i) => i);
@@ -63,6 +64,34 @@ const pushFlatMap = (items: readonly number[]) => {
 	const result: number[] = [];
 	for (let i = 0; i < items.length; i++) {
 		result.push(items[i], items[i] + 1);
+	}
+	return result;
+};
+// Generic push — the strategy Arr.flatMap actually ships (transform once, iterate each chunk).
+const genericPushFlatMap = (items: readonly number[]) => {
+	const result: number[] = [];
+	for (let i = 0; i < items.length; i++) {
+		const chunk = pair(items[i]);
+		for (let j = 0; j < chunk.length; j++) { result.push(chunk[j]); }
+	}
+	return result;
+};
+// Two-pass — transform into a chunk buffer, sum lengths, then copy into a pre-allocated result.
+const chunksFlatMap = (items: readonly number[]) => {
+	const n = items.length;
+	const chunks = new Array<readonly number[]>(n);
+	let total = 0;
+	for (let i = 0; i < n; i++) {
+		chunks[i] = pair(items[i]);
+		total += chunks[i].length;
+	}
+	const result = new Array<number>(total);
+	let idx = 0;
+	for (let i = 0; i < n; i++) {
+		const chunk = chunks[i];
+		for (let j = 0; j < chunk.length; j++) {
+			result[idx++] = chunk[j];
+		}
 	}
 	return result;
 };
@@ -486,10 +515,46 @@ test("flatMap-approaches-10k", async ({ bench }) => {
 	const expected = nativeFlatMap(data10k);
 	assertEquivalent("flatMap-approaches-10k/concat", concatFlatMap(data10k), expected);
 	assertEquivalent("flatMap-approaches-10k/push", pushFlatMap(data10k), expected);
+	assertEquivalent("flatMap-approaches-10k/generic-push", genericPushFlatMap(data10k), expected);
+	assertEquivalent("flatMap-approaches-10k/chunks", chunksFlatMap(data10k), expected);
 	await bench.compare(
 		bench("1. flatMap concat+spread 10k", () => concatFlatMap(data10k)),
-		bench("2. (current) flatMap push loop 10k", () => pushFlatMap(data10k)),
-		bench("3. flatMap native .flatMap 10k", () => nativeFlatMap(data10k)),
+		bench("2. (current) flatMap generic push 10k", () => genericPushFlatMap(data10k)),
+		bench("3. flatMap chunks two-pass 10k", () => chunksFlatMap(data10k)),
+		bench("4. flatMap native .flatMap 10k", () => nativeFlatMap(data10k)),
+	);
+});
+
+const maybeSomeCompact = Maybe.make.some;
+const maybeNoneCompact = Maybe.make.none;
+const maybeArr10k = Array.from({ length: 10_000 }, (_, i) => (i % 3 === 0 ? maybeNoneCompact() : maybeSomeCompact(i)));
+const maybeArr100 = maybeArr10k.slice(0, 100);
+const pushCompact = (items: readonly Maybe<number>[]) => arrCompact(items);
+const hybridCompact = (items: readonly Maybe<number>[]) => {
+	const n = items.length;
+	const result = new Array<number>(n);
+	let count = 0;
+	for (let i = 0; i < n; i++) {
+		const item = items[i];
+		if (item.kind === "Some") { result[count++] = item.value; }
+	}
+	result.length = count;
+	return result;
+};
+
+test("compact-approaches-100", async ({ bench }) => {
+	assertEquivalent("compact-approaches-100", pushCompact(maybeArr100), hybridCompact(maybeArr100));
+	await bench.compare(
+		bench("1. (current) compact push 100", () => pushCompact(maybeArr100)),
+		bench("2. compact hybrid prealloc 100", () => hybridCompact(maybeArr100)),
+	);
+});
+
+test("compact-approaches-10k", async ({ bench }) => {
+	assertEquivalent("compact-approaches-10k", pushCompact(maybeArr10k), hybridCompact(maybeArr10k));
+	await bench.compare(
+		bench("1. (current) compact push 10k", () => pushCompact(maybeArr10k)),
+		bench("2. compact hybrid prealloc 10k", () => hybridCompact(maybeArr10k)),
 	);
 });
 

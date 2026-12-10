@@ -377,12 +377,14 @@ function partition<A>(predicate: Predicate<A>): (items: readonly A[]) => readonl
  * ```
  */
 const compact = <A = never>(items: readonly CoreMaybe<A>[]): readonly A[] => {
-	const result: A[] = [];
-	for (const item of items) {
-		if (item.kind === "Some") {
-			result.push(item.value);
-		}
+	const n = items.length;
+	const result = new Array<A>(n);
+	let count = 0;
+	for (let i = 0; i < n; i++) {
+		const item = items[i];
+		if (item.kind === "Some") { result[count++] = item.value; }
 	}
+	result.length = count;
 	return result;
 };
 
