@@ -11,11 +11,17 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const benchDir = join(root, "packages/core/src/Data/__bench__");
 const manifestUrl = new URL("../packages/core/benchmarks/coverage.json", import.meta.url);
 
+// Leaf references must come from executable code, not prose: stripping comments
+// before matching keeps a leaf name mentioned in a comment from satisfying the
+// coverage contract or colliding with an outOfScope entry.
+const stripComments = (source: string): string =>
+	source.replace(/\/\*[\s\S]*?\*\//gu, "").replace(/\/\/[^\n\r]*/gu, "");
+
 const sources = [
 	...readdirSync(benchDir).filter((file) => file.endsWith(".bench.ts")).map((file) =>
-		readFileSync(join(benchDir, file), "utf8")
+		stripComments(readFileSync(join(benchDir, file), "utf8"))
 	),
-	readFileSync(new URL("./bench-gate.ts", import.meta.url), "utf8"),
+	stripComments(readFileSync(new URL("./bench-gate.ts", import.meta.url), "utf8")),
 ].join("\n");
 
 const api = (await import(new URL("../packages/core/dist/index.mjs", import.meta.url).href)) as RuntimeApi;

@@ -9,7 +9,6 @@
 		"Arr.findLast",
 		"Arr.findIndex",
 		"Arr.mapWithIndex",
-		"Arr.compact",
 		"Arr.separate",
 		"Arr.uniq",
 		"Arr.uniqWith",

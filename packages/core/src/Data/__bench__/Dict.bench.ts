@@ -383,7 +383,7 @@ test("dict-filter-varied-10k", async ({ bench }) => {
 	);
 });
 
-// --- Dict.NonEmpty.reduce strategies ---
+// --- NonEmpty.reduce strategies (dict-backed) ---
 
 const addPair = (accumulator: number, value: number) => accumulator + value;
 // Current implementation: materialize values into an array, then index.
@@ -395,7 +395,7 @@ const nonEmptyReduceFromArray = (dict: ReadonlyMap<string, number>): number => {
 	}
 	return accumulator;
 };
-// Zero-allocation alternative: iterate with a first-entry flag (the Uniq.NonEmpty.reduce pattern).
+// Zero-allocation alternative: iterate with a first-entry flag, the same shape the Uniq module uses.
 const nonEmptyReduceForOf = (dict: ReadonlyMap<string, number>): number => {
 	let accumulator: number | undefined;
 	let isFirst = true;
