@@ -21,9 +21,8 @@ lifetime.
 - Unmount or a key change drops the subscription; changing the key re-subscribes to the new one.
 - The hook does not buffer or replay events — deliveries are live, and translation into render state
   is the handler's job.
-- Handlers that throw follow the bus's own contract: a configured `onError` reports and delivery
-  continues, otherwise the exception propagates to the emitter. The hook adds no second error
-  channel.
+- Handle expected failures inside the handler. If it throws, the exception propagates to the caller
+  of `EventBus.emit`.
 
 Multi-key subscriptions have no dedicated hook: call `useEventBus` per key. That keeps handler
 payload types exact per key instead of blurring them into a union. For cross-domain state — a bus
@@ -74,5 +73,7 @@ handler. See [`useActor`](/guides/use-actor/) for the binding and the
 Events emitted before mount are not replayed — subscriptions are live. Changing the key drops the
 old subscription before the new one starts, so a key-swap never double-delivers. The handler is
 synced on every commit, which covers the stale-closure failure mode while keeping a single
-subscription per `(bus, key)`. A throwing handler follows the bus contract — see the
-[`EventBus` guide](/guides/event-bus/) for the `onError` and propagation semantics.
+subscription per `(bus, key)`.
+
+If a handler throws, the bus skips the remaining subscribers for that event and discards queued
+messages. See the [EventBus guide](/guides/event-bus/) for the delivery rules.
