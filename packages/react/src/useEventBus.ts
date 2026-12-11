@@ -10,9 +10,9 @@ import { useEffect, useRef } from "react";
  * subscription is dropped on unmount or key change.
  *
  * Delivery-to-render translation is left to the caller — the handler may update local state;
- * the hook does not buffer or replay events. Handlers that throw follow the bus's own
- * contract: a configured `onError` reports and delivery continues, otherwise the exception
- * propagates to the emitter. The hook adds no second error channel.
+ * the hook does not buffer or replay events. Handle expected failures inside the handler.
+ * If it throws, the exception propagates to the caller of `EventBus.emit`. The bus skips the
+ * remaining subscribers for that event and discards queued messages.
  *
  * Multi-key subscription has no dedicated hook: call `useEventBus` per key. That keeps
  * handler payload types exact per key, which a combined-keys hook would blur into a union.
