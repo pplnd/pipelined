@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v0.110.0"
+        required: true
 
 permissions: {}
 
@@ -24,15 +29,21 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Tag pushes carry their tag; manual dispatches name it explicitly so the pipeline
+          # can publish an already-pushed tag without pushing it again.
+          ref: ${{ inputs.tag || github.ref }}
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       # @pplnd/core carries the release version, so the tag must match it exactly. @pplnd/react
-      # starts its published history at the 0.0.1-stage pre-release and adopts the tag version
-      # when it joins the stable line. The root manifest is private and versionless on purpose.
+      # and @pplnd/mcp start their published history at the 0.0.1-stage pre-release and adopt
+      # the tag version when they join the stable line — mcp shares the line because its
+      # documentation snapshot describes the exact core and react APIs of that release. The
+      # root manifest is private and versionless on purpose.
       - name: Resolve release plan
         id: plan
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           node -e '
             const fs = require("node:fs");
@@ -40,6 +51,7 @@ jobs:
             const read = (path) => JSON.parse(fs.readFileSync(path, "utf8"));
             const core = read("packages/core/package.json");
             const react = read("packages/react/package.json");
+            const mcp = read("packages/mcp/package.json");
             const preRelease = "0.0.1-stage";
             const errors = [];
             if (core.version !== tag) {
@@ -48,14 +60,21 @@ jobs:
             if (react.version !== tag && react.version !== preRelease) {
               errors.push(`packages/react/package.json has version ${react.version}; expected ${tag} or ${preRelease}`);
             }
+            if (mcp.version !== tag && mcp.version !== preRelease) {
+              errors.push(`packages/mcp/package.json has version ${mcp.version}; expected ${tag} or ${preRelease}`);
+            }
             if (errors.length > 0) {
               for (const error of errors) console.error(error);
               process.exit(1);
             }
-            const channel = react.version === tag ? "latest" : "stage";
+            const channel = (version) => (version === tag ? "latest" : "stage");
             console.log(`@pplnd/core@${core.version} -> latest`);
-            console.log(`@pplnd/react@${react.version} -> ${channel}`);
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `react_channel=${channel}\nreact_version=${react.version}\n`);
+            console.log(`@pplnd/react@${react.version} -> ${channel(react.version)}`);
+            console.log(`@pplnd/mcp@${mcp.version} -> ${channel(mcp.version)}`);
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `core_version=${core.version}\nreact_channel=${channel(react.version)}\nreact_version=${react.version}\nmcp_channel=${channel(mcp.version)}\nmcp_version=${mcp.version}\n`,
+            );
           '
 
       - name: Get pnpm store directory
@@ -73,48 +92,55 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
-      # pnpm substitutes workspace: ranges in the packed manifest; npm never does. Both packages
-      # are packed so the staged artifacts match what a consumer installs.
+      # pnpm substitutes workspace: ranges in the packed manifest; npm never does. All three
+      # packages are packed so the staged artifacts match what a consumer installs.
       - name: Pack workspace packages
         run: |
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           pnpm --filter @pplnd/core pack --pack-destination "$GITHUB_WORKSPACE/artifacts"
           pnpm --filter @pplnd/react pack --pack-destination "$GITHUB_WORKSPACE/artifacts"
+          pnpm --filter @pplnd/mcp pack --pack-destination "$GITHUB_WORKSPACE/artifacts"
 
       # Trusted publishing authenticates through the GitHub OIDC token; no npm token is stored.
-      # Pre-releases go to their own dist-tag so a plain install never picks them up.
+      # Already-published versions are skipped so the pipeline can be re-dispatched for a tag
+      # it already covered. Pre-releases go to their own dist-tag so a plain install never
+      # picks them up.
       - name: Stage packages on npm registry
         env:
+          CORE_VERSION: ${{ steps.plan.outputs.core_version }}
           REACT_CHANNEL: ${{ steps.plan.outputs.react_channel }}
           REACT_VERSION: ${{ steps.plan.outputs.react_version }}
+          MCP_CHANNEL: ${{ steps.plan.outputs.mcp_channel }}
+          MCP_VERSION: ${{ steps.plan.outputs.mcp_version }}
         run: |
-          npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-core-*.tgz --provenance --access public --tag latest
-          if [ "$REACT_CHANNEL" = "stage" ]; then
-            if npm view "@pplnd/react@$REACT_VERSION" version >/dev/null 2>&1; then
-              echo "@pplnd/react@$REACT_VERSION is already published; skipping its staging step"
+          stage_if_new() {
+            local name="$1" tarball="$2" version="$3" tag="$4"
+            if npm view "${name}@${version}" version >/dev/null 2>&1; then
+              echo "${name}@${version} is already published; skipping its staging step"
             else
-              npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz --provenance --access public --tag stage
+              npm stage publish "$tarball" --provenance --access public --tag "$tag"
             fi
-          else
-            npm stage publish "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz --provenance --access public --tag latest
-          fi
+          }
+          stage_if_new @pplnd/core "$GITHUB_WORKSPACE"/artifacts/pplnd-core-*.tgz "$CORE_VERSION" latest
+          stage_if_new @pplnd/react "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz "$REACT_VERSION" "$REACT_CHANNEL"
+          stage_if_new @pplnd/mcp "$GITHUB_WORKSPACE"/artifacts/pplnd-mcp-*.tgz "$MCP_VERSION" "$MCP_CHANNEL"
 
       - name: Output staging summary
         if: success()
         env:
           REACT_CHANNEL: ${{ steps.plan.outputs.react_channel }}
-          REACT_VERSION: ${{ steps.plan.outputs.react_version }}
+          MCP_CHANNEL: ${{ steps.plan.outputs.mcp_channel }}
         run: |
           node -e '
             const fs = require("node:fs");
             const core = JSON.parse(fs.readFileSync("packages/core/package.json", "utf8"));
             const react = JSON.parse(fs.readFileSync("packages/react/package.json", "utf8"));
-            const rows = [`- \`${core.name}@${core.version}\` (latest)`];
-            rows.push(
-              process.env.REACT_CHANNEL === "latest"
-                ? `- \`${react.name}@${react.version}\` (latest)`
-                : `- \`${react.name}@${process.env.REACT_VERSION}\` (stage; skipped if already published)`,
-            );
+            const mcp = JSON.parse(fs.readFileSync("packages/mcp/package.json", "utf8"));
+            const row = (pkg, channel) =>
+              channel === "stage"
+                ? `- \`${pkg.name}@${pkg.version}\` (stage; skipped if already published)`
+                : `- \`${pkg.name}@${pkg.version}\` (latest)`;
+            const rows = [row(core, "latest"), row(react, process.env.REACT_CHANNEL), row(mcp, process.env.MCP_CHANNEL)];
             const summary = [
               "### 📦 npm Staged Release",
               "",
@@ -127,7 +153,7 @@ jobs:
               "Staged releases remain non-public until approved by a package maintainer.",
               "",
               "1. Inspect a staged package: `npm stage list <package>` then `npm stage view <stage-id>`.",
-              "2. Approve @pplnd/core first, then @pplnd/react, with `npm stage approve <stage-id>` (2FA prompt).",
+              "2. Approve each staged package with `npm stage approve <stage-id>` (2FA prompt).",
               "3. Alternatively, approve from the package page on npmjs.com under the Staged Packages tab.",
             ].join("\n");
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
