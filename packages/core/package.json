@@ -73,19 +73,19 @@
 		"@arethetypeswrong/core": "0.18.5",
 		"@size-limit/esbuild": "14.3.0",
 		"@size-limit/file": "14.3.0",
-		"@types/node": "26.6.6",
-		"@vitest/coverage-v8": "5.1.1",
-		"dprint": "0.65.0",
+		"@types/node": "26.6.11",
+		"@vitest/coverage-v8": "5.1.2",
+		"dprint": "0.66.3",
 		"esbuild": "0.28.2",
 		"fast-check": "4.11.0",
-		"oxlint": "1.95.0",
-		"oxlint-tsgolint": "7.0.2008",
+		"oxlint": "1.97.0",
+		"oxlint-tsgolint": "7.0.2009",
 		"publint": "0.3.25",
 		"size-limit": "14.3.0",
-		"tsdown": "0.23.7",
+		"tsdown": "0.23.9",
 		"typescript": "7.0.2",
 		"typescript-5.5": "npm:typescript@5.5",
-		"vitest": "5.1.1"
+		"vitest": "5.1.2"
 	},
 	"size-limit": [
 		{
