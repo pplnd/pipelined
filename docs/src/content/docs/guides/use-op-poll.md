@@ -47,12 +47,12 @@ backs off instead of hammering a failing endpoint.
 
 ## Core Operations
 
-| Operation                                | What it does                      | Result                                |
-| :--------------------------------------- | :-------------------------------- | :------------------------------------ |
-| `useOpPoll(manager, { every }, ...args)` | Starts the schedule on mount.     | `void` — observe runs via `useOp`.    |
-| `{ every: Duration }`                    | The repeat interval.              | Non-finite values schedule no repeat. |
-| changed `every` or args                  | Stops and restarts the schedule.  | New run starts immediately.           |
-| unmount                                  | Calls the returned stop function. | No further runs.                      |
+| Operation                                | What it does                      | Result                                                   |
+| :--------------------------------------- | :-------------------------------- | :------------------------------------------------------- |
+| `useOpPoll(manager, { every }, ...args)` | Starts the schedule on mount.     | `void` — observe runs via `useOp`.                       |
+| `{ every: Duration }`                    | The repeat interval.              | Non-finite, zero, or negative values schedule no repeat. |
+| changed `every` or args                  | Stops and restarts the schedule.  | New run starts immediately.                              |
+| unmount                                  | Calls the returned stop function. | No further runs.                                         |
 
 ## Failure Behavior and Edge Cases
 

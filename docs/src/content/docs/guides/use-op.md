@@ -64,20 +64,19 @@ drives them.
 
 ## Core Operations
 
-| Operation        | What it does                       | Result                               |
-| :--------------- | :--------------------------------- | :----------------------------------- |
-| `useOp(manager)` | Subscribes to the manager's state. | `{ state, run, abort, reset }`.      |
-| `state`          | The manager's discriminated union. | `Op.is.*` guards in render.          |
-| `run(...args)`   | Forwards to `manager.run`.         | Settles with the outcome `Deferred`. |
-| `abort()`        | Forwards to `manager.abort`.       | Settles in-flight runs as `OpNil`.   |
-| `reset()`        | Forwards to `manager.reset`.       | Back to `Idle`.                      |
+| Operation        | What it does                       | Result                                                          |
+| :--------------- | :--------------------------------- | :-------------------------------------------------------------- |
+| `useOp(manager)` | Subscribes to the manager's state. | `{ state, run, abort, reset }`.                                 |
+| `state`          | The manager's discriminated union. | `Op.is.*` for lifecycle states, `Op.Outcome.is.*` for outcomes. |
+| `run(...args)`   | Forwards to `manager.run`.         | Settles with the outcome `Deferred`.                            |
+| `abort()`        | Forwards to `manager.abort`.       | Settles in-flight runs as `OpNil`.                              |
+| `reset()`        | Forwards to `manager.reset`.       | Back to `Idle`.                                                 |
 
 ## Failure Behavior and Edge Cases
 
-The listener identity never changes, so a handler that captures props stays fresh without
-re-subscription storms. On unmount the subscription is dropped; a run started before unmount
-continues to completion in the manager — the component stops rendering it, the save itself is not
-cancelled. To cancel a run on exit, call `abort()` in the component's own cleanup; the aborted run
-settles as `OpNil { reason: "aborted" }`. An unhandled subscriber exception would escape
-notification — follow the two-layer rule: test strategy behavior against the manager directly, not
-through the hook.
+The subscription is created once per manager, so re-renders do not re-subscribe. On unmount the
+subscription is dropped; a run started before unmount continues to completion in the manager — the
+component stops rendering it, the save itself is not cancelled. To cancel a run on exit, call
+`abort()` in the component's own cleanup; the aborted run settles as `OpNil { reason: "aborted" }`.
+An unhandled subscriber exception would escape notification — follow the two-layer rule: test
+strategy behavior against the manager directly, not through the hook.

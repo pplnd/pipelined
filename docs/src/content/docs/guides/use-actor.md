@@ -32,8 +32,8 @@ machine, not a helper.
 // Cart.state.ts — module-scope actor + named projections
 const cartActor = Machine.interpret(cartMachine, { initial: Machine.state("empty") });
 
-const selectCount = (s: CartState) => ("items" in s.value ? s.value.items.length : 0);
-const selectItems = (s: CartState) => ("items" in s.value ? s.value.items : null);
+const selectCount = (s: CartState) => (Machine.is("items")(s) ? s.value.items.length : 0);
+const selectItems = (s: CartState) => (Machine.is("items")(s) ? s.value.items : null);
 
 // HeaderBadge.view.tsx — re-renders only when the count changes
 function HeaderBadge() {
@@ -123,8 +123,9 @@ function CheckoutPanel({ sessionBus }: { sessionBus: EventBus<SessionEvents> }) 
 `ordered: true` ignores out-of-order noise, `strict: true` resets the sequence on any unexpected
 event, `reset: "cardEjected"` restarts the match when the terminal gives up, and `collect` hands the
 component every payload of the completed sequence, typed. If a delivery callback throws, the
-subscription's `onError` decides whether delivery continues or propagates. This is the same
-`EventBus` the [EventBus guide](/guides/event-bus/) introduces — the options are always there;
+exception propagates to the caller of `EventBus.emit`, and the bus skips the remaining subscribers
+for that event and discards queued messages. This is the same `EventBus` the
+[EventBus guide](/guides/event-bus/) introduces — the options are always there;
 [`useEventBus`](/guides/use-event-bus/) covers the single-key case, and a component drops to the
 full API when a sequence needs it.
 

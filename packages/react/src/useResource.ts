@@ -31,9 +31,14 @@ export type UseResourceResult<E, A> = {
  *
  * @example
  * ```tsx
+ * const releaseLock = (lock: DocumentLock): Task<unknown> =>
+ *   Task.tryCatch(() => lock.close(), {
+ *     onError: (error) => console.error(`Close failed: ${error}`),
+ *   });
+ *
  * const docLock = Resource.make(
  *   Task.Result.tryCatch((signal) => openDocumentLock(docId, signal), { onError: toLockError }),
- *   (lock) => lock.close(),
+ *   releaseLock,
  * );
  *
  * function Editor() {

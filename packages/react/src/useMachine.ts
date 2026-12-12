@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export type UseMachineResult<States extends { readonly kind: string; }, Events extends Record<string, unknown>> = {
 	/**
 	 * The machine's current variant state — payloads are guaranteed per variant, so render
-	 * reads them directly via `Machine.matchValue` with no null-guards.
+	 * reads them directly via `Machine.match` with no null-guards.
 	 */
 	readonly state: States;
 	/**
@@ -47,11 +47,11 @@ export type UseMachineResult<States extends { readonly kind: string; }, Events e
  * function PaymentPanel() {
  *   const { state, send } = useMachine(checkoutMachine, { initial: Machine.state("idle") });
  *
- *   return Machine.matchValue(state, {
+ *   return Machine.match(state, {
  *     idle: () => <Button onClick={() => send({ kind: "SUBMIT", value: undefined })} />,
  *     authorizing: () => <Spinner />,
- *     authorized: ({ token }) => <Receipt token={token} />,
- *     rejected: ({ reason }) => <RetryNotice reason={reason} />,
+ *     authorized: ({ value: { token } }) => <Receipt token={token} />,
+ *     rejected: ({ value: { reason } }) => <RetryNotice reason={reason} />,
  *   });
  * }
  * ```

@@ -14,17 +14,17 @@ a newer one and every re-render traces back to a transition you declared.
 
 Each layer of the binding exposes its own granularity, and every knob is plain TypeScript:
 
-| Knob                         | What you control                                                                                              | Where                                                                |
-| :--------------------------- | :------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------- |
-| Machine transition tables    | Which events change which state, with which payload, and which entry/exit effects run.                        | `Machine.make`                                                       |
-| Actor selectors              | Which slice of the state a component observes, compared by reference or custom equality.                      | `useActor(actor, selector)`                                          |
-| `EventBus.subscribe` options | Which keys, in which order, with what strictness, what resets the match, and how delivery errors are handled. | `EventBus.subscribe(bus, keys, { ordered, strict, reset, onError })` |
-| `EventBus.forward` subsets   | Which events cross a domain boundary — `only` is schema-checked in both directions.                           | `EventBus.forward({ from, to, only })`                               |
-| `Op` strategies              | Debounce, queue, replace, throttle, restart, retry — before React ever sees a run.                            | `Op.interpret(op, { strategy })`                                     |
+| Knob                         | What you control                                                                         | Where                                                       |
+| :--------------------------- | :--------------------------------------------------------------------------------------- | :---------------------------------------------------------- |
+| Machine transition tables    | Which events change which state, with which payload, and which entry/exit effects run.   | `Machine.make`                                              |
+| Actor selectors              | Which slice of the state a component observes, compared by reference or custom equality. | `useActor(actor, selector)`                                 |
+| `EventBus.subscribe` options | Which keys, in which order, with what strictness, and what resets the match.             | `EventBus.subscribe(bus, keys, { ordered, strict, reset })` |
+| `EventBus.forward` subsets   | Which events cross a domain boundary — `only` is schema-checked in both directions.      | `EventBus.forward({ from, to, only })`                      |
+| `Op` strategies              | Debounce, queue, replace, throttle, restart, retry — before React ever sees a run.       | `Op.interpret(op, { strategy })`                            |
 
 The EventBus options deserve a second look, because they replace implicit tracking with declared
 matching. A subscription that requires `cardInserted` followed by `cardApproved` — in order,
-strictly, resetting when the card is ejected — is four options on a subscribe call, and `collect`
+strictly, resetting when the card is ejected — is three options on a subscribe call, and `collect`
 delivers the completed sequence typed. Unordered, single-key delivery is the same API without the
 options; [useEventBus](/guides/use-event-bus/) covers that case and [useActor](/guides/use-actor/)
 shows a full multi-bus scene.

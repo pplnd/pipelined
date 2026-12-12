@@ -33,9 +33,15 @@ it matters.
 ## Example: Pairing a Label Printer
 
 ```tsx
+// Release is an infallible Task: handle an expected close failure inside it
+const releaseSession = (session: PrinterSession): Task<unknown> =>
+	Task.tryCatch(() => session.close(), {
+		onError: (error) => console.error(`Close failed: ${error}`),
+	});
+
 const printerSession = Resource.make(
 	Task.Result.tryCatch((signal) => pairPrinter(deskId, signal), { onError: toPairingError }),
-	(session) => session.close(),
+	releaseSession,
 );
 
 function ReceptionTerminal() {

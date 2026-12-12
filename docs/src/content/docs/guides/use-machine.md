@@ -33,12 +33,14 @@ The [Machine guide](/guides/machine/) covers transition tables and
 const kioskMachine = Machine.make<KioskState, KioskEvents>({
 	selecting: { on: { CARD_INSERTED: () => Machine.state("paying") } },
 	paying: {
-		entry: ({ send }) => authorizeTerminal().then((r) =>
-			Result.matchValue(r, {
-				ok: (session) => send({ kind: "PAYMENT_APPROVED", value: { session } }),
-				err: (fault) => send({ kind: "TERMINAL_FAULT", value: { fault } }),
-			}),
-		),
+		entry: (_state, { send, signal }) => {
+			void authorizeTerminal(signal).then((r) =>
+				Result.matchValue(r, {
+					ok: (session) => send({ kind: "PAYMENT_APPROVED", value: { session } }),
+					err: (fault) => send({ kind: "TERMINAL_FAULT", value: { fault } }),
+				}),
+			);
+		},
 		on: {
 			PAYMENT_APPROVED: (_state, { session }) => Machine.state("dispensing", { session }),
 			TERMINAL_FAULT: (_state, { fault }) => Machine.state("fault", { fault }),
@@ -55,8 +57,9 @@ function KioskScreen() {
 	return Machine.match(state, {
 		selecting: () => <ItemGrid />,
 		paying: () => <Terminal busy />,
-		dispensing: ({ session }) => <Receipt session={session} />, // payload guaranteed here
-		fault: ({ fault }) => <AttendantNotice fault={fault} />,
+		// payload guaranteed here
+		dispensing: ({ value: { session } }) => <Receipt session={session} />,
+		fault: ({ value: { fault } }) => <AttendantNotice fault={fault} />,
 		idle: () => <SplashScreen />,
 	});
 }
@@ -83,8 +86,8 @@ A component's inputs bind to the actor with one `send` per field — there is no
 default posture.
 
 ```tsx
-const { state, send } = useActor(formActor, selectEmail);
-return <input value={state.value.email}
+const { state: email, send } = useActor(formActor, selectEmail);
+return <input value={email}
 	onChange={(e) => send({ kind: "EMAIL_COMMITTED", value: e.target.value })} />;
 ```
 
