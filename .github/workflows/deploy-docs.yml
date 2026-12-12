@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "docs/**"
+      - "scripts/emit-doc-markdown.mjs" # part of the docs build (post-astro markdown emission)
       - "packages/core/src/**" # typedoc API output is generated from core sources
       - "packages/core/package.json"
       - "package.json"
