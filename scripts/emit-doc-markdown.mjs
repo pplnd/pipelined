@@ -42,11 +42,11 @@ let emitted = 0;
 const problems = [];
 
 for (const source of sources) {
-	const relative = path.relative(contentRoot, source).replace(/\.(?:md|mdx)$/iu, "");
-	// `guides/result.md` builds to `guides/result/index.html` and emits as
-	// `guides/result.md`; an `index.md` source builds to `<section>/index.html`
-	// (Astro normalizes its id to the bare section) and emits as `<section>.md`
-	// — the same URL the layout's alternate link advertises.
+	// Astro's content-layer slugifies ids to lowercase; the typedoc-generated
+	// sources are CamelCase on disk. Derive the URL from the LOWERCASED path —
+	// a case-insensitive local filesystem hides the mismatch, CI (Linux) and
+	// the Workers assets manifest do not.
+	const relative = path.relative(contentRoot, source).replace(/\.(?:md|mdx)$/iu, "").toLowerCase();
 	const isSectionRoot = /(?:^|\/)index$/u.test(relative);
 	const markdownRelative = isSectionRoot ? relative.replace(/(?:^|\/)index$/u, "") : relative;
 	const markdownPath = path.join(distRoot, `${markdownRelative}.md`);
