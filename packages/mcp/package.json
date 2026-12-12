@@ -1,7 +1,7 @@
 {
 	"name": "@pplnd/mcp",
 	"version": "0.111.0",
-	"description": "Versioned pipelined documentation and API lookup for MCP clients",
+	"description": "Versioned pipelined API docs and examples for MCP clients, with local TypeScript checks.",
 	"license": "BSD-3-Clause",
 	"type": "module",
 	"engines": {

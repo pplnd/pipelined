@@ -1,124 +1,109 @@
 # @pplnd/mcp
 
-Use this MCP server to look up pipelined APIs for a specific release, choose a workflow, and check
-TypeScript against installed packages. The CLI ships versioned Core and React declarations, guides,
-and checked examples.
+An MCP server for [pipelined](https://pplnd.dev/). It gives a coding client the declarations,
+guides, and checked examples for the bundled releases of `@pplnd/core` and `@pplnd/react`. With a
+local project, it can also compile a snippet using that project's installed packages.
 
-## Start the server
+## Connect a client
 
-Build from the workspace root with the project's Node and pnpm versions.
+Use Node.js 22.18 or later in the 22.x series, or Node.js 24.11 or later. The client starts the
+server with `npx` when it connects.
+
+| Client             | Command                                                      |
+| ------------------ | ------------------------------------------------------------ |
+| Claude Code        | `claude mcp add --scope user pipelined -- npx -y @pplnd/mcp` |
+| Codex              | `codex mcp add pipelined -- npx -y @pplnd/mcp`               |
+| OpenCode 2         | `opencode mcp add pipelined -- npx -y @pplnd/mcp`            |
+| GitHub Copilot CLI | `copilot mcp add pipelined -- npx -y @pplnd/mcp`             |
+| Gemini CLI         | `gemini mcp add --scope user pipelined npx -- -y @pplnd/mcp` |
+| Cline CLI          | `cline mcp add pipelined --yes -- npx -y @pplnd/mcp`         |
+
+Run the OpenCode command from the project that should use it. For OpenCode 1, use the
+[local server configuration](https://opencode.ai/v1/docs/mcp-servers/#local).
+
+[Install in VS Code](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522pipelined%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522%2540pplnd%252Fmcp%2522%255D%257D)
+·
+[Install in Cursor](https://cursor.com/en/install-mcp?name=pipelined&config=eyJjb21tYW5kIjoibnB4IC15IEBwcGxuZC9tY3AifQ%3D%3D)
+
+In ZCode, open **Settings → MCP Servers → New**, choose **stdio**, and name the server `pipelined`.
+Set **Command** to `npx` and **Arguments** to `-y @pplnd/mcp`. For a workspace entry, review and
+trust the server in ZCode. [ZCode setup](https://zcode.z.ai/en/docs/mcp-services)
+
+If your client uses an `mcpServers` configuration, add this entry.
+
+```json
+{
+  "mcpServers": {
+    "pipelined": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@pplnd/mcp"
+      ]
+    }
+  }
+}
+```
+
+To check snippets against a local project, append `--workspace /absolute/path/to/project` to the
+launch command or add both values to the `args` array. The project needs TypeScript and the
+pipelined packages it uses.
+
+You can also use `pnpm dlx @pplnd/mcp` or `bunx --package @pplnd/mcp pplnd-mcp` as the launch
+command. The server still runs on Node.js.
+
+To run a checkout, install the repository dependencies and build the package from the root:
 
 ```sh
 pnpm --filter @pplnd/mcp... build
 ```
 
-Set your MCP client's stdio command to `node` and its first argument to the absolute path to
-`packages/mcp/dist/cli.js`. Run `node dist/cli.js --help` for the flags. Add
-`--workspace /path/to/consumer` for installed-version detection and `check_snippet`. Pointing it at
-a monorepo root also resolves `@pplnd/*` packages from that repository's `packages/` directory when
-node resolution finds none. The compiled CLI requires Node 22.18 or later, or Node 24.11 or later.
-Usage errors exit with code 2; a `--workspace` directory that does not exist exits with code 3.
+Set the client command to `node` and pass the absolute path to `packages/mcp/dist/cli.js` before any
+other arguments. Keep `snapshot.json` next to `cli.js` if you copy the build elsewhere.
 
-`dist/cli.js` is one self-contained bundle: all dependencies and the server version are inlined at
-build time, and `snapshot.json` sits beside it. Copying `dist/` to any machine with a supported Node
-runs the server with no install step.
-
-For the HTTP service, run the following command and point a client to `http://127.0.0.1:3000/mcp`.
+### HTTP
 
 ```sh
 node packages/mcp/dist/cli.js --http 3000
 ```
 
-HTTP listens on loopback and serves the catalog, recommendations, and source-analysis tools. For
-hosting behind an HTTPS reverse proxy on the same machine, set `--http-hostname` to the proxy's
-public hostname. The transport checks host and origin headers. `check_snippet` needs the workspace
-compiler and is available over stdio only.
+Connect to `http://127.0.0.1:3000/mcp`. The server listens on loopback. To put it behind a reverse
+proxy on the same machine, pass the proxy's public hostname with `--http-hostname`. HTTP serves the
+catalog and source analysis. Snippet compilation requires a local stdio connection.
 
 ## Tools
 
-| Tool            | Input and result                                                                                                                         |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`        | Find symbol, guide, and example IDs by `query`. Results are tagged with their package. Set `limit` from 1 to 30.                         |
-| `get_api`       | Look up a case-sensitive `symbol` such as `Task.Result.tryCatch` or `useOp`. Read declarations, overloads, and example IDs.              |
-| `get_guide`     | Read `id` such as `guides/op`. Add a `section` such as `core-behavior` to retrieve one heading and its subsections.                      |
-| `get_examples`  | Read checked TypeScript and its provenance using an `id` from the catalog.                                                               |
-| `recommend`     | Supply structured `requirements`. The tool returns symbols, evidence, and choices that change runtime behavior.                          |
-| `check_snippet` | Compile `code` using the workspace TypeScript and installed packages. Set `inferExports` for inferred declarations of exported bindings. |
-| `analyze_usage` | Inspect `code` for supported patterns such as eager Promise creation and omitted signal forwarding.                                      |
-| `migration`     | Inspect `code` for supported native TypeScript patterns and retrieve migration guidance or a replacement.                                |
+| Tool            | What it returns                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `search`        | Matching symbol, guide, and example IDs for a query.                                     |
+| `get_api`       | Declarations and overloads for a symbol such as `Task.Result.tryCatch` or `useLoad`.     |
+| `get_guide`     | A guide or one of its sections.                                                          |
+| `get_examples`  | Checked TypeScript and its source for an example ID.                                     |
+| `recommend`     | Guide-backed choices for requirements such as `cancel-stale-requests` and `debounce`.    |
+| `check_snippet` | Compiler diagnostics and, with `inferExports`, inferred declarations for exports.        |
+| `analyze_usage` | Locations and advice for supported patterns, such as a task that drops its abort signal. |
+| `migration`     | Guidance or a replacement for supported native TypeScript patterns.                      |
 
-The five versioned lookup and recommendation tools search both bundled packages unless a `package`
-is named; every result and lookup response carries the `package` that served it. When an explicit
-`package` misses and the ID exists in the other one, the error names it under `availableIn`. With a
-configured workspace, lookup defaults to the installed version. When the installed version differs
-from the bundle, responses set `versionMismatch: true` and describe the bundled release. Pass an
-explicit `version` to target the bundle; a version absent from the bundle returns
-`version_unavailable`.
+The catalog includes one release of each package. Lookups search both by default. Each lookup
+reports the catalog version it used. With no explicit `version`, the response includes
+`versionMismatch: true` if that catalog differs from the installed version. If you request a version
+absent from the bundle, the tool returns `version_unavailable`.
 
-For autocomplete, call `recommend` with `["cancel-stale-requests", "debounce", "typed-async"]`. Read
-the returned Op and Task references and decide whether an active request should stop immediately or
-continue during the quiet period.
+`check_snippet` uses the workspace's TypeScript compiler, installed declarations, and supported
+strictness flags from its `tsconfig.json`. It checks an isolated fixture without running the code.
+Use `language: "tsx"` for JSX and `package: "@pplnd/react"` to check against the installed React
+package version.
 
-`check_snippet` uses a strict package-only fixture: the installed Core and React declarations when
-available, the workspace's own TypeScript, the strictness flags of its `tsconfig.json` (the response
-reports them under `compilerOptions` and `compilerOptionsSource`), and `@types/node` when the
-workspace has one. Path aliases and module settings stay package-only. It reports compiler
-diagnostics and compiles source without running it. The source tools accept `language: "ts"` or
-`"tsx"`. Static usage advice covers named patterns and assigns a location for review, and the
-analyzer is scope-aware: a local binding suppresses imported-name advice only inside its own scope.
-Semantic mistakes such as duplicate bindings do not stop analysis, but `migration` refuses to
-rewrite code the parser could only partially recover, and structural syntax errors report their line
-and column.
+## Skills and development
 
-For a provider that charges every request, choose `quota-per-attempt` to see where to acquire a
-permit when retrying. For an ambiguous capacity limit, pass `starts-per-window`, `concurrent-jobs`,
-and `exclusive-leases` together. The response asks what the limit counts and links each applicable
-guide. React ownership choices include `component-load`, `component-resource`, and
-`mounted-polling`.
+The npm package includes four
+[agent skills](https://github.com/pplnd/pipelined/tree/main/packages/mcp/skills). Copy the folders
+you use to your client's skills directory.
 
-Usage analysis also advises on explicit JSON shape arguments, a retry sequence wrapped in one
-limiter admission, and chaining the second side of a known `These.Both`. These are conditional
-suggestions. The analyzer recognizes direct calls and simple same-block constant bindings for the
-limiter and the two-sided value.
+Run `pnpm test:mcp` after building to verify the server. The repository's
+[benchmark harness](https://github.com/pplnd/pipelined/tree/main/packages/mcp/benchmark) compares
+several ways to help a coding client solve the same pipelined tasks.
 
-Combine `typed-events` and `state-transitions` for the events-and-state recipe. Choose
-`forward-selected-events` to bridge domains, or `pure-transitions` for reducer dispatch. Combine
-`dependency-graph` and `cached-lookups` to compare per-run sharing with reuse across requests.
+## License
 
-Usage analysis also recognizes an awaited `EventBus.emit`, an awaited `Graph.run(input)` missing its
-graph argument, and reducer dispatch for a local machine definition with entry or exit hooks.
-
-Choosing between sibling modules uses a decision question plus one recommendation per concept. Pass
-`fixed-environment`, `threaded-state`, and `paired-outputs` to compare how context travels between
-steps. Pass `boolean-check`, `narrowed-type`, and `distinct-identity` to compare what a check should
-establish. Pass `boolean-config`, `text-config`, `numeric-config`, `exact-integer-config`, and
-`time-quantity-config` to compare configuration parsers. Pass `react-actor-state`,
-`owned-actor-state`, and `component-event-subscription` to establish who owns an actor's lifetime.
-Pass `request-progress` with any of them when a view must also distinguish request states.
-
-Usage analysis flags a `Deferred.from.Promise` whose promise can reject, an empty `Deferred.race`, a
-truthy string literal passed to `Bool.from.truthy`, integer text converted through `number` before
-`BigNum.from.number`, and a discarded `EventBus.subscribe(...).tap(...)` inside a `useEffect` body.
-It also reports a computation run through both `State.evaluate` and `State.execute` in one straight
-line, where `State.run` returns both outputs in one pass.
-
-## Skills and evaluation
-
-The npm tarball includes the four `SKILL.md` files under
-[skills](https://github.com/pplnd/pipelined/tree/main/packages/mcp/skills). Install individual skill
-folders into your agent's skills directory. The documentation build emits `/llms.txt` and
-`/llms-full.txt` from the same documentation collection.
-
-[PipelinedBench](benchmark/README.md) provides six scenarios, five assistance configurations, a
-compiler check, and a report for recorded trials.
-
-## Verify and stage
-
-Run `pnpm test:mcp` after building. The tests exercise the CLI in both MCP lifecycles over stdio and
-HTTP, and unit-test every module in-process. `pnpm test:coverage` enforces the repository's 100%
-per-file coverage gate on the package. `pnpm check:pr` includes these tests.
-
-The independent `Stage MCP package` workflow runs manually from `main`. Configure npm trusted
-publishing for that workflow and its `npm-mcp-staging` environment before running it. It verifies
-the installed tarball before staging for maintainer promotion, and refuses a version that npm
-already serves — bump `packages/mcp/package.json` in the same change as the release it snapshots.
+BSD-3-Clause. See [LICENCE](https://github.com/pplnd/pipelined/blob/main/LICENCE).

@@ -1,102 +1,75 @@
 # @pplnd/react
 
-React bindings for [`@pplnd/core`](https://pplnd.dev/): hooks that bind `Task.Result`, `Op`
-managers, machine actors, `EventBus` subscriptions, and `Resource` lifecycles to the component
-lifecycle.
+React hooks for [`@pplnd/core`](https://www.npmjs.com/package/@pplnd/core). A component can start a
+load when it mounts, subscribe to an operation or actor that already exists, or acquire a resource
+that needs cleanup on unmount.
 
-Hooks bind — they never create state. Everything stateful is plain TypeScript defined outside React:
-an `Op.interpret(...)` manager, a `Machine` actor, a `Resource`, an `EventBus`. The hook only
-subscribes the component to it and wires the cleanup, so React renders and the engines own
-concurrency.
+## Install
 
-Peer dependencies: `react >= 19` and `@pplnd/core`. Zero runtime dependencies.
+```sh
+npm add @pplnd/core @pplnd/react
+```
 
-> **Install:** `npm install @pplnd/react`. The hooks are documented on
-> [pplnd.dev](https://pplnd.dev/guides/react-bindings/).
+Requires React 19 or later. React and `@pplnd/core` are peer dependencies.
 
-## Example: a fallible load
+## Load data when a prop changes
 
-`useLoad` runs a lazy `Task.Result` on mount, aborts it on unmount or dependency change, and reports
-the lifecycle as `RemoteData` — a state union, not a set of boolean flags:
+When someone picks another release, the notes for the previous selection can still be in flight.
+`useLoad` starts a task on mount and whenever the supplied dependencies change. It aborts the old
+run's signal, and a result from an older run cannot replace the newer one.
 
 ```tsx check
 import { RemoteData, Task } from "@pplnd/core";
 import { useLoad } from "@pplnd/react";
 
-// Domain types and presentational components elided from the prose above.
-type User = { readonly id: string; readonly name: string; };
-type UserError = { readonly kind: "NetworkError"; readonly cause: unknown; };
-declare function Spinner(): null;
-declare function ErrorNotice(props: { error: UserError; onRetry: () => void; }): null;
-declare function Profile(props: { user: User; }): null;
-
-const fetchUser = (id: string) =>
+const loadNotes = (version: string) =>
   Task.Result.tryCatch(
     async (signal) => {
-      const res = await fetch(`/users/${id}`, { signal });
-      if (!res.ok) throw new Error(res.statusText);
-      return (await res.json()) as User;
+      const response = await fetch(`/releases/${encodeURIComponent(version)}/notes.txt`, { signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
     },
-    { onError: (error): UserError => ({ kind: "NetworkError", cause: error }) },
+    { onError: (cause) => ({ message: "Could not load the release notes.", cause }) },
   );
 
-function UserProfile({ userId }: { userId: string }) {
-  const { state, reload } = useLoad(fetchUser(userId), { deps: [userId] });
+export function ReleaseNotes({ version }: { version: string }) {
+  const { state, reload } = useLoad(loadNotes(version), {
+    deps: [version],
+    keepPrevious: false,
+  });
 
   return RemoteData.matchValue(state, {
     notAsked: () => null,
-    loading: () => <Spinner />,
-    failure: (error) => <ErrorNotice error={error} onRetry={reload} />,
-    success: (user) => <Profile user={user} />,
+    loading: () => <p>Loading release notes…</p>,
+    failure: (error) => (
+      <div>
+        <p role="alert">{error.message}</p>
+        <button type="button" onClick={reload}>Try again</button>
+      </div>
+    ),
+    success: (notes) => <pre>{notes}</pre>,
   });
 }
 ```
 
-Two components mounting the same task issue two requests. There is deliberately no query key, no
-cache, no deduplication, and no automatic retry: retries and timeouts belong to the task
-(`Task.Result.retry`, `Task.Result.timeout`) or to an `Op` manager bound with `useOp`.
+This example uses `keepPrevious: false` so each load shows a loading state. By default, `useLoad`
+keeps the previous success or failure visible while the next run is pending. Each mounted hook runs
+its own task. The task starts in an effect, so the server render sees `NotAsked`.
 
 ## Hooks
 
-| Hook          | Binds                                             | Returns                              |
-| ------------- | ------------------------------------------------- | ------------------------------------ |
-| `useLoad`     | A `Task.Result` run on mount and on `deps` change | `{ state: RemoteData, reload }`      |
-| `useOp`       | An `Op` manager's observable state                | `{ state, run, abort, reset }`       |
-| `useOpPoll`   | `manager.poll` over a `Duration` interval         | `void` — pair with `useOp` to render |
-| `useMachine`  | A per-mount `Machine` actor                       | `{ state, send }`                    |
-| `useActor`    | A subscription to an externally owned actor       | selected state + typed `send`        |
-| `useEventBus` | One `EventBus` event key and its handler          | `void`                               |
-| `useResource` | A `Resource` acquisition, released on unmount     | `{ state: RemoteData }`              |
+| Hook          | When to use it                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `useLoad`     | Load data on mount or when dependencies change. Read `state` as `RemoteData` and call `reload` to run again. |
+| `useOp`       | Observe an existing `Op` manager and call its `run`, `abort`, or `reset` methods from the UI.                |
+| `useOpPoll`   | Poll an `Op` manager while the component is mounted. Pair it with `useOp` to render the state.               |
+| `useMachine`  | Start a machine actor for one component and stop it on unmount.                                              |
+| `useActor`    | Read state and send events to an actor owned elsewhere. Pass a selector to read part of its state.           |
+| `useEventBus` | Subscribe to one event on an existing bus and unsubscribe on cleanup.                                        |
+| `useResource` | Acquire a `Resource` on mount and release it on unmount. Read acquisition state as `RemoteData`.             |
 
-`useMachine` is the one hook that owns state, and it does so on purpose: a modal, a dropdown, or a
-single form is per-instance state that must be created and torn down with the component. All
-cross-machine wiring stays outside React.
-
-## Guarantees
-
-- **StrictMode-safe.** Actors are created in the mount effect, not during render, so React's mount →
-  unmount → remount produces entry → exit → entry with every actor aborted exactly once. `useLoad`
-  aborts the first run and lets the second win.
-- **SSR-safe.** `Task` is a lazy thunk, so a server render produces `NotAsked` and starts no request
-  outside an effect.
-- **React Compiler-clean.** The hooks pass both the Babel and the Rust/SWC React Compiler with
-  `panicThreshold: "all_errors"`; compiler support is verified in CI.
-
-## Documentation
-
-Guides for every hook, plus the binding model, start at
-[React bindings](https://pplnd.dev/guides/react-bindings/).
-
-## Contributing
-
-Contributions of every size are welcome. Start with the
-[contributor handbook](https://github.com/pplnd/pipelined/blob/main/CONTRIBUTING.md) or the
-[contributor docs](https://pplnd.dev/contributing/).
-
-Participation follows the
-[Code of Conduct](https://github.com/pplnd/pipelined/blob/main/CODE_OF_CONDUCT.md). Report security
-issues through [SECURITY.md](https://github.com/pplnd/pipelined/blob/main/SECURITY.md), not public
-issues.
+See the [React bindings guide](https://pplnd.dev/guides/react-bindings/) for signatures and
+examples. The repository tests the hooks with the Babel and SWC React Compiler integrations.
 
 ## License
 

@@ -5,23 +5,13 @@
 [![codecov](https://img.shields.io/codecov/c/github/pplnd/pipelined?style=for-the-badge&color=000&logo=codecov&label&logoColor=fff)](https://app.codecov.io/github/pplnd/pipelined)
 [![license](https://img.shields.io/badge/-BSD--3--Clause-000?style=for-the-badge)](./LICENCE)
 
-Typed errors, explicit optional values, and composable pipelines for TypeScript — plain objects,
-data-last functions, zero dependencies.
+pipelined gives TypeScript functions a way to return the errors their callers can handle. For
+example, a server reading `PORT` can report a missing setting separately from an invalid port. Both
+cases appear in the return type.
 
-The repository is `pipelined`; the npm package is `@pplnd/core`; the guides are at
-**[pplnd.dev](https://pplnd.dev/)**.
-
-> **Note:** pipelined is pre-1.0. The API may change between minor versions until the 1.0 release.
-
-## The problem
-
-An API call fails, and the error surfaces as a caught `unknown` three functions away from the call
-that caused it. Every return type along the way still claims the call succeeded. Nothing in the
-signature says a request can be cancelled, retried, or left pending.
-
-`pipelined` puts those states back into the signature. Failures are values, absence is a value, and
-async work is a lazy description that receives an `AbortSignal` instead of a promise that is already
-running.
+The same package includes `Maybe` for values that may be absent, `Validation` for collecting
+independent errors, and `Task.Result` for async work that can fail. Use `Op` when you also need to
+observe a run or decide what happens when runs overlap.
 
 ## Install
 
@@ -29,88 +19,69 @@ running.
 pnpm add @pplnd/core
 ```
 
-Requires TypeScript 5.5+ with `strict` mode. Node 18+, Bun, Deno, and modern browsers are supported.
+Use TypeScript 5.5 or later with `strict` enabled. Core runs on Node.js 18 and later and has no
+runtime dependencies. See the [installation guide](https://pplnd.dev/basics/installation/) for
+browser, Bun, and Deno support.
 
-## A first example
+## Read a port from configuration
 
-A function that throws leaves error handling to caller memory. `Result<E, A>` makes failure a normal
-return value, and the compiler refuses to hand you `.value` until you have checked for `.error`:
+`pipe` passes the result of each step to the next. `Result.chain` runs the port check only when the
+setting is present and passes a missing-setting error through to the caller.
 
 ```ts check
 import { pipe, Result } from "@pplnd/core";
 
-type Config = { apiKey: string; port: number };
-type ConfigError = { kind: "InvalidJson"; message: string } | { kind: "MissingApiKey" };
+type PortError = { kind: "MissingPort" } | { kind: "InvalidPort"; input: string };
 
-const parseConfig = (raw: string): Result<ConfigError, Config> =>
+const readPort = (input: string | undefined): Result<PortError, number> =>
   pipe(
-    Result.tryCatch(
-      (): { apiKey?: unknown; port?: unknown } => JSON.parse(raw),
-      { onError: (error): ConfigError => ({ kind: "InvalidJson", message: String(error) }) },
-    ),
-    Result.chain(
-      (data): Result<ConfigError, Config> =>
-        typeof data.apiKey === "string"
-          ? Result.make.ok({
-            apiKey: data.apiKey,
-            port: typeof data.port === "number" ? data.port : 8080,
-          })
-          : Result.make.err({ kind: "MissingApiKey" }),
-    ),
+    Result.from.nullable((): PortError => ({ kind: "MissingPort" }))(input),
+    Result.chain((text): Result<PortError, number> => {
+      const port = Number(text);
+
+      return /^[0-9]+$/.test(text) && port >= 1 && port <= 65535
+        ? Result.make.ok(port)
+        : Result.make.err({ kind: "InvalidPort", input: text });
+    }),
   );
 
-const config = parseConfig('{"apiKey":"pk_live"}');
+const port = readPort("3000");
 
-if (Result.is.ok(config)) {
-  console.log(`Using port ${config.value.port}`);
+if (Result.is.ok(port)) {
+  console.log(`Listening on port ${port.value}`);
+} else if (port.error.kind === "MissingPort") {
+  console.error("Set PORT before starting the server.");
 } else {
-  console.log(`Config error: ${config.error.kind}`);
+  console.error(`PORT must be an integer from 1 to 65535. Received "${port.error.input}".`);
 }
 ```
 
-Every module follows the same conventions: a plain object with a `kind` field, `is.*` type guards,
-`make.*` constructors, and curried functions that take their data last so they compose inside
-`pipe`.
+The [quickstart](https://pplnd.dev/basics/quickstart/) covers pipelines in more detail. The
+[request lifecycle recipe](https://pplnd.dev/recipes/request-lifecycle/) shows how to cancel a stale
+request and render the current one.
 
-## What is in the repository
+## Packages
 
-| Package        | Location         | What it is                                                                                                             |
-| -------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `@pplnd/core`  | `packages/core`  | Typed errors (`Result`), optional values (`Maybe`), async and stateful engines (`Task`, `Op`, `Machine`), data helpers |
-| `@pplnd/react` | `packages/react` | React hooks that bind the core engines to the component lifecycle                                                      |
-| `@pplnd/docs`  | `docs`           | The documentation site at [pplnd.dev](https://pplnd.dev/)                                                              |
+| Package                                      | Use it for                                                                                                 |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [`@pplnd/core`](./packages/core/README.md)   | Typed results, async work, state machines, and data helpers.                                               |
+| [`@pplnd/react`](./packages/react/README.md) | Run loads and manage subscriptions and cleanup with React hooks.                                           |
+| [`@pplnd/mcp`](./packages/mcp/README.md)     | Give an MCP client release-specific declarations and examples, and check snippets against a local project. |
 
-The complete module index, four worked examples, and the per-module bundle sizes live in the
-[`@pplnd/core` README](./packages/core/README.md).
-
-## Where to start
-
-- **[Quickstart](https://pplnd.dev/basics/quickstart/)** — one function, one pipeline, no theory.
-- **[Choosing a Container](https://pplnd.dev/basics/choosing/)** — decide between `Result`, `Maybe`,
-  `Validation`, and `RemoteData` before you commit to one.
-- **[Plain TypeScript first](https://pplnd.dev/basics/plain-ts/)** — you do not need an FP
-  background to use this library.
-- **[Recipes](https://pplnd.dev/recipes/request-lifecycle/)** — several modules joined in one real
-  feature.
-- **[React bindings](https://pplnd.dev/guides/react-bindings/)** — hooks that bind, never own,
-  state.
+The package guides and API reference are at [pplnd.dev](https://pplnd.dev/).
 
 ## Development
 
-The toolchain is pinned in `mise.toml` (Node 26, pnpm). Setup, the command table, testing rules, and
-the module-authoring checklist are in [CONTRIBUTING.md](./CONTRIBUTING.md).
+Install the Node.js and pnpm versions in [`mise.toml`](./mise.toml).
 
 ```sh
 pnpm install
-pnpm check       # lint + format + type tests + typecheck
-pnpm check:pr    # the full gate: check + build + coverage + docs
+pnpm check:pr
 ```
 
-## Contributing
-
-Contributions of every size are welcome. Participation follows the
-[Code of Conduct](./CODE_OF_CONDUCT.md). Report security issues through
-[SECURITY.md](./SECURITY.md), not public issues.
+See the [contributor handbook](./CONTRIBUTING.md) for setup and smaller checks. The
+[security policy](./SECURITY.md) explains how to report a vulnerability. See the
+[Code of Conduct](./CODE_OF_CONDUCT.md) for participation guidelines.
 
 ## License
 

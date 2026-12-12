@@ -1,7 +1,7 @@
 {
 	"name": "@pplnd/core",
 	"version": "0.111.0",
-	"description": "Typed errors, explicit optional values, and composable pipelines for TypeScript",
+	"description": "Typed errors, optional values, and cancellable async work for TypeScript.",
 	"keywords": [
 		"async",
 		"branded-types",
