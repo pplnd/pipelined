@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -8,6 +7,7 @@ import { fileURLToPath } from "node:url";
 export interface DocSnippet {
 	readonly source: string;
 	readonly line: number;
+	readonly language: "ts" | "tsx";
 	readonly code: string;
 }
 
@@ -34,8 +34,13 @@ export function extractCheckSnippets(markdown: string, source: string): DocSnipp
 		}
 
 		if (line.trim().startsWith("```")) {
-			if (fenceLanguage === "ts" && fenceMeta === "check") {
-				snippets.push({ source, line: startLine, code: buffer.join("\n") });
+			if (fenceMeta === "check" && (fenceLanguage === "ts" || fenceLanguage === "tsx")) {
+				snippets.push({
+					source,
+					line: startLine,
+					language: fenceLanguage === "tsx" ? "tsx" : "ts",
+					code: buffer.join("\n"),
+				});
 			}
 			fenceLanguage = null;
 			fenceMeta = null;
@@ -63,6 +68,11 @@ function collectMarkdown(directory: string, files: string[]): void {
 export function findCheckSnippets(root = process.cwd()): DocSnippet[] {
 	const files = [path.join(root, "README.md")];
 	collectMarkdown(path.join(root, "docs/src/content/docs/contributing"), files);
+	// Package READMEs publish to npm; their examples are gated the same way as
+	// the root README's so a broken example cannot ship with a green gate.
+	for (const filePath of fs.globSync("packages/*/README.md", { cwd: root })) {
+		files.push(path.join(root, filePath));
+	}
 	return files.flatMap((file) => fs.existsSync(file) ? extractCheckSnippets(fs.readFileSync(file, "utf8"), file) : []);
 }
 
@@ -70,11 +80,18 @@ export function compileSnippets(root: string, snippets: DocSnippet[]): void {
 	if (snippets.length === 0) {
 		return;
 	}
-	const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "pipelined-doc-snippets-"));
+	// The temp directory sits inside the react package's node_modules so JSX
+	// runtime imports (`react/jsx-runtime`, emitted for .tsx snippets) and the
+	// react type packages resolve by walking up — TS 7 removed `baseUrl`, and
+	// os.tmpdir() has no node_modules above it.
+	const cacheRoot = path.join(root, "packages/react/node_modules/.cache");
+	fs.mkdirSync(cacheRoot, { recursive: true });
+	const tempDirectory = fs.mkdtempSync(path.join(cacheRoot, "doc-snippets-"));
 	try {
 		const files: string[] = [];
 		for (const [index, snippet] of snippets.entries()) {
-			const fileName = `snippet-${String(index + 1).padStart(3, "0")}.ts`;
+			const extension = snippet.language === "tsx" ? ".tsx" : ".ts";
+			const fileName = `snippet-${String(index + 1).padStart(3, "0")}${extension}`;
 			const filePath = path.join(tempDirectory, fileName);
 			const source = path.relative(root, snippet.source);
 			fs.writeFileSync(filePath, `// ${source}:${snippet.line}\nexport {};\n${snippet.code}\n`, "utf8");
@@ -89,16 +106,24 @@ export function compileSnippets(root: string, snippets: DocSnippet[]): void {
 		const tsconfig = {
 			compilerOptions: {
 				allowImportingTsExtensions: true,
+				// `jsx` only affects .tsx snippets; .ts snippets are unaffected.
+				jsx: "react-jsx",
 				lib: ["ESNext", "DOM"],
 				module: "ESNext",
 				moduleResolution: "bundler",
 				noEmit: true,
-				paths: { "@pplnd/core": [toConfigPath(path.join(root, "packages/core/src/index.ts"))] },
+				paths: {
+					"@pplnd/core": [toConfigPath(path.join(root, "packages/core/src/index.ts"))],
+					"@pplnd/react": [toConfigPath(path.join(root, "packages/react/src/index.ts"))],
+				},
 				skipLibCheck: true,
 				strict: true,
 				target: "ES2022",
-				typeRoots: [toConfigPath(path.join(root, "node_modules/@types"))],
-				types: ["node"],
+				typeRoots: [
+					toConfigPath(path.join(root, "node_modules/@types")),
+					toConfigPath(path.join(root, "packages/react/node_modules/@types")),
+				],
+				types: ["node", "react"],
 			},
 			include: files,
 		};

@@ -17,3 +17,5 @@ docs/public/typedoc.json
 .env.production
 
 .vscode/
+
+.wrangler/

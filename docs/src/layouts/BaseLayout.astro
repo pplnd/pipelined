@@ -40,6 +40,13 @@ const socialImageUrl = socialImage && new URL(socialImage.path, canonicalUrl).hr
 		<meta name="description" content={metaDescription} />
 		<link rel="canonical" href={canonicalUrl} />
 		<link rel="sitemap" href="/sitemap-index.xml" />
+		{currentSlug && (
+			<link
+				rel="alternate"
+				type="text/markdown"
+				href={new URL(`/${currentSlug}.md`, Astro.site ?? "https://pplnd.dev").href}
+			/>
+		)}
 		<meta property="og:title" content={pageTitle} />
 		<meta property="og:type" content={isHome ? "website" : "article"} />
 		<meta property="og:url" content={canonicalUrl} />
