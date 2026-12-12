@@ -12,9 +12,11 @@ type IncompatibleSchema = { X: { count: number; }; };
 
 test("make: infers EventBus<S> from schema type and accepts valid options", () => {
 	const bus = EventBus.make<TestSchema>();
+
 	expectTypeOf(bus).toEqualTypeOf<EventBus<TestSchema>>();
 
 	const namedBus = EventBus.make<TestSchema>({ id: "app-bus" });
+
 	expectTypeOf(namedBus).toEqualTypeOf<EventBus<TestSchema>>();
 	expectTypeOf(namedBus.id).toEqualTypeOf<string | undefined>();
 	expectTypeOf(namedBus[Symbol.toStringTag]).toEqualTypeOf<string | undefined>();
@@ -32,11 +34,13 @@ test("make: infers EventBus<S> from schema type and accepts valid options", () =
 test("nominal brand: prevents unbranded plain objects from satisfying EventBus", () => {
 	// @ts-expect-error — plain object is missing phantom event bus brand symbol
 	const _fakeBus: EventBus<TestSchema> = {};
+
 	expectTypeOf(_fakeBus).toBeObject();
 });
 
 test("Message: extracts discriminated union across schema or narrow event subset", () => {
 	type AllMessages = EventBus.Message<TestSchema>;
+
 	expectTypeOf<AllMessages>().toEqualTypeOf<
 		{ kind: "A"; value: { value: number; }; } | { kind: "B"; value: { text: string; }; } | {
 			kind: "C";
@@ -45,9 +49,11 @@ test("Message: extracts discriminated union across schema or narrow event subset
 	>();
 
 	type SingleMessage = EventBus.Message<TestSchema, "A">;
+
 	expectTypeOf<SingleMessage>().toEqualTypeOf<{ kind: "A"; value: { value: number; }; }>();
 
 	type SubsetMessages = EventBus.Message<TestSchema, "A" | "B">;
+
 	expectTypeOf<SubsetMessages>().toEqualTypeOf<
 		{ kind: "A"; value: { value: number; }; } | { kind: "B"; value: { text: string; }; }
 	>();
@@ -62,6 +68,7 @@ test("emit: validates message kind and payload matching schema", () => {
 
 	// Emitting valid single message
 	const emitCall = EventBus.emit(bus, { kind: "A", value: { value: 42 } });
+
 	expectTypeOf(emitCall).toEqualTypeOf<void>();
 
 	// Emitting valid broadcast to array of buses
@@ -85,12 +92,15 @@ test("subscribe: schema-wide subscription observes all events and forbids collec
 	const unsub = subBuilder.tap((msg) => {
 		expectTypeOf(msg).toEqualTypeOf<EventBus.Message<TestSchema>>();
 	});
+
 	expectTypeOf(unsub).toEqualTypeOf<() => void>();
 
 	const sub = subBuilder.reduce((msg, count: number) => {
 		expectTypeOf(msg).toEqualTypeOf<EventBus.Message<TestSchema>>();
+
 		return count + 1;
 	}, 0);
+
 	expectTypeOf(sub).toEqualTypeOf<EventBus.Subscription<number>>();
 
 	// @ts-expect-error — collect does not exist on schema-wide subscription
@@ -108,8 +118,10 @@ test("subscribe: single event subscriber narrows message kind and payload", () =
 	const sub = EventBus.subscribe(bus, "A").reduce((msg, count: number) => {
 		expectTypeOf(msg.kind).toEqualTypeOf<"A">();
 		expectTypeOf(msg.value).toEqualTypeOf<{ value: number; }>();
+
 		return count + msg.value.value;
 	}, 0);
+
 	expectTypeOf(sub).toEqualTypeOf<EventBus.Subscription<number>>();
 	expectTypeOf(sub.getState()).toEqualTypeOf<number>();
 	expectTypeOf(sub.unsubscribe).toEqualTypeOf<() => void>();
@@ -129,6 +141,7 @@ test("subscribe: multiple events array narrows message kind and union payload", 
 
 	EventBus.subscribe(bus, ["A", "B"]).tap((msg) => {
 		expectTypeOf(msg.kind).toEqualTypeOf<"A" | "B">();
+
 		if (msg.kind === "A") {
 			expectTypeOf(msg.value).toEqualTypeOf<{ value: number; }>();
 		} else {
@@ -138,6 +151,7 @@ test("subscribe: multiple events array narrows message kind and union payload", 
 
 	EventBus.subscribe(bus, ["A", "B"]).reduce((msg, state: string) => {
 		expectTypeOf(msg.kind).toEqualTypeOf<"A" | "B">();
+
 		return state + msg.kind;
 	}, "");
 
@@ -210,20 +224,24 @@ test("forward: validates compatibility between bus schemas and filters", () => {
 	const busIncompatible = EventBus.make<IncompatibleSchema>();
 
 	const stop1 = EventBus.forward({ from: busA, to: busB });
+
 	expectTypeOf(stop1).toEqualTypeOf<() => void>();
 
 	const stop2 = EventBus.forward({ from: busA, to: [busB, busC], only: ["A", "B"] });
+
 	expectTypeOf(stop2).toEqualTypeOf<() => void>();
 
 	// Cross-schema forwarding via `only` with shared event key
 	const authBus = EventBus.make<AuthSchema>();
 	const analyticsBus = EventBus.make<AnalyticsSchema>();
 	const stopCross = EventBus.forward({ from: authBus, to: analyticsBus, only: ["userLoggedIn"] });
+
 	expectTypeOf(stopCross).toEqualTypeOf<() => void>();
 
 	// Subset schema forwarding without `only` (target has superset of source events)
 	const specificBus = EventBus.make<SpecificSchema>();
 	const stopSubset = EventBus.forward({ from: specificBus, to: busA });
+
 	expectTypeOf(stopSubset).toEqualTypeOf<() => void>();
 
 	// @ts-expect-error — target bus has incompatible schema without only
@@ -239,6 +257,7 @@ test("forward: validates compatibility between bus schemas and filters", () => {
 	expectTypeOf(EventBus.forward({ from: authBus, to: analyticsBus, only: ["pageView"] })).toBeFunction();
 
 	const incompatiblePayloadBus = EventBus.make<IncompatiblePayloadSchema>();
+
 	// @ts-expect-error — only filter contains event key with incompatible payload type
 	expectTypeOf(EventBus.forward({ from: authBus, to: incompatiblePayloadBus, only: ["userLoggedIn"] })).toBeFunction();
 });
@@ -299,6 +318,7 @@ test("forward: supports heterogeneous target bus arrays for shared events and dy
 	EventBus.emit([authBus, analyticsBus], { kind: "userLoggedIn", value: { userId: "u1" } });
 	const badBus = EventBus.make<{ userLoggedIn: { userId: number; }; }>();
 	const unrelatedBus = EventBus.make<{ pageView: string; }>();
+
 	// @ts-expect-error — each target must accept the emitted payload
 	expectTypeOf(EventBus.emit([authBus, badBus], { kind: "userLoggedIn", value: { userId: "u1" } })).toBeVoid();
 	// @ts-expect-error — every target must support the emitted event
@@ -308,10 +328,12 @@ test("forward: supports heterogeneous target bus arrays for shared events and dy
 
 	// Forwarding a shared event to an array of buses with distinct schemas
 	const stopMulti = EventBus.forward({ from: authBus, to: [analyticsBus, authBus], only: ["userLoggedIn"] });
+
 	expectTypeOf(stopMulti).toEqualTypeOf<() => void>();
 
 	// Forwarding with a dynamic optional `only` filter when target schema is a superset of source schema
 	const dynamicOnly: ReadonlyArray<"A"> | undefined = ["A"];
 	const stopDynamic = EventBus.forward({ from: specificBus, to: busA, only: dynamicOnly });
+
 	expectTypeOf(stopDynamic).toEqualTypeOf<() => void>();
 });

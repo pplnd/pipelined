@@ -123,12 +123,14 @@ test("range: includes exactly reachable fractional endpoints", () => {
 	expect(Num.range(1, 1.2, 0.2)).toStrictEqual([1, 1.2]);
 
 	const tenths = Num.range(0.1, 2, 0.1);
+
 	expect(tenths).toHaveLength(20);
 	expect(tenths.at(-1)).toBe(2);
 });
 
 test("range: never includes a value above the end", () => {
 	const values = Num.range(0, 1, 0.3);
+
 	expect(values).toHaveLength(4);
 	expect(values.at(-1)).toBeLessThanOrEqual(1);
 });
@@ -441,6 +443,7 @@ test("max: returns None regardless of NaN position", () => {
 
 test("sum: composes with range in pipe workflow", () => {
 	const result = pipe(Num.range(1, 5), Num.sum);
+
 	expect(result).toBe(15);
 });
 
@@ -450,6 +453,7 @@ test("sum: composes with range in pipe workflow", () => {
 
 test("pipe: composes range map and filter transformations", () => {
 	const result = pipe(Num.range(1, 10), Arr.map(Num.multiply(2)), Arr.filter(Num.between(6, 14)));
+
 	expect(result).toStrictEqual([6, 8, 10, 12, 14]);
 });
 
@@ -459,6 +463,7 @@ test("pipe: composes range map and filter transformations", () => {
 
 test("format: formats finite number into string", () => {
 	const fmt = Num.format({ style: "decimal" }, "en-US");
+
 	expect(fmt(1234.5)).toStrictEqual(Maybe.make.some("1,234.5"));
 	// The formatter is created once per curried application and reused.
 	expect(fmt(42)).toStrictEqual(Maybe.make.some("42"));
@@ -466,6 +471,7 @@ test("format: formats finite number into string", () => {
 
 test("format: returns None for NaN or non-finite numbers", () => {
 	const fmt = Num.format();
+
 	expect(fmt(NaN)).toStrictEqual(Maybe.make.none());
 	expect(fmt(Infinity)).toStrictEqual(Maybe.make.none());
 });

@@ -26,15 +26,19 @@ test("from.accessors: constructs Lens from explicit getter and setter functions"
 
 test("from.property: creates typed Lens for object properties and symbol keys", () => {
 	const nameLens = Lens.from.property<User>()("name");
+
 	expectTypeOf(nameLens).toEqualTypeOf<Lens<User, string>>();
 
 	const ageLens = Lens.from.property<User>()("age");
+
 	expectTypeOf(ageLens).toEqualTypeOf<Lens<User, number>>();
 
 	const addressLens = Lens.from.property<User>()("address");
+
 	expectTypeOf(addressLens).toEqualTypeOf<Lens<User, Address>>();
 
 	const symbolLens = Lens.from.property<User>()(SYM_ID);
+
 	expectTypeOf(symbolLens).toEqualTypeOf<Lens<User, number>>();
 });
 
@@ -49,9 +53,11 @@ test("get: extracts focused value from structure directly and via pipeline", () 
 	const nameLens = Lens.from.property<User>()("name");
 
 	const nameDirect = Lens.get(nameLens)(user);
+
 	expectTypeOf(nameDirect).toEqualTypeOf<string>();
 
 	const namePiped = pipe(user, Lens.get(nameLens));
+
 	expectTypeOf(namePiped).toEqualTypeOf<string>();
 });
 
@@ -66,9 +72,11 @@ test("set: replaces focused value returning updated structure directly and via p
 	const nameLens = Lens.from.property<User>()("name");
 
 	const updatedDirect = Lens.set(nameLens)("Bob")(user);
+
 	expectTypeOf(updatedDirect).toEqualTypeOf<User>();
 
 	const updatedPiped = pipe(user, Lens.set(nameLens)("Bob"));
+
 	expectTypeOf(updatedPiped).toEqualTypeOf<User>();
 });
 
@@ -83,9 +91,11 @@ test("modify: transforms focused value with function returning updated structure
 	const ageLens = Lens.from.property<User>()("age");
 
 	const modifiedDirect = Lens.modify(ageLens)((n) => n + 1)(user);
+
 	expectTypeOf(modifiedDirect).toEqualTypeOf<User>();
 
 	const modifiedPiped = pipe(user, Lens.modify(ageLens)((n) => n + 1));
+
 	expectTypeOf(modifiedPiped).toEqualTypeOf<User>();
 });
 
@@ -94,6 +104,7 @@ test("andThen: composes two Lenses focusing deeply into nested structures", () =
 	const cityLens = Lens.from.property<Address>()("city");
 
 	const userCityLens = pipe(addressLens, Lens.andThen(cityLens));
+
 	expectTypeOf(userCityLens).toEqualTypeOf<Lens<User, string>>();
 
 	const user: User = {
@@ -104,9 +115,11 @@ test("andThen: composes two Lenses focusing deeply into nested structures", () =
 		[SYM_ID]: 42,
 	};
 	const city = pipe(user, Lens.get(userCityLens));
+
 	expectTypeOf(city).toEqualTypeOf<string>();
 
 	const updated = pipe(user, Lens.set(userCityLens)("Gotham"));
+
 	expectTypeOf(updated).toEqualTypeOf<User>();
 });
 
@@ -118,10 +131,12 @@ test("andThenOptional: composes Lens with Optional yielding Optional", () => {
 	const bioOpt = Optional.from.property<Profile>()("bio");
 
 	const accountBioOpt = pipe(profileLens, Lens.andThenOptional(bioOpt));
+
 	expectTypeOf(accountBioOpt).toEqualTypeOf<Optional<Account, string>>();
 
 	const account: Account = { id: "a1", profile: { username: "alice", bio: "engineer" } };
 	const bio = pipe(account, Optional.get(accountBioOpt));
+
 	expectTypeOf(bio).toEqualTypeOf<Maybe<string>>();
 });
 
@@ -139,6 +154,7 @@ test("to.Optional: converts Lens to Optional preserving structure and value type
 		[SYM_ID]: 42,
 	};
 	const maybeName = pipe(user, Optional.get(nameOpt));
+
 	expectTypeOf(maybeName).toEqualTypeOf<Maybe<string>>();
 });
 

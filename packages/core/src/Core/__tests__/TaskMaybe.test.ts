@@ -8,6 +8,7 @@ import { Task } from "../Task.ts";
 test("make: resolves to expected Some variant", async () => {
 	const tm = Task.Maybe.make.some<number>(42);
 	const res = await tm();
+
 	expect(res).toStrictEqual(Maybe.make.some(42));
 });
 
@@ -41,6 +42,7 @@ test("from.Maybe: lifts None into a Task", async () => {
 
 test("from.Task: wraps Task result in Some", async () => {
 	const task = Task.make(5);
+
 	await expect(Task.Maybe.from.Task(task)()).resolves.toStrictEqual({ kind: "Some", value: 5 });
 });
 
@@ -60,6 +62,7 @@ test("tryCatch: returns None when the factory throws before returning a promise"
 	const task = Task.Maybe.tryCatch(() => {
 		throw new Error("invalid request");
 	});
+
 	await expect(task()).resolves.toStrictEqual({ kind: "None" });
 });
 
@@ -71,6 +74,7 @@ test("tryCatch: receives AbortSignal from call site", async () => {
 	});
 	const controller = new AbortController();
 	await task(controller.signal);
+
 	expect(receivedSignal).toBe(controller.signal);
 });
 
@@ -94,6 +98,7 @@ test("map: passes through None unchanged without calling transform", async () =>
 			return n * 2;
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(res).toStrictEqual({ kind: "None" });
 });
@@ -111,6 +116,7 @@ test("map: can change value type", async () => {
 
 test("chain: applies function when Some", async () => {
 	const result = await pipe(Task.Maybe.make.some(5), Task.Maybe.chain((n: number) => Task.Maybe.make.some(n * 2)))();
+
 	expect(result).toStrictEqual({ kind: "Some", value: 10 });
 });
 
@@ -123,6 +129,7 @@ test("chain: propagates None without calling function", async () => {
 			return Task.Maybe.make.some(_n);
 		}),
 	)();
+
 	expect(called).toBe(false);
 });
 
@@ -137,6 +144,7 @@ test("chain: composes multiple async steps", async () => {
 		Task.Maybe.chain((n: number) => Task.Maybe.make.some(n + 1)),
 		Task.Maybe.chain((n: number) => Task.Maybe.make.some(n * 10)),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Some", value: 20 });
 });
 
@@ -146,6 +154,7 @@ test("chain: composes multiple async steps", async () => {
 
 test("apply: applies Some function to Some value", async () => {
 	const result = await pipe(Task.Maybe.make.some((n: number) => n * 3), Task.Maybe.apply(Task.Maybe.make.some(4)))();
+
 	expect(result).toStrictEqual({ kind: "Some", value: 12 });
 });
 
@@ -207,6 +216,7 @@ test("matchValue: calls some handler for Some", async () => {
 		some: (n) => `got:${n}`,
 		none: () => "empty",
 	})();
+
 	expect(result).toBe("got:5");
 });
 
@@ -219,6 +229,7 @@ test("matchValue: calls only the none handler for None", async () => {
 		},
 		none: () => "empty",
 	})();
+
 	expect(result).toBe("empty");
 	expect(someCalled).toBe(false);
 });
@@ -234,6 +245,7 @@ test("matchValue: returns a lazy Task that runs on invocation", async () => {
 		),
 		{ some: (n) => `got:${n}`, none: () => "empty" },
 	);
+
 	expect(ran).toBe(false);
 	await expect(matched()).resolves.toBe("got:5");
 	expect(ran).toBe(true);
@@ -253,11 +265,13 @@ test("getOrElse: returns default for None", async () => {
 
 test("getOrElse: widens return type to union when default is different type", async () => {
 	const result = await pipe(Task.Maybe.make.none(), Task.Maybe.getOrElse(() => null))();
+
 	expect(result).toBeNull();
 });
 
 test("getOrElse: returns Some value typed as union when Some", async () => {
 	const result = await pipe(Task.Maybe.make.some(5), Task.Maybe.getOrElse(() => null))();
+
 	expect(result).toBe(5);
 });
 
@@ -273,6 +287,7 @@ test("tap: executes side effect on Some and returns original", async () => {
 			seen = n;
 		}),
 	)();
+
 	expect(seen).toBe(5);
 	expect(result).toStrictEqual({ kind: "Some", value: 5 });
 });
@@ -285,6 +300,7 @@ test("tap: does not execute side effect on None", async () => {
 			called = true;
 		}),
 	)();
+
 	expect(called).toBe(false);
 });
 
@@ -314,6 +330,7 @@ test("filter: passes through None unchanged", async () => {
 test("filter: narrows value type when given a type guard refinement", async () => {
 	const input: Task.Maybe<string | number> = Task.Maybe.make.some("hello");
 	const narrowed = pipe(input, Task.Maybe.filter((v): v is string => typeof v === "string"));
+
 	await expect(narrowed()).resolves.toStrictEqual({ kind: "Some", value: "hello" });
 });
 
@@ -347,6 +364,7 @@ test("pipe: composes well in a pipeline", async () => {
 		Task.Maybe.chain((n: number) => Task.Maybe.make.some(n + 1)),
 		Task.Maybe.getOrElse(() => 0),
 	)();
+
 	expect(result).toBe(11);
 });
 
@@ -357,6 +375,7 @@ test("pipe: short-circuits on None", async () => {
 		Task.Maybe.map((n: number) => n * 10),
 		Task.Maybe.getOrElse(() => 0),
 	)();
+
 	expect(result).toBe(0);
 });
 
@@ -364,16 +383,19 @@ test("pipe: short-circuits on None", async () => {
 
 test("from.nullable: returns Some for non-null value", async () => {
 	const result = await Task.Maybe.from.nullable(42)();
+
 	expect(result).toStrictEqual(Maybe.make.some(42));
 });
 
 test("from.nullable: returns None for null", async () => {
 	const result = await Task.Maybe.from.nullable(null)();
+
 	expect(result).toStrictEqual(Maybe.make.none());
 });
 
 test("from.nullable: returns None for undefined", async () => {
 	const result = await Task.Maybe.from.nullable(undefined)();
+
 	expect(result).toStrictEqual(Maybe.make.none());
 });
 
@@ -381,11 +403,13 @@ test("from.nullable: returns None for undefined", async () => {
 
 test("from.Result: returns Some for Ok", async () => {
 	const result = await Task.Maybe.from.Result(Result.make.ok(42))();
+
 	expect(result).toStrictEqual(Maybe.make.some(42));
 });
 
 test("from.Result: returns None for Err", async () => {
 	const result = await Task.Maybe.from.Result(Result.make.err("bad"))();
+
 	expect(result).toStrictEqual(Maybe.make.none());
 });
 
@@ -393,6 +417,7 @@ test("from.Result: returns None for Err", async () => {
 
 test("assignTo: wraps value in accumulator object", async () => {
 	const result = await pipe(Task.Maybe.make.some(2), Task.Maybe.assignTo("a"))();
+
 	expect(result).toStrictEqual(Maybe.make.some({ a: 2 }));
 });
 
@@ -405,6 +430,7 @@ test("assign: accumulates values key-by-key in pipeline", async () => {
 		Task.Maybe.assign("b", ({ a }) => Task.Maybe.make.some(a * 3)),
 		Task.Maybe.assign("c", ({ a, b }) => Task.Maybe.make.some(a + b)),
 	)();
+
 	expect(result).toStrictEqual(Maybe.make.some({ a: 2, b: 6, c: 8 }));
 });
 
@@ -419,6 +445,7 @@ test("assign: short-circuits on None", async () => {
 			return Task.Maybe.make.some(b);
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Maybe.make.none());
 });
@@ -427,11 +454,13 @@ test("assign: short-circuits on None", async () => {
 
 test("recover: returns original Some", async () => {
 	const result = await pipe(Task.Maybe.make.some(42), Task.Maybe.recover(() => Task.Maybe.make.some(0)))();
+
 	expect(result).toStrictEqual(Maybe.make.some(42));
 });
 
 test("recover: returns fallback on None", async () => {
 	const result = await pipe(Task.Maybe.make.none<number>(), Task.Maybe.recover(() => Task.Maybe.make.some(42)))();
+
 	expect(result).toStrictEqual(Maybe.make.some(42));
 });
 
@@ -439,20 +468,24 @@ test("recover: returns fallback on None", async () => {
 
 test("struct: combines record of Some in parallel", async () => {
 	const result = await Task.Maybe.struct({ name: Task.Maybe.make.some("Alice"), age: Task.Maybe.make.some(30) })();
+
 	expect(result).toStrictEqual(Maybe.make.some({ name: "Alice", age: 30 }));
 });
 
 test("struct: returns None if any key yields None", async () => {
 	const result = await Task.Maybe.struct({ name: Task.Maybe.make.some("Alice"), age: Task.Maybe.make.none<number>() })();
+
 	expect(result).toStrictEqual(Maybe.make.none());
 });
 
 test("struct: copies symbol-keyed fields and short-circuits on a symbol-keyed None", async () => {
 	const token = Symbol("token");
 	const res = await Task.Maybe.struct({ value: Task.Maybe.make.some(42), [token]: Task.Maybe.make.some("extra") })();
+
 	expect(res).toStrictEqual(Maybe.make.some({ value: 42, [token]: "extra" }));
 
 	const failing = await Task.Maybe.struct({ value: Task.Maybe.make.some(42), [token]: Task.Maybe.make.none() })();
+
 	expect(failing).toStrictEqual(Maybe.make.none());
 });
 
@@ -466,6 +499,7 @@ test("struct: assigns to interface type", async () => {
 		age: Task.Maybe.make.some(30),
 	});
 	const result = await task();
+
 	expect(result).toStrictEqual(Maybe.make.some({ name: "Alice", age: 30 }));
 });
 
@@ -484,6 +518,7 @@ test("make: creates some and none tasks", async () => {
 test("run: executes Task.Maybe in a pipeline", async () => {
 	const controller = new AbortController();
 	const res = await pipe(Task.Maybe.make.some(42), Task.Maybe.run(controller.signal));
+
 	expect(res).toStrictEqual(Maybe.make.some(42));
 });
 
@@ -492,8 +527,11 @@ test("assign: safely handles __proto__ property without prototype pollution", as
 		Task.Maybe.make.some({ a: 1 }),
 		Task.Maybe.assign("__proto__", () => Task.Maybe.make.some({ polluted: true })),
 	)();
+
 	expect(Maybe.is.some(res)).toBe(true);
+
 	const value = Maybe.getOrElse((): Record<string, unknown> => ({}))(res);
+
 	expect(Object.hasOwn(value, "__proto__")).toBe(true);
 	expect("polluted" in {}).toBe(false);
 });

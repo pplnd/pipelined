@@ -23,6 +23,7 @@ test("useLoad: deps accept any readonly array", () => {
 
 test("useLoad: rejects a non-task load and unknown options keys", () => {
 	expectTypeOf(useLoad(load, options)).toEqualTypeOf<UseLoadResult<string, number>>();
+
 	// @ts-expect-error a plain promise is not a re-runnable Task.Result
 	useLoad(Promise.resolve(42));
 	// @ts-expect-error unknown option keys are rejected

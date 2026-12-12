@@ -57,10 +57,13 @@ describe("Bool type-level tests", () => {
 		expectTypeOf(Bool.any([true, false])).toEqualTypeOf<boolean>();
 
 		const matched = pipe(true, Bool.match({ true: () => "yes", false: () => 0 }));
+
 		expectTypeOf(matched).toEqualTypeOf<string | number>();
 
 		const matchedArrays = pipe(true, Bool.match({ true: () => ["a"], false: () => [] }));
+
 		expectTypeOf(matchedArrays).toEqualTypeOf<string[]>();
+
 		matchedArrays.push("b");
 	});
 

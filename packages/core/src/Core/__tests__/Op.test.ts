@@ -65,6 +65,7 @@ test("make: does not expose _factory as an enumerable or public property", () =>
 	const op = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(1), { onError: String }));
 	// @ts-expect-error — _factory is an internal implementation detail and must not be accessible on Op
 	const hiddenFactory = op._factory;
+
 	expect(hiddenFactory).toBeUndefined();
 	expect("_factory" in op).toBe(false);
 	expect(Object.keys(op)).toHaveLength(0);
@@ -73,16 +74,19 @@ test("make: does not expose _factory as an enumerable or public property", () =>
 
 test("make: supports optional id and sets Symbol.toStringTag", () => {
 	const anonymous = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(1), { onError: String }));
+
 	expect(anonymous.id).toBeUndefined();
 	expect(Object.prototype.toString.call(anonymous)).toBe("[object Op]");
 
 	const named = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(1), { onError: String }), { id: "fetch-data" });
+
 	expect(named.id).toBe("fetch-data");
 	expect(Object.prototype.toString.call(named)).toBe("[object Op(fetch-data)]");
 });
 
 test("make: infers Op<[]> when factory takes no input", () => {
 	const op = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(42), { onError: String }));
+
 	expect(op).toBeDefined();
 });
 
@@ -91,6 +95,7 @@ test("make: manager.run accepts no arguments when factory takes no input", async
 	const manager = Op.interpret(op, { strategy: "once" });
 	// run() with no args must type-check and resolve Ok
 	const result = await manager.run();
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok(99));
 });
 
@@ -100,6 +105,7 @@ test("make: infers multi-arg action parameters", async () => {
 	);
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run("Alice", 30);
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok("Alice:30"));
 });
 
@@ -108,6 +114,7 @@ test("make: supports generic wrapper functions with generic Args and Out", () =>
 		return Op.make((...args: Args) => Task.Result.tryCatch(() => Promise.resolve(fn(...args)), { onError: String }));
 	}
 	const op = wrap((a: string, b: number) => `${a}:${b}`);
+
 	expect(op).toBeDefined();
 });
 
@@ -121,6 +128,7 @@ test("make: infers Op type from annotated factory parameters", async () => {
 	);
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run("42");
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok({ id: "42", name: "User" }));
 });
 
@@ -135,6 +143,7 @@ test("make: single typed object argument", async () => {
 	const opFromFn = Op.make((...args: Parameters<typeof searchApi>) =>
 		Task.Result.tryCatch(() => searchApi(...args), { onError: String })
 	);
+
 	expect(opFromFn).toBeDefined();
 
 	const op = Op.make((payload: Payload) =>
@@ -142,6 +151,7 @@ test("make: single typed object argument", async () => {
 	);
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run({ id: "123", name: "Alice" });
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok({ success: true, id: "123" }));
 });
 
@@ -159,6 +169,7 @@ test("make: annotates Payload argument and User result types", async () => {
 	);
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run({ id: "42", name: "Alice" });
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok({ id: "42", name: "Alice" }));
 });
 
@@ -174,6 +185,7 @@ test("make: infers parameters from a function type via Parameters<typeof apiFn>"
 	);
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run({ id: "99" });
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok({ success: true, id: "99" }));
 });
 
@@ -181,6 +193,7 @@ test("make: zero-argument factory infers Op<[], string, number>", async () => {
 	const op = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(100), { onError: String }));
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run();
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok(100));
 });
 
@@ -188,6 +201,7 @@ test("make: supports infallible synchronous actions via Task.Result.make.ok", as
 	const op = Op.make((n: number) => Task.Result.make.ok(n * 2));
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run(21);
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
@@ -197,10 +211,13 @@ test("make: creates an op from a plain async function", async () => {
 	const op = Op.make((n: number) => Task.Result.tryCatch(() => Promise.resolve(n * 2), { onError: (error) => error }));
 	const manager = Op.interpret(op, { strategy: "restartable" });
 	const outcome = await manager.run(5);
+
 	expect(Op.Outcome.is.ok(outcome)).toBe(true);
+
 	if (!Op.Outcome.is.ok(outcome)) {
 		throw new Error("Expected an Ok outcome");
 	}
+
 	expect(outcome.value).toBe(10);
 });
 
@@ -210,10 +227,13 @@ test("make: captures rejection as Err with unknown error type", async () => {
 	);
 	const manager = Op.interpret(op, { strategy: "restartable" });
 	const outcome = await manager.run(0);
+
 	expect(Op.Outcome.is.err(outcome)).toBe(true);
+
 	if (!Op.Outcome.is.err(outcome)) {
 		throw new Error("Expected an Err outcome");
 	}
+
 	expect(outcome.error).toStrictEqual(new Error("boom"));
 });
 
@@ -227,6 +247,7 @@ test("make: passes signal to async function", async () => {
 	);
 	const manager = Op.interpret(op, { strategy: "restartable" });
 	await manager.run(0);
+
 	expect(capturedSignal).toBeInstanceOf(AbortSignal);
 });
 
@@ -246,6 +267,7 @@ test("make: supports explicit single object parameter types for plain async func
 	);
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run({ id: "101", name: "Bob" });
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok({ id: "101", name: "Bob" }));
 });
 
@@ -261,6 +283,7 @@ test("make: supports function parameters inferred from an API function", async (
 	);
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run({ id: "202" });
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok({ success: true, id: "202" }));
 });
 
@@ -268,17 +291,20 @@ test("make: supports synchronous expressions in a task factory", async () => {
 	const op = Op.make((n: number) => Task.Result.tryCatch(() => Promise.resolve(n * 3), { onError: (error) => error }));
 	const manager = Op.interpret(op, { strategy: "once" });
 	const result = await manager.run(10);
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok(30));
 });
 
 test("make: plain factory supports optional id and sets Symbol.toStringTag", () => {
 	const anonymous = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(1), { onError: (error) => error }));
+
 	expect(anonymous.id).toBeUndefined();
 	expect(Object.prototype.toString.call(anonymous)).toBe("[object Op]");
 
 	const named = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(1), { onError: (error) => error }), {
 		id: "lifted-fetch",
 	});
+
 	expect(named.id).toBe("lifted-fetch");
 	expect(Object.prototype.toString.call(named)).toBe("[object Op(lifted-fetch)]");
 });
@@ -286,6 +312,7 @@ test("make: plain factory supports optional id and sets Symbol.toStringTag", () 
 test("interpret: supports optional instance id and sets Symbol.toStringTag on Manager and KeyedManager", () => {
 	const anonymousOp = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(1), { onError: (error) => error }));
 	const defaultManager = Op.interpret(anonymousOp, { strategy: "once" });
+
 	expect(defaultManager.id).toBeUndefined();
 	expect(Object.prototype.toString.call(defaultManager)).toBe("[object Op.Manager]");
 
@@ -293,60 +320,74 @@ test("interpret: supports optional instance id and sets Symbol.toStringTag on Ma
 		id: "op-base",
 	});
 	const managerWithoutInstanceId = Op.interpret(namedOp, { strategy: "once" });
+
 	expect(managerWithoutInstanceId.id).toBeUndefined();
 	expect(Object.prototype.toString.call(managerWithoutInstanceId)).toBe("[object Op.Manager[op-base]]");
 
 	const overriddenManager = Op.interpret(namedOp, { strategy: "once", id: "manager-override" });
+
 	expect(overriddenManager.id).toBe("manager-override");
 	expect(Object.prototype.toString.call(overriddenManager)).toBe("[object Op.Manager(manager-override)[op-base]]");
 
 	const instanceOnlyManager = Op.interpret(anonymousOp, { strategy: "once", id: "instance-only" });
+
 	expect(instanceOnlyManager.id).toBe("instance-only");
 	expect(Object.prototype.toString.call(instanceOnlyManager)).toBe("[object Op.Manager(instance-only)]");
 
 	// All other strategies reflect blueprint tag without polluting instance id
 	const restartableMgr = Op.interpret(namedOp, { strategy: "restartable" });
+
 	expect(restartableMgr.id).toBeUndefined();
 	expect(Object.prototype.toString.call(restartableMgr)).toBe("[object Op.Manager[op-base]]");
 
 	const exclusiveMgr = Op.interpret(namedOp, { strategy: "exclusive" });
+
 	expect(exclusiveMgr.id).toBeUndefined();
 	expect(Object.prototype.toString.call(exclusiveMgr)).toBe("[object Op.Manager[op-base]]");
 
 	const queueMgr = Op.interpret(namedOp, { strategy: "queue" });
+
 	expect(queueMgr.id).toBeUndefined();
 	expect(Object.prototype.toString.call(queueMgr)).toBe("[object Op.Manager[op-base]]");
 
 	const bufferedMgr = Op.interpret(namedOp, { strategy: "buffered" });
+
 	expect(bufferedMgr.id).toBeUndefined();
 	expect(Object.prototype.toString.call(bufferedMgr)).toBe("[object Op.Manager[op-base]]");
 
 	const debouncedMgr = Op.interpret(namedOp, { strategy: "debounced", duration: Duration.milliseconds(10) });
+
 	expect(debouncedMgr.id).toBeUndefined();
 	expect(Object.prototype.toString.call(debouncedMgr)).toBe("[object Op.Manager[op-base]]");
 
 	const throttledMgr = Op.interpret(namedOp, { strategy: "throttled", duration: Duration.milliseconds(10) });
+
 	expect(throttledMgr.id).toBeUndefined();
 	expect(Object.prototype.toString.call(throttledMgr)).toBe("[object Op.Manager[op-base]]");
 
 	const concurrentMgr = Op.interpret(namedOp, { strategy: "concurrent", concurrency: 2 });
+
 	expect(concurrentMgr.id).toBeUndefined();
 	expect(Object.prototype.toString.call(concurrentMgr)).toBe("[object Op.Manager[op-base]]");
 
 	// KeyedManager (unified as Op.Manager under Option 1)
 	const defaultKeyed = Op.interpret(anonymousOp, { strategy: "keyed", keyBy: () => "k" });
+
 	expect(defaultKeyed.id).toBeUndefined();
 	expect(Object.prototype.toString.call(defaultKeyed)).toBe("[object Op.Manager]");
 
 	const keyedWithoutInstanceId = Op.interpret(namedOp, { strategy: "keyed", keyBy: () => "k" });
+
 	expect(keyedWithoutInstanceId.id).toBeUndefined();
 	expect(Object.prototype.toString.call(keyedWithoutInstanceId)).toBe("[object Op.Manager[op-base]]");
 
 	const overriddenKeyed = Op.interpret(namedOp, { strategy: "keyed", keyBy: () => "k", id: "keyed-override" });
+
 	expect(overriddenKeyed.id).toBe("keyed-override");
 	expect(Object.prototype.toString.call(overriddenKeyed)).toBe("[object Op.Manager(keyed-override)[op-base]]");
 
 	const instanceOnlyKeyed = Op.interpret(anonymousOp, { strategy: "keyed", keyBy: () => "k", id: "keyed-instance" });
+
 	expect(instanceOnlyKeyed.id).toBe("keyed-instance");
 	expect(Object.prototype.toString.call(instanceOnlyKeyed)).toBe("[object Op.Manager(keyed-instance)]");
 });
@@ -374,12 +415,14 @@ test("Outcome.is.ok: returns true only for Ok", () => {
 	const ok = Op.Outcome.make.ok(1);
 	const e = Op.Outcome.make.err("e");
 	const n = Op.Outcome.make.nil("aborted");
+
 	expect(Op.Outcome.is.ok(ok)).toBe(true);
 	expect(Op.Outcome.is.ok(e)).toBe(false);
 	expect(Op.Outcome.is.ok(n)).toBe(false);
 
 	const items: Op.Outcome<string, number>[] = [ok, e, n];
 	const filtered = items.filter(Op.Outcome.is.ok);
+
 	expect(filtered).toHaveLength(1);
 	expect(filtered[0]).toStrictEqual(ok);
 });
@@ -388,12 +431,14 @@ test("Outcome.is.err: returns true only for Err", () => {
 	const ok = Op.Outcome.make.ok(1);
 	const e = Op.Outcome.make.err("e");
 	const n = Op.Outcome.make.nil("aborted");
+
 	expect(Op.Outcome.is.err(e)).toBe(true);
 	expect(Op.Outcome.is.err(ok)).toBe(false);
 	expect(Op.Outcome.is.err(n)).toBe(false);
 
 	const items: Op.Outcome<string, number>[] = [ok, e, n];
 	const filtered = items.filter(Op.Outcome.is.err);
+
 	expect(filtered).toHaveLength(1);
 	expect(filtered[0]).toStrictEqual(e);
 });
@@ -402,12 +447,14 @@ test("Outcome.is.nil: returns true only for Nil", () => {
 	const ok = Op.Outcome.make.ok(1);
 	const e = Op.Outcome.make.err("e");
 	const n = Op.Outcome.make.nil("aborted");
+
 	expect(Op.Outcome.is.nil(n)).toBe(true);
 	expect(Op.Outcome.is.nil(ok)).toBe(false);
 	expect(Op.Outcome.is.nil(e)).toBe(false);
 
 	const items: Op.Outcome<string, number>[] = [ok, e, n];
 	const filtered = items.filter(Op.Outcome.is.nil);
+
 	expect(filtered).toHaveLength(1);
 	expect(filtered[0]).toStrictEqual(n);
 });
@@ -428,6 +475,7 @@ test("is: contains lifecycle guards and settled guard", () => {
 		lastError: "err",
 	}];
 	const retrying = states.filter(Op.is.retrying);
+
 	expect(retrying).toHaveLength(1);
 });
 
@@ -455,9 +503,13 @@ test("from.Maybe: converts Some to OpOk and None to OpNil", () => {
 
 test("is.idle: returns true only for Idle state", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "restartable" });
+
 	expect(Op.is.idle(manager.state)).toBe(true);
+
 	const run = manager.run(1);
+
 	expect(Op.is.idle(manager.state)).toBe(false);
+
 	await run;
 });
 
@@ -471,9 +523,11 @@ test("is.queued: returns true only for Queued state", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "queue" });
 	manager.run(1);
 	manager.run(2);
+
 	expect(Op.is.queued(manager.state)).toBe(true);
 	expect(Op.Outcome.is.ok(manager.state)).toBe(false);
 	expect(Op.is.idle(manager.state)).toBe(false);
+
 	manager.abort();
 	await new Promise((r) => setTimeout(r, 50));
 });
@@ -496,6 +550,7 @@ test("is.retrying: returns true only for Retrying state", async () => {
 		if (Op.is.retrying(s)) { sawRetrying = true; }
 	});
 	await manager.run(1);
+
 	expect(sawRetrying).toBe(true);
 });
 
@@ -515,6 +570,7 @@ test("retry: an exhausted budget settles with the last error without a Retrying 
 	});
 	const outcome = await manager.run(1);
 	const error = Op.Outcome.match({ ok: () => null, err: (e) => e, nil: () => null })(outcome);
+
 	expect(error).toBe("offline");
 	expect(sawRetrying).toBe(false);
 });
@@ -560,6 +616,7 @@ test("matchValue: runs only the matching handler", () => {
 			return "nil";
 		},
 	});
+
 	expect(result).toBe("err:boom");
 	expect(okCalled).toBe(false);
 	expect(nilCalled).toBe(false);
@@ -589,11 +646,13 @@ test("map: transforms Ok value", () => {
 
 test("map: passes Err through unchanged", () => {
 	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("e");
+
 	expect(Op.Outcome.map((n: number) => n * 2)(outcome)).toStrictEqual(Op.Outcome.make.err("e"));
 });
 
 test("map: passes Nil through unchanged reference", () => {
 	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
+
 	expect(Op.Outcome.map((n: number) => n * 2)(outcome)).toBe(outcome);
 });
 
@@ -601,16 +660,19 @@ test("map: passes Nil through unchanged reference", () => {
 
 test("mapError: transforms Err", () => {
 	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("oops");
+
 	expect(Op.Outcome.mapError((e: string) => e.toUpperCase())(outcome)).toStrictEqual(Op.Outcome.make.err("OOPS"));
 });
 
 test("mapError: passes Ok through unchanged", () => {
 	const outcome: Op.Outcome<string, number> = constTruthyBool() ? Op.Outcome.make.ok(1) : Op.Outcome.make.err("e");
+
 	expect(Op.Outcome.mapError((e: string) => e.toUpperCase())(outcome)).toStrictEqual(Op.Outcome.make.ok(1));
 });
 
 test("mapError: passes Nil through unchanged reference", () => {
 	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
+
 	expect(Op.Outcome.mapError((e: string) => e.toUpperCase())(outcome)).toBe(outcome);
 });
 
@@ -618,6 +680,7 @@ test("mapError: passes Nil through unchanged reference", () => {
 
 test("chain: runs f on Ok and returns new Outcome", () => {
 	const outcome: Op.Outcome<string, number> = constTruthyBool() ? Op.Outcome.make.ok(5) : Op.Outcome.make.err("e");
+
 	expect(Op.Outcome.chain((n: number) => (n > 0 ? Op.Outcome.make.ok(n * 2) : Op.Outcome.make.err("negative")))(outcome))
 		.toStrictEqual(Op.Outcome.make.ok(10));
 });
@@ -629,6 +692,7 @@ test("chain: does not call f on Err", () => {
 		called = true;
 		return Op.Outcome.make.ok(n);
 	})(outcome);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Op.Outcome.make.err("e"));
 });
@@ -640,6 +704,7 @@ test("chain: does not call f on Nil", () => {
 		called = true;
 		return Op.Outcome.make.ok(n);
 	})(outcome);
+
 	expect(called).toBe(false);
 	expect(result).toBe(outcome);
 });
@@ -652,6 +717,7 @@ test("tap: runs side effect on Ok and returns unchanged outcome", () => {
 	const result = Op.Outcome.tap((n: number) => {
 		seen = n;
 	})(outcome);
+
 	expect(seen).toBe(7);
 	expect(result).toStrictEqual(Op.Outcome.make.ok(7));
 });
@@ -662,6 +728,7 @@ test("tap: does not run on Err", () => {
 	Op.Outcome.tap((_: number) => {
 		called = true;
 	})(outcome);
+
 	expect(called).toBe(false);
 });
 
@@ -671,6 +738,7 @@ test("tap: does not run on Nil", () => {
 	Op.Outcome.tap((_: number) => {
 		called = true;
 	})(outcome);
+
 	expect(called).toBe(false);
 });
 
@@ -682,6 +750,7 @@ test("tapError: runs side effect on Err and returns unchanged outcome", () => {
 	const result = Op.Outcome.tapError((e: string) => {
 		seen = e;
 	})(outcome);
+
 	expect(seen).toBe("e");
 	expect(result).toStrictEqual(Op.Outcome.make.err("e"));
 });
@@ -692,6 +761,7 @@ test("tapError: does not run on Ok", () => {
 	Op.Outcome.tapError((_: string) => {
 		called = true;
 	})(outcome);
+
 	expect(called).toBe(false);
 });
 
@@ -701,6 +771,7 @@ test("tapError: does not run on Nil", () => {
 	Op.Outcome.tapError((_: string) => {
 		called = true;
 	})(outcome);
+
 	expect(called).toBe(false);
 });
 
@@ -708,6 +779,7 @@ test("tapError: does not run on Nil", () => {
 
 test("recover: provides fallback on Err", () => {
 	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("oops");
+
 	expect(Op.Outcome.recover((e: string) => Op.Outcome.make.ok(`recovered:${e}`))(outcome)).toStrictEqual(
 		Op.Outcome.make.ok("recovered:oops"),
 	);
@@ -720,6 +792,7 @@ test("recover: does not call f on Ok", () => {
 		called = true;
 		return Op.Outcome.make.ok(0);
 	})(outcome);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Op.Outcome.make.ok(5));
 });
@@ -731,6 +804,7 @@ test("recover: does not call f on Nil", () => {
 		called = true;
 		return Op.Outcome.make.ok(0);
 	})(outcome);
+
 	expect(called).toBe(false);
 	expect(result).toBe(outcome);
 });
@@ -743,11 +817,13 @@ test("to.Result: converts Ok to Result.make.ok", () => {
 
 test("to.Result: converts Err to Result.make.err", () => {
 	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("boom");
+
 	expect(Op.Outcome.to.Result(() => "no-result")(outcome)).toStrictEqual(Result.make.err("boom"));
 });
 
 test("to.Result: converts Nil via onNil", () => {
 	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.nil("aborted");
+
 	expect(Op.Outcome.to.Result(() => "no-result")(outcome)).toStrictEqual(Result.make.err("no-result"));
 });
 
@@ -774,12 +850,14 @@ test("to.Maybe: converts Nil to None", () => {
 test("interpret: restartable emits Pending then Ok on success", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "restartable" });
 	const states = await runAndCollect(manager, 42);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 42 }]);
 });
 
 test("interpret: restartable emits Pending then Err on failure", async () => {
 	const manager = Op.interpret(failingOp("boom"), { strategy: "restartable" });
 	const states = await runAndCollect(manager, 1);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpErr", error: "boom" }]);
 });
 
@@ -798,6 +876,7 @@ test("interpret: restartable new run cancels previous and emits only latest resu
 	manager.run(1); // will be cancelled
 	manager.run(2); // cancels run(1), starts fresh
 	await done;
+
 	// Only one outcome: run(2)'s result
 	expect(outcomes).toHaveLength(1);
 	expect(outcomes[0]).toStrictEqual({ kind: "OpOk", value: 2 });
@@ -815,14 +894,19 @@ test("interpret: restartable abort emits Nil", async () => {
 	manager.run(1);
 	manager.abort();
 	await done;
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpNil", reason: "aborted" }]);
 });
 
 test("interpret: restartable state is readable synchronously", () => {
 	const manager = Op.interpret(delayedOp(50), { strategy: "restartable" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.run(1);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
+
 	manager.abort();
 });
 
@@ -831,7 +915,9 @@ test("interpret: restartable subscribe fires immediately with current non-Idle s
 	manager.run(1); // state is Pending (emit is synchronous)
 	const seen: Op.RestartableState<string, number>[] = [];
 	manager.subscribe((s) => seen.push(s)); // fires immediately with Pending
+
 	expect(seen).toStrictEqual([{ kind: "Pending" }]);
+
 	manager.abort();
 });
 
@@ -850,6 +936,7 @@ test("interpret: restartable with retry emits Retrying between attempts", async 
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -870,6 +957,7 @@ test("interpret: restartable with retry stops retrying on Ok", async () => {
 		retry: RetryPolicy.constant({ attempts: 5, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(2);
 	expect(states.at(-1)).toStrictEqual({ kind: "OpOk", value: 99 });
 });
@@ -887,6 +975,7 @@ test("interpret: restartable with retry respects when guard", async () => {
 		retry: RetryPolicy.constant({ attempts: 5, delay: Duration.milliseconds(0), when: (e) => e !== "non-retryable" }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(1);
 	expect(states.at(-1)).toStrictEqual({ kind: "OpErr", error: "non-retryable" });
 });
@@ -899,6 +988,7 @@ test("interpret: restartable with timeout emits Err when deadline fires", async 
 		timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timed out" }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpErr", error: "timed out" }]);
 });
 
@@ -908,6 +998,7 @@ test("interpret: restartable with timeout resolves Ok when op finishes in time",
 		timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(500), onTimeout: () => "timed out" }),
 	});
 	const states = await runAndCollect(manager, 42);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 42 }]);
 });
 
@@ -932,6 +1023,7 @@ test("interpret: restartable retry and timeout wraps entire retry sequence with 
 		timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(35), onTimeout: () => "timed out" }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	// Timeout at 35ms fires before 10 attempts (each 20ms) can complete
 	expect(states.at(-1)).toStrictEqual({ kind: "OpErr", error: "timed out" });
 	expect(calls).toBeGreaterThanOrEqual(1);
@@ -943,6 +1035,7 @@ test("interpret: restartable retry and timeout wraps entire retry sequence with 
 test("interpret: exclusive emits Pending then Ok on success", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "exclusive" });
 	const states = await runAndCollect(manager, 10);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 10 }]);
 });
 
@@ -958,6 +1051,7 @@ test("interpret: exclusive drops second run while in-flight without emitting sta
 	manager.run(1); // starts
 	manager.run(2); // dropped — no state change
 	await done;
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 1 }]);
 });
 
@@ -973,6 +1067,7 @@ test("interpret: exclusive abort emits Nil", async () => {
 	manager.run(1);
 	manager.abort();
 	await done;
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpNil", reason: "aborted" }]);
 });
 
@@ -995,6 +1090,7 @@ test("interpret: queue runs calls in submission order", async () => {
 	manager.run(2);
 	manager.run(3);
 	await done;
+
 	expect(results).toStrictEqual([1, 2, 3]);
 });
 
@@ -1016,6 +1112,7 @@ test("interpret: queue emits Queued state for waiting call", async () => {
 	await Promise.resolve();
 	manager.run(2);
 	await done;
+
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
 	expect(states[1]).toStrictEqual({ kind: "Queued", position: 0 });
 	expect(states[2]).toStrictEqual({ kind: "OpOk", value: 1 });
@@ -1037,6 +1134,7 @@ test("interpret: queue abort drains queue and emits Nil", async () => {
 	await Promise.resolve();
 	manager.abort();
 	await done;
+
 	expect(manager.state).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -1058,6 +1156,7 @@ test("interpret: buffered in-flight completes before waiting slot runs", async (
 	manager.run(1); // starts immediately
 	manager.run(2); // waits in slot
 	await done;
+
 	expect(okValues).toStrictEqual([1, 2]);
 });
 
@@ -1078,6 +1177,7 @@ test("interpret: buffered newer call replaces waiting slot", async () => {
 	manager.run(2); // waiting slot
 	manager.run(3); // replaces slot — run(2) is dropped
 	await done;
+
 	expect(okValues).toStrictEqual([1, 3]); // run(2) was replaced
 });
 
@@ -1092,6 +1192,7 @@ test("interpret: buffered abort emits Nil", async () => {
 	manager.run(2);
 	manager.abort();
 	await done;
+
 	expect(manager.state).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -1099,8 +1200,11 @@ test("interpret: buffered abort emits Nil", async () => {
 
 test("interpret: debounced waits for idle period before running", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "debounced", duration: Duration.milliseconds(20) });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" }); // state does not change immediately
+
 	const states = await runAndCollect(manager, 42);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 42 }]);
 });
 
@@ -1124,6 +1228,7 @@ test("interpret: debounced resets timer on new call and runs only latest input",
 	await new Promise((r) => setTimeout(r, 10)); // wait 10ms (timer has 10ms left)
 	manager.run(2); // resets timer
 	await done;
+
 	expect(calls).toBe(1); // only one factory invocation
 	expect(states.at(-1)).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -1133,6 +1238,7 @@ test("interpret: debounced abort cancels pending timer and state stays Idle", as
 	manager.run(1); // timer starts; state stays Idle
 	manager.abort(); // clears timer; state is Idle so no Nil emitted
 	await new Promise((r) => setTimeout(r, 100)); // wait past the timer deadline
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
@@ -1141,12 +1247,14 @@ test("interpret: debounced abort cancels pending timer and state stays Idle", as
 test("interpret: once emits Pending then Ok on success", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "once" });
 	const states = await runAndCollect(manager, 7);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 7 }]);
 });
 
 test("interpret: once emits Pending then Err on failure", async () => {
 	const manager = Op.interpret(failingOp("boom"), { strategy: "once" });
 	const states = await runAndCollect(manager, 1);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpErr", error: "boom" }]);
 });
 
@@ -1175,6 +1283,7 @@ test("interpret: once ignores subsequent calls and runs only first", async () =>
 	manager.run(2); // ignored — operation already started
 	manager.run(3); // ignored
 	await done;
+
 	expect(calls).toBe(1);
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 1 }]);
 });
@@ -1182,9 +1291,12 @@ test("interpret: once ignores subsequent calls and runs only first", async () =>
 test("interpret: once state is permanent after completion", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "once" });
 	const states = await runAndCollect(manager, 5);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 5 }]);
+
 	// Operation has completed — further calls must not change state
 	manager.run(99);
+
 	expect(manager.state).toStrictEqual({ kind: "OpOk", value: 5 });
 });
 
@@ -1194,8 +1306,11 @@ test("interpret: once abort emits Nil and subsequent calls are no-ops", () => {
 	manager.subscribe((s) => states.push(s));
 	manager.run(1);
 	manager.abort();
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpNil", reason: "aborted" }]);
+
 	manager.run(2); // no-op — state is Nil (not Idle)
+
 	expect(manager.state).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -1212,6 +1327,7 @@ test("interpret: once with retry retries on Err then settles", async () => {
 		retry: RetryPolicy.constant({ attempts: 5, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states.at(-1)).toStrictEqual({ kind: "OpOk", value: 99 });
 });
@@ -1221,6 +1337,7 @@ test("interpret: once with retry retries on Err then settles", async () => {
 test("interpret: restartable run returns the invocation outcome", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "restartable" });
 	const result = await manager.run(42);
+
 	expect(result).toStrictEqual({ kind: "OpOk", value: 42 });
 });
 
@@ -1229,6 +1346,7 @@ test("interpret: restartable second run resolves first Deferred with ReplacedNil
 	const first = manager.run(1);
 	const second = manager.run(2);
 	const [r1, r2] = await Promise.all([first, second]);
+
 	expect(r1).toStrictEqual({ kind: "OpNil", reason: "replaced" });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -1237,12 +1355,14 @@ test("interpret: restartable abort resolves in-flight Deferred with AbortedNil",
 	const manager = Op.interpret(delayedOp(50), { strategy: "restartable" });
 	const p = manager.run(1);
 	manager.abort();
+
 	await expect(p).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
 test("interpret: exclusive run returns the invocation outcome", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "exclusive" });
 	const result = await manager.run(10);
+
 	expect(result).toStrictEqual({ kind: "OpOk", value: 10 });
 });
 
@@ -1250,6 +1370,7 @@ test("interpret: exclusive second run in-flight resolves to DroppedNil", async (
 	const manager = Op.interpret(delayedOp(50), { strategy: "exclusive" });
 	const first = manager.run(1);
 	const second = manager.run(2); // dropped
+
 	await expect(second).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(first).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -1258,12 +1379,14 @@ test("interpret: exclusive abort resolves in-flight Deferred with AbortedNil", a
 	const manager = Op.interpret(delayedOp(50), { strategy: "exclusive" });
 	const p = manager.run(1);
 	manager.abort();
+
 	await expect(p).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
 test("interpret: queue resolves each run to its own outcome in order", async () => {
 	const manager = Op.interpret(delayedOp(10), { strategy: "queue" });
 	const [r1, r2, r3] = await Promise.all([manager.run(1), manager.run(2), manager.run(3)]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 	expect(r3).toStrictEqual({ kind: "OpOk", value: 3 });
@@ -1277,6 +1400,7 @@ test("interpret: queue abort resolves all queued Deferreds with AbortedNil", asy
 	await Promise.resolve();
 	manager.abort();
 	const [r1, r2] = await Promise.all([p1, p2]);
+
 	expect(r1).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -1284,6 +1408,7 @@ test("interpret: queue abort resolves all queued Deferreds with AbortedNil", asy
 test("interpret: buffered run resolves to its own Ok outcome", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "buffered" });
 	const result = await manager.run(5);
+
 	expect(result).toStrictEqual({ kind: "OpOk", value: 5 });
 });
 
@@ -1293,6 +1418,7 @@ test("interpret: buffered third run evicts waiting slot to EvictedNil", async ()
 	const p2 = manager.run(2); // waiting slot
 	const p3 = manager.run(3); // evicts p2
 	const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "evicted" });
 	expect(r3).toStrictEqual({ kind: "OpOk", value: 3 });
@@ -1304,6 +1430,7 @@ test("interpret: buffered abort resolves in-flight and waiting Deferreds with Ab
 	const p2 = manager.run(2);
 	manager.abort();
 	const [r1, r2] = await Promise.all([p1, p2]);
+
 	expect(r1).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -1311,6 +1438,7 @@ test("interpret: buffered abort resolves in-flight and waiting Deferreds with Ab
 test("interpret: debounced run resolves to Ok after timer fires", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "debounced", duration: Duration.milliseconds(10) });
 	const result = await manager.run(7);
+
 	expect(result).toStrictEqual({ kind: "OpOk", value: 7 });
 });
 
@@ -1320,6 +1448,7 @@ test("interpret: debounced second run before timer evicts first Deferred to Evic
 	await new Promise((r) => setTimeout(r, 10)); // still within debounce window
 	const p2 = manager.run(2); // resets timer, evicts p1
 	const [r1, r2] = await Promise.all([p1, p2]);
+
 	expect(r1).toStrictEqual({ kind: "OpNil", reason: "evicted" });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -1328,6 +1457,7 @@ test("interpret: debounced abort before timer resolves pending Deferred with Abo
 	const manager = Op.interpret(delayedOp(), { strategy: "debounced", duration: Duration.milliseconds(50) });
 	const p = manager.run(1);
 	manager.abort();
+
 	await expect(p).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -1336,12 +1466,14 @@ test("interpret: debounced abort after timer fires resolves in-flight Deferred w
 	const p = manager.run(1);
 	await new Promise((r) => setTimeout(r, 20)); // wait past the debounce; operation is now in-flight
 	manager.abort();
+
 	await expect(p).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
 test("interpret: once run resolves to Ok outcome", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "once" });
 	const result = await manager.run(3);
+
 	expect(result).toStrictEqual({ kind: "OpOk", value: 3 });
 });
 
@@ -1351,6 +1483,7 @@ test("interpret: once subsequent run calls resolve to DroppedNil", async () => {
 	const p2 = manager.run(2); // dropped
 	const p3 = manager.run(3); // dropped
 	const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	expect(r3).toStrictEqual({ kind: "OpNil", reason: "dropped" });
@@ -1360,13 +1493,17 @@ test("interpret: once abort resolves in-flight Deferred with AbortedNil", async 
 	const manager = Op.interpret(delayedOp(50), { strategy: "once" });
 	const p = manager.run(1);
 	manager.abort();
+
 	await expect(p).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
 test("interpret: once abort on idle manager does nothing", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "once" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.abort(); // state is Idle — no emit, no resolve to call
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
@@ -1375,7 +1512,9 @@ test("interpret: once subscribe after run started fires immediately with current
 	manager.run(1);
 	const received: Op.State<string, number>[] = [];
 	manager.subscribe((s) => received.push(s));
+
 	expect(received[0]).toStrictEqual({ kind: "Pending" }); // immediate callback: state is non-Idle
+
 	manager.abort();
 });
 
@@ -1384,6 +1523,7 @@ test("interpret: once subscribe after run started fires immediately with current
 test("all: resolves when all invocations settle", async () => {
 	const manager = Op.interpret(delayedOp(10), { strategy: "queue" });
 	const results = await Deferred.all([manager.run(1), manager.run(2), manager.run(3)]);
+
 	expect(results).toStrictEqual([{ kind: "OpOk", value: 1 }, { kind: "OpOk", value: 2 }, { kind: "OpOk", value: 3 }]);
 });
 
@@ -1392,6 +1532,7 @@ test("all: preserves outcome types including Nil", async () => {
 	const p1 = manager.run(1);
 	const p2 = manager.run(2); // replaces p1
 	const results = await Deferred.all([p1, p2]);
+
 	expect(results[0]).toStrictEqual({ kind: "OpNil", reason: "replaced" });
 	expect(results[1]).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -1401,6 +1542,7 @@ test("race: resolves to first invocation that settles", async () => {
 	const p1 = manager.run(1); // replaced immediately, settles first with ReplacedNil
 	const p2 = manager.run(2);
 	const winner = await Deferred.race([p1, p2]);
+
 	expect(winner).toStrictEqual({ kind: "OpNil", reason: "replaced" });
 });
 
@@ -1409,6 +1551,7 @@ test("race: resolves to first invocation that settles", async () => {
 test("interpret: throttled fires immediately on first run", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "throttled", duration: Duration.milliseconds(50) });
 	const states = await runAndCollect(manager, 42);
+
 	expect(states).toStrictEqual([{ kind: "Pending" }, { kind: "OpOk", value: 42 }]);
 });
 
@@ -1416,6 +1559,7 @@ test("interpret: throttled run during cooldown returns DroppedNil immediately", 
 	const manager = Op.interpret(delayedOp(), { strategy: "throttled", duration: Duration.milliseconds(50) });
 	const p1 = manager.run(1);
 	const p2 = manager.run(2); // cooldown active — dropped
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -1425,6 +1569,7 @@ test("interpret: throttled run after cooldown fires as new leading edge", async 
 	await manager.run(1);
 	await new Promise((r) => setTimeout(r, 30)); // wait past cooldown
 	const result = await manager.run(2);
+
 	expect(result).toStrictEqual({ kind: "OpOk", value: 2 });
 });
 
@@ -1432,6 +1577,7 @@ test("interpret: throttled abort cancels in-flight and clears cooldown", async (
 	const manager = Op.interpret(delayedOp(50), { strategy: "throttled", duration: Duration.milliseconds(100) });
 	const p = manager.run(1);
 	manager.abort();
+
 	await expect(p).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(manager.state).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -1441,8 +1587,10 @@ test("interpret: throttled subscribe after run started fires immediately with cu
 	manager.run(1);
 	const received: Op.State<string, number>[] = [];
 	manager.subscribe((s) => received.push(s));
+
 	// state is Pending — subscriber fires immediately
 	expect(received[0]).toStrictEqual({ kind: "Pending" });
+
 	manager.abort();
 });
 
@@ -1466,6 +1614,7 @@ test("interpret: throttled trailing fires trailing call after cooldown", async (
 	await new Promise((r) => setTimeout(r, 5));
 	manager.run(2); // buffered for trailing
 	await done;
+
 	expect(calls).toBe(2); // leading + trailing both fired
 });
 
@@ -1479,8 +1628,11 @@ test("interpret: throttled trailing buffered call evicts previous pending", asyn
 	await new Promise((r) => setTimeout(r, 5));
 	const p2 = manager.run(2); // buffered for trailing
 	const p3 = manager.run(3); // evicts p2 from trailing slot
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "evicted" });
+
 	await p1; // wait for leading to finish
+
 	await expect(p3).resolves.toStrictEqual({ kind: "OpOk", value: 3 }); // trailing fires with input 3
 });
 
@@ -1494,6 +1646,7 @@ test("interpret: throttled trailing abort clears in-flight and buffered", async 
 	await new Promise((r) => setTimeout(r, 5));
 	const p2 = manager.run(2); // buffered
 	manager.abort();
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -1503,6 +1656,7 @@ test("interpret: throttled trailing abort clears in-flight and buffered", async 
 test("interpret: concurrent runs operations in parallel up to limit", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "concurrent", concurrency: 2, overflow: "drop" });
 	const [r1, r2] = await Promise.all([manager.run(1), manager.run(2)]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -1512,13 +1666,16 @@ test("interpret: concurrent overflow drop returns DroppedNil when slots are full
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
 	const p3 = manager.run(3); // dropped — both slots full
+
 	await expect(p3).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
+
 	await Promise.all([p1, p2]);
 });
 
 test("interpret: concurrent overflow queue waits for available slot", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "concurrent", concurrency: 2, overflow: "queue" });
 	const [r1, r2, r3] = await Promise.all([manager.run(1), manager.run(2), manager.run(3)]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 	expect(r3).toStrictEqual({ kind: "OpOk", value: 3 });
@@ -1531,6 +1688,7 @@ test("interpret: concurrent abort resolves all in-flight and queued Deferreds wi
 	const p3 = manager.run(3); // queued
 	manager.abort();
 	const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+
 	expect(r1).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(r3).toStrictEqual({ kind: "OpNil", reason: "aborted" });
@@ -1541,6 +1699,7 @@ test("interpret: concurrent overflow queue emits Queued state for waiting run", 
 	const states: Op.ConcurrentQueueState<string, number>[] = [];
 	manager.subscribe((s) => states.push(s));
 	await Promise.all([manager.run(1), manager.run(2)]);
+
 	expect(states).toContainEqual({ kind: "Queued", position: 0 });
 });
 
@@ -1562,8 +1721,11 @@ test("interpret: concurrent re-entrant run reports the queue position after the 
 
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
+
 	if (reentrant === undefined) { throw new Error("expected a re-entrant run"); }
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 	await expect(reentrant).resolves.toStrictEqual({ kind: "OpOk", value: 3 });
 	expect(positions).toStrictEqual([0]);
@@ -1582,6 +1744,7 @@ test("interpret: concurrent abort inside settled subscriber aborts reserved work
 
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -1591,6 +1754,7 @@ test("interpret: concurrent abort inside settled subscriber aborts reserved work
 test("interpret: keyed exclusive runs different keys in parallel", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
 	const [r1, r2] = await Promise.all([manager.run(1), manager.run(2)]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -1599,6 +1763,7 @@ test("interpret: keyed exclusive returns DroppedNil for same key while in-flight
 	const manager = Op.interpret(delayedOp(30), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
 	const p1 = manager.run(1);
 	const p2 = manager.run(1); // same key — dropped
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -1607,6 +1772,7 @@ test("interpret: keyed exclusive state map reflects per-key state", () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
 	manager.run(1);
 	manager.run(2);
+
 	expect(manager.state.get(1)).toStrictEqual({ kind: "Pending" });
 	expect(manager.state.get(2)).toStrictEqual({ kind: "Pending" });
 });
@@ -1616,6 +1782,7 @@ test("interpret: keyed exclusive abort key cancels only that key", async () => {
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
 	manager.abort(1);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -1626,6 +1793,7 @@ test("interpret: keyed exclusive abort cancels all keys", async () => {
 	const p2 = manager.run(2);
 	manager.abort();
 	const [r1, r2] = await Promise.all([p1, p2]);
+
 	expect(r1).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -1635,11 +1803,13 @@ test("interpret: keyed exclusive abort(undefined) targets only the key undefined
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
 	manager.abort(undefined); // one argument: aborts only the key `undefined` — a no-op here
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 
 	const p3 = manager.run(3);
 	manager.abort(); // zero arguments: aborts every key
+
 	await expect(p3).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -1647,12 +1817,14 @@ test("interpret: keyed exclusive abort on inactive key is a no-op", async () => 
 	const manager = Op.interpret(delayedOp(20), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
 	manager.abort(99); // key 99 has no active slot — no-op
 	const result = await manager.run(1);
+
 	expect(result).toStrictEqual({ kind: "OpOk", value: 1 });
 });
 
 test("interpret: keyed exclusive abort with no active keys is a no-op", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
 	manager.abort(); // no active keys — no emit, no resolves
+
 	expect(manager.state.size).toBe(0);
 });
 
@@ -1661,14 +1833,17 @@ test("interpret: keyed exclusive subscribe after run started fires immediately w
 	manager.run(1);
 	const received: ReadonlyMap<number, Op.KeyedExclusivePerKey<string, number>>[] = [];
 	manager.subscribe((map) => received.push(map));
+
 	// stateMap.size > 0 — subscriber fires immediately with current snapshot
 	expect(received[0]?.get(1)).toStrictEqual({ kind: "Pending" });
+
 	manager.abort();
 });
 
 test("interpret: keyed exclusive state map keeps terminal state after completion", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
 	await manager.run(42);
+
 	expect(manager.state.get(42)).toStrictEqual({ kind: "OpOk", value: 42 });
 });
 
@@ -1677,6 +1852,7 @@ test("interpret: keyed exclusive subscriber fires with snapshot on each transiti
 	const snapshots: ReadonlyMap<number, Op.KeyedExclusivePerKey<string, number>>[] = [];
 	manager.subscribe((map) => snapshots.push(map));
 	await manager.run(1);
+
 	// transitions: Pending → Ok
 	expect(snapshots.length).toBeGreaterThanOrEqual(2);
 	expect(snapshots.at(-1)?.get(1)).toStrictEqual({ kind: "OpOk", value: 1 });
@@ -1698,6 +1874,7 @@ test("interpret: keyed abort called inside subscriber upon seeing Pending preven
 	});
 
 	const outcome = await manager.run();
+
 	expect(outcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(executed).toBe(false);
 });
@@ -1708,6 +1885,7 @@ test("interpret: keyed restartable cancels previous run for same key while in-fl
 	const manager = Op.interpret(delayedOp(50), { strategy: "keyed", keyBy: (n) => n, perKey: "restartable" });
 	const p1 = manager.run(1);
 	const p2 = manager.run(1); // cancels p1
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpNil", reason: "replaced" });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -1715,6 +1893,7 @@ test("interpret: keyed restartable cancels previous run for same key while in-fl
 test("interpret: keyed restartable runs different keys in parallel", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "keyed", keyBy: (n) => n, perKey: "restartable" });
 	const [r1, r2] = await Promise.all([manager.run(1), manager.run(2)]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -1728,6 +1907,7 @@ test("interpret: debounced with leading fires immediately on first call", async 
 		leading: true,
 	});
 	const p = manager.run(7);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" }); // fires immediately, no timer wait
 	await expect(p).resolves.toStrictEqual({ kind: "OpOk", value: 7 });
 });
@@ -1828,15 +2008,18 @@ test("interpret: exclusive with cooldown drops calls during cooldown", async () 
 	const manager = Op.interpret(delayedOp(), { strategy: "exclusive", cooldown: Duration.milliseconds(60) });
 
 	const p1 = manager.run(1);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 }); // completes immediately
 
 	// during cooldown — dropped
 	const p2 = manager.run(2);
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 
 	// after cooldown — succeeds
 	await new Promise((r) => setTimeout(r, 70));
 	const p3 = manager.run(3);
+
 	await expect(p3).resolves.toStrictEqual({ kind: "OpOk", value: 3 });
 });
 
@@ -1847,6 +2030,7 @@ test("interpret: exclusive with cooldown abort clears cooldown", async () => {
 	manager.abort(); // clears cooldown
 
 	const p2 = manager.run(2);
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 });
 
@@ -1863,7 +2047,9 @@ test("interpret: exclusive re-entrant run inside success subscriber respects coo
 	});
 
 	await expect(manager.run(1)).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
+
 	if (reentrant === undefined) { throw new Error("expected a re-entrant run"); }
+
 	await expect(reentrant).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 });
 
@@ -1913,6 +2099,7 @@ test("interpret: buffered processes buffer in FIFO order", async () => {
 	const p3 = manager.run(3); // buffer[1]
 
 	await Promise.all([p1, p2, p3]);
+
 	expect(order).toStrictEqual([1, 2, 3]); // FIFO
 });
 
@@ -1956,8 +2143,11 @@ test("interpret: queue re-entrant run inside settled subscriber is queued, not d
 
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
+
 	if (reentrant === undefined) { throw new Error("expected a re-entrant run"); }
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 	await expect(reentrant).resolves.toStrictEqual({ kind: "OpOk", value: 3 });
 });
@@ -1976,8 +2166,11 @@ test("interpret: queue replace-last re-entrant run does not evict the waiting ca
 
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
+
 	if (reentrant === undefined) { throw new Error("expected a re-entrant run"); }
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 	await expect(reentrant).resolves.toStrictEqual({ kind: "OpOk", value: 3 });
 });
@@ -1995,6 +2188,7 @@ test("interpret: queue abort inside settled subscriber aborts reserved work", as
 
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -2077,6 +2271,7 @@ test("interpret: queue with retry emits Retrying states between attempts", async
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -2097,6 +2292,7 @@ test("interpret: buffered with retry emits Retrying states between attempts", as
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -2119,6 +2315,7 @@ test("interpret: debounced leading with retry emits Retrying states between atte
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -2140,6 +2337,7 @@ test("interpret: debounced trailing with retry emits Retrying states between att
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -2161,6 +2359,7 @@ test("interpret: throttled with retry emits Retrying states between attempts", a
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -2183,6 +2382,7 @@ test("interpret: concurrent with retry emits Retrying states between attempts", 
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -2194,26 +2394,39 @@ test("interpret: concurrent with retry emits Retrying states between attempts", 
 
 test("interpret: exclusive manager.state returns current state", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "exclusive" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const p = manager.run(1);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
+
 	await p;
+
 	expect(manager.state).toStrictEqual({ kind: "OpOk", value: 1 });
 });
 
 test("interpret: concurrent manager.state returns current state", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "concurrent", concurrency: 1, overflow: "drop" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const p = manager.run(1);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
+
 	await p;
+
 	expect(manager.state).toStrictEqual({ kind: "OpOk", value: 1 });
 });
 
 test("interpret: concurrent abort on idle manager does nothing", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "concurrent", concurrency: 2, overflow: "drop" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.abort(); // no in-flight ops — no emit
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
@@ -2222,8 +2435,10 @@ test("interpret: concurrent subscribe after run started fires immediately with c
 	manager.run(1);
 	const received: Op.State<string, number>[] = [];
 	manager.subscribe((s) => received.push(s));
+
 	// state is Pending — subscriber fires immediately
 	expect(received[0]).toStrictEqual({ kind: "Pending" });
+
 	manager.abort();
 });
 
@@ -2232,12 +2447,14 @@ test("interpret: concurrent subscribe after run started fires immediately with c
 test("interpret: debounced without leading uses the non-leading default", async () => {
 	// Exercises options.leading ?? false in the interpret switch
 	const manager = Op.interpret(delayedOp(), { strategy: "debounced", duration: Duration.milliseconds(0) });
+
 	await expect(manager.run(42)).resolves.toStrictEqual({ kind: "OpOk", value: 42 });
 });
 
 test("interpret: throttled without trailing uses the non-trailing default", async () => {
 	// Exercises options.trailing ?? false in the interpret switch
 	const manager = Op.interpret(delayedOp(), { strategy: "throttled", duration: Duration.milliseconds(0) });
+
 	await expect(manager.run(42)).resolves.toStrictEqual({ kind: "OpOk", value: 42 });
 });
 
@@ -2246,6 +2463,7 @@ test("interpret: concurrent without concurrency or overflow uses default values"
 	const manager = Op.interpret(delayedOp(20), { strategy: "concurrent" });
 	const p1 = manager.run(1); // fills the single slot (concurrency defaults to 1)
 	const p2 = manager.run(2); // dropped — overflow defaults to drop
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -2255,6 +2473,7 @@ test("interpret: keyed without keyBy or perKey uses identity key and exclusive d
 	const manager = Op.interpret(delayedOp(20), { strategy: "keyed" });
 	const p1 = manager.run(1);
 	const p2 = manager.run(1); // identity key → same key → exclusive drops
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -2274,6 +2493,7 @@ test("interpret: restartable with retry policy emits Retrying with nextRetryIn",
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(50) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail", nextRetryIn: 50 });
 	expect(states[2]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "fail", nextRetryIn: 50 });
@@ -2293,6 +2513,7 @@ test("interpret: exclusive with retry policy emits Retrying with nextRetryIn", a
 		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(50) }),
 	});
 	const states = await runAndCollect(manager, 1);
+
 	expect(calls).toBe(3);
 	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail", nextRetryIn: 50 });
 });
@@ -2301,43 +2522,61 @@ test("interpret: exclusive with retry policy emits Retrying with nextRetryIn", a
 
 test("interpret: restartable abort on idle manager is a no-op", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "restartable" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
 test("interpret: exclusive abort on idle manager is a no-op", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "exclusive" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
 test("interpret: queue abort on idle manager is a no-op", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "queue" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
 test("interpret: buffered abort on idle manager is a no-op", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "buffered" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
 test("interpret: debounced abort on idle manager is a no-op", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "debounced", duration: Duration.milliseconds(50) });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
 test("interpret: throttled abort on idle manager is a no-op", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "throttled", duration: Duration.milliseconds(50) });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
@@ -2348,10 +2587,15 @@ test("interpret: throttled abort on idle manager is a no-op", () => {
 
 test("interpret: queue manager.state returns current state", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "queue" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const p = manager.run(1);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
+
 	await p;
+
 	expect(manager.state).toStrictEqual({ kind: "OpOk", value: 1 });
 });
 
@@ -2360,16 +2604,23 @@ test("interpret: queue subscribe after run started fires immediately with curren
 	manager.run(1);
 	const received: Op.State<string, number>[] = [];
 	manager.subscribe((s) => received.push(s));
+
 	expect(received[0]).toStrictEqual({ kind: "Pending" });
+
 	manager.abort();
 });
 
 test("interpret: buffered manager.state returns current state", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "buffered" });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const p = manager.run(1);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
+
 	await p;
+
 	expect(manager.state).toStrictEqual({ kind: "OpOk", value: 1 });
 });
 
@@ -2378,17 +2629,24 @@ test("interpret: buffered subscribe after run started fires immediately with cur
 	manager.run(1);
 	const received: Op.State<string, number>[] = [];
 	manager.subscribe((s) => received.push(s));
+
 	expect(received[0]).toStrictEqual({ kind: "Pending" });
+
 	manager.abort();
 });
 
 test("interpret: debounced manager.state returns current state after timer fires", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "debounced", duration: Duration.milliseconds(10) });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const p = manager.run(1);
 	await new Promise((r) => setTimeout(r, 15)); // wait for debounce to fire
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
+
 	await p;
+
 	expect(manager.state).toStrictEqual({ kind: "OpOk", value: 1 });
 });
 
@@ -2398,16 +2656,23 @@ test("interpret: debounced subscribe after op starts fires immediately with curr
 	await new Promise((r) => setTimeout(r, 15)); // wait for debounce timer to fire
 	const received: Op.State<string, number>[] = [];
 	manager.subscribe((s) => received.push(s));
+
 	expect(received[0]).toStrictEqual({ kind: "Pending" });
+
 	manager.abort();
 });
 
 test("interpret: throttled manager.state returns current state", async () => {
 	const manager = Op.interpret(delayedOp(20), { strategy: "throttled", duration: Duration.milliseconds(0) });
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const p = manager.run(1);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
+
 	await p;
+
 	expect(manager.state).toStrictEqual({ kind: "OpOk", value: 1 });
 });
 
@@ -2423,6 +2688,7 @@ test("interpret: debounced leading abort while in-flight resolves with AbortedNi
 	const p = manager.run(1); // fires immediately (leading)
 	// leading is in-flight; now abort while it runs
 	manager.abort();
+
 	await expect(p).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -2431,8 +2697,11 @@ test("interpret: debounced leading abort while in-flight resolves with AbortedNi
 test("reset: returns state to Idle after Ok", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "restartable" });
 	await manager.run(1);
+
 	expect(manager.state.kind).toBe("OpOk");
+
 	manager.reset();
+
 	expect(manager.state.kind).toBe("Idle");
 });
 
@@ -2442,13 +2711,17 @@ test("reset: notifies subscribers with Idle", async () => {
 	const states: string[] = [];
 	manager.subscribe((s) => states.push(s.kind));
 	manager.reset();
+
 	expect(states).toContain("Idle");
 });
 
 test("reset: does nothing when already Idle", () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "restartable" });
+
 	expect(manager.state.kind).toBe("Idle");
+
 	manager.reset();
+
 	expect(manager.state.kind).toBe("Idle");
 });
 
@@ -2467,6 +2740,7 @@ test("poll: runs immediately on first call", async () => {
 		});
 	});
 	stop();
+
 	expect(manager.state.kind).toBe("OpOk");
 });
 
@@ -2483,6 +2757,7 @@ test("poll: stop handle cancels future runs", async () => {
 	const countAfterStop = runCount;
 	// Wait long enough for what would have been 2+ more repeats
 	await new Promise((r) => setTimeout(r, 150));
+
 	expect(runCount).toBe(countAfterStop);
 });
 
@@ -2500,6 +2775,7 @@ test("poll: supports reusable poller handle and zero-arg ops", async () => {
 		});
 	});
 	stop();
+
 	expect(zeroManager.state).toStrictEqual({ kind: "OpOk", value: 99 });
 });
 
@@ -2507,6 +2783,7 @@ test("reset: resets exclusive strategy to Idle", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "exclusive" });
 	await manager.run(1);
 	manager.reset();
+
 	expect(Op.is.idle(manager.state)).toBe(true);
 });
 
@@ -2514,6 +2791,7 @@ test("reset: resets queue strategy to Idle", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "queue" });
 	await manager.run(1);
 	manager.reset();
+
 	expect(Op.is.idle(manager.state)).toBe(true);
 });
 
@@ -2521,6 +2799,7 @@ test("reset: resets buffered strategy to Idle", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "buffered" });
 	await manager.run(1);
 	manager.reset();
+
 	expect(Op.is.idle(manager.state)).toBe(true);
 });
 
@@ -2528,6 +2807,7 @@ test("reset: resets debounced strategy to Idle", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "debounced", duration: Duration.milliseconds(10) });
 	await manager.run(1);
 	manager.reset();
+
 	expect(Op.is.idle(manager.state)).toBe(true);
 });
 
@@ -2536,6 +2816,7 @@ test("reset: resets throttled strategy to Idle", async () => {
 	await manager.run(1);
 	await new Promise((r) => setTimeout(r, 20));
 	manager.reset();
+
 	expect(Op.is.idle(manager.state)).toBe(true);
 });
 
@@ -2543,6 +2824,7 @@ test("reset: resets concurrent strategy to Idle", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "concurrent", concurrency: 2 });
 	await manager.run(1);
 	manager.reset();
+
 	expect(Op.is.idle(manager.state)).toBe(true);
 });
 
@@ -2550,6 +2832,7 @@ test("reset: resets once strategy to Idle", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "once" });
 	await manager.run(1);
 	manager.reset();
+
 	expect(Op.is.idle(manager.state)).toBe(true);
 });
 
@@ -2565,6 +2848,7 @@ test("poll: works for exclusive strategy", async () => {
 		});
 	});
 	stop();
+
 	expect(Op.Outcome.is.ok(manager.state)).toBe(true);
 });
 
@@ -2580,6 +2864,7 @@ test("poll: works for once strategy", async () => {
 		});
 	});
 	stop();
+
 	expect(Op.Outcome.is.ok(manager.state)).toBe(true);
 });
 
@@ -2595,6 +2880,7 @@ test("poll: works for queue strategy", async () => {
 		});
 	});
 	stop();
+
 	expect(Op.Outcome.is.ok(manager.state)).toBe(true);
 });
 
@@ -2610,6 +2896,7 @@ test("poll: works for buffered strategy", async () => {
 		});
 	});
 	stop();
+
 	expect(Op.Outcome.is.ok(manager.state)).toBe(true);
 });
 
@@ -2625,6 +2912,7 @@ test("poll: works for debounced strategy", async () => {
 		});
 	});
 	stop();
+
 	expect(Op.Outcome.is.ok(manager.state)).toBe(true);
 });
 
@@ -2640,6 +2928,7 @@ test("poll: works for concurrent strategy", async () => {
 		});
 	});
 	stop();
+
 	expect(Op.Outcome.is.ok(manager.state)).toBe(true);
 });
 
@@ -2655,6 +2944,7 @@ test("poll: works for throttled strategy", async () => {
 		});
 	});
 	stop();
+
 	expect(Op.Outcome.is.ok(manager.state)).toBe(true);
 });
 
@@ -2662,8 +2952,11 @@ test("reset: clears all keyed per-key state", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "keyed", keyBy: (n: number) => n });
 	await manager.run(1);
 	await manager.run(2);
+
 	expect(manager.state.size).toBe(2);
+
 	manager.reset();
+
 	expect(manager.state.size).toBe(0);
 });
 
@@ -2681,6 +2974,7 @@ test("poll: runs immediately on keyed manager and can be stopped", async () => {
 		});
 	});
 	stop();
+
 	expect(manager.state.size).toBeGreaterThan(0);
 });
 
@@ -2692,6 +2986,7 @@ test("wire: calls f when source reaches OpOk", async () => {
 	const stop = Op.wire(source, (n) => received.push(n));
 	await source.run(42);
 	stop();
+
 	expect(received).toStrictEqual([42]);
 });
 
@@ -2701,6 +2996,7 @@ test("wire: does not call f for OpErr state", async () => {
 	const stop = Op.wire(source, (n) => received.push(n));
 	await source.run(0);
 	stop();
+
 	expect(received).toStrictEqual([]);
 });
 
@@ -2710,6 +3006,7 @@ test("wire: stop handle removes subscription", async () => {
 	const stop = Op.wire(source, (n) => received.push(n));
 	stop();
 	await source.run(1);
+
 	expect(received).toStrictEqual([]);
 });
 
@@ -2723,24 +3020,28 @@ test("interpret: debounced strategy with Duration", async () => {
 	});
 	const run = manager.run(42);
 	const outcome = await run;
+
 	expect(outcome).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
 test("interpret: throttled strategy with Duration", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "throttled", duration: Duration.milliseconds(10) });
 	const outcome = await manager.run(42);
+
 	expect(outcome).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
 test("interpret: exclusive strategy with Duration cooldown", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "exclusive", cooldown: Duration.milliseconds(10) });
 	const outcome = await manager.run(42);
+
 	expect(outcome).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
 test("interpret: restartable strategy with Duration minInterval", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "restartable", minInterval: Duration.milliseconds(10) });
 	const outcome = await manager.run(42);
+
 	expect(outcome).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
@@ -2758,6 +3059,7 @@ test("interpret: retry policy with Duration backoff", async () => {
 		retry: RetryPolicy.constant({ attempts: 2, delay: Duration.milliseconds(5) }),
 	});
 	const outcome = await manager.run(1);
+
 	expect(outcome).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
@@ -2775,6 +3077,7 @@ test("interpret: retry policy with Duration backoff function", async () => {
 		retry: { attempts: 2, getDelay: (n) => Duration.milliseconds(n * 2) },
 	});
 	const outcome = await manager.run(1);
+
 	expect(outcome).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
@@ -2790,6 +3093,7 @@ test("interpret: timeout policy with Duration", async () => {
 		timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(5), onTimeout: () => "timeout" }),
 	});
 	const outcome = await manager.run(1);
+
 	expect(outcome).toStrictEqual(Op.Outcome.make.err("timeout"));
 });
 
@@ -2805,6 +3109,7 @@ test("poll: works with a Duration every", async () => {
 		});
 	});
 	stop();
+
 	expect(Op.Outcome.is.ok(manager.state)).toBe(true);
 });
 
@@ -2818,12 +3123,14 @@ test("pipe: composes outcome with map chain and recover", () => {
 		Op.Outcome.chain((n) => (n > 5 ? Op.Outcome.make.ok(n + 1) : Op.Outcome.make.err("too small"))),
 		Op.Outcome.recover(() => Op.Outcome.make.ok(0)),
 	);
+
 	expect(result).toStrictEqual(Op.Outcome.make.ok(11));
 });
 
 test("pipe: composes outcome with mapError and to.Result", () => {
 	const outcome: Op.Outcome<string, number> = constFalseBool() ? Op.Outcome.make.ok(0) : Op.Outcome.make.err("fail");
 	const res = pipe(outcome, Op.Outcome.mapError((e) => `error: ${e}`), Op.Outcome.to.Result(() => "nil"));
+
 	expect(res).toStrictEqual(Result.make.err("error: fail"));
 });
 
@@ -2831,6 +3138,7 @@ test("pipe: composes outcome with mapError and to.Result", () => {
 
 test("retry: supports default unknown error type and typed error predicate", () => {
 	const defaultRetry: RetryPolicy = RetryPolicy.constant({ attempts: 3, delay: Duration.seconds(1) });
+
 	expect(defaultRetry.attempts).toBe(3);
 
 	const typedRetry: RetryPolicy<string> = RetryPolicy.constant({
@@ -2838,17 +3146,20 @@ test("retry: supports default unknown error type and typed error predicate", () 
 		delay: Duration.milliseconds(50),
 		when: (e) => e.length > 0,
 	});
+
 	expect(typedRetry.attempts).toBe(2);
 });
 
 test("TimeoutOptions: supports default unknown error type and typed onTimeout callback", () => {
 	const defaultTimeout = TimeoutPolicy.after({ duration: Duration.seconds(1), onTimeout: () => "timed out" });
+
 	expect(defaultTimeout.duration).toStrictEqual(Duration.seconds(1));
 
 	const typedTimeout = TimeoutPolicy.after<Error>({
 		duration: Duration.milliseconds(500),
 		onTimeout: () => new Error("timeout error"),
 	});
+
 	expect(typedTimeout.onTimeout().message).toBe("timeout error");
 });
 
@@ -2861,6 +3172,7 @@ test("interpret: widens outcome error type when timeout option is present", asyn
 		timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timeout_error" as const }),
 	});
 	const outcome = await manager.run(1);
+
 	expect(outcome).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
@@ -2870,6 +3182,7 @@ test("interpret: accepts explicit boolean for leading and trailing options", () 
 		duration: Duration.milliseconds(10),
 		leading: false,
 	});
+
 	expect(debounced.state).toStrictEqual({ kind: "Idle" });
 
 	const throttled = Op.interpret(delayedOp(), {
@@ -2877,12 +3190,14 @@ test("interpret: accepts explicit boolean for leading and trailing options", () 
 		duration: Duration.milliseconds(10),
 		trailing: false,
 	});
+
 	expect(throttled.state).toStrictEqual({ kind: "Idle" });
 });
 
 test("interpret: keyed defaults key function to identity when omitted", async () => {
 	const manager = Op.interpret(delayedOp(), { strategy: "keyed" });
 	const res = await manager.run(42);
+
 	expect(res).toStrictEqual(Op.Outcome.make.ok(42));
 	expect(manager.state.get(42)).toStrictEqual(Op.Outcome.make.ok(42));
 });
@@ -2890,6 +3205,7 @@ test("interpret: keyed defaults key function to identity when omitted", async ()
 test("interpret: concurrent accepts concurrency option name and runs up to limit", async () => {
 	const manager = Op.interpret(delayedOp(15), { strategy: "concurrent", concurrency: 3 });
 	const [p1, p2, p3] = await Promise.all([manager.run(1), manager.run(2), manager.run(3)]);
+
 	expect(p1).toStrictEqual(Op.Outcome.make.ok(1));
 	expect(p2).toStrictEqual(Op.Outcome.make.ok(2));
 	expect(p3).toStrictEqual(Op.Outcome.make.ok(3));
@@ -2908,6 +3224,7 @@ test("interpret: throttled slow leading call resolves both leading and trailing 
 	const p2 = manager.run(2);
 	const res1 = await p1;
 	const res2 = await p2;
+
 	expect(res1).toStrictEqual(Op.Outcome.make.ok(1));
 	expect(res2).toStrictEqual(Op.Outcome.make.ok(2));
 });
@@ -2924,6 +3241,7 @@ test("interpret: debounced overlapping trailing executions resolve all caller pr
 	await new Promise((r) => setTimeout(r, 25));
 	const p2 = manager.run(2);
 	const [res1, res2] = await Promise.all([p1, p2]);
+
 	expect(res1).toStrictEqual(Op.Outcome.make.ok(1));
 	expect(res2).toStrictEqual(Op.Outcome.make.ok(2));
 });
@@ -2933,19 +3251,27 @@ test("reset: during in-flight call cancels background execution and prevents ove
 	const p = manager.run(1);
 	await new Promise((r) => setTimeout(r, 10));
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const outcome = await p;
+
 	expect(outcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+
 	await new Promise((r) => setTimeout(r, 50));
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
 });
 
 test("abort: on settled manager preserves settled Ok state", async () => {
 	const manager = Op.interpret(delayedOp(5), { strategy: "restartable" });
 	const res = await manager.run(42);
+
 	expect(res).toStrictEqual(Op.Outcome.make.ok(42));
 	expect(manager.state).toStrictEqual(Op.Outcome.make.ok(42));
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
@@ -2963,6 +3289,7 @@ test("interpret: retries with RetryPolicy", async () => {
 		retry: RetryPolicy.constant({ attempts: 2, delay: Duration.milliseconds(5) }),
 	});
 	const res = await manager.run(1);
+
 	expect(res).toStrictEqual(Op.Outcome.make.ok(42));
 	expect(attempts).toBe(2);
 });
@@ -2971,8 +3298,11 @@ test("reset: clears active cooldown timer on exclusive manager", async () => {
 	const manager = Op.interpret(delayedOp(5), { strategy: "exclusive", cooldown: Duration.milliseconds(100) });
 	await manager.run(1);
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const res2 = await manager.run(2);
+
 	expect(res2).toStrictEqual(Op.Outcome.make.ok(2));
 });
 
@@ -2983,15 +3313,21 @@ test("reset: clears active timer and aborts in-flight trailing on debounced mana
 	const manager = Op.interpret(op, { strategy: "debounced", duration: Duration.milliseconds(50) });
 	const p1 = manager.run(1);
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const res1 = await p1;
+
 	expect(res1).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 
 	const p2 = manager.run(2);
 	await new Promise((r) => setTimeout(r, 60));
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const res2 = await p2;
+
 	expect(res2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -3003,8 +3339,11 @@ test("reset: aborts in-flight execution and clears cooldown on throttled manager
 	const p = manager.run(1);
 	await new Promise((r) => setTimeout(r, 10));
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const res = await p;
+
 	expect(res).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -3013,8 +3352,11 @@ test("reset: aborts in-flight slots on keyed manager", async () => {
 	const p = manager.run(1);
 	await new Promise((r) => setTimeout(r, 10));
 	manager.reset();
+
 	expect(manager.state.size).toBe(0);
+
 	const res = await p;
+
 	expect(res).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -3024,8 +3366,11 @@ test("reset: aborts in-flight and queued items on queue manager", async () => {
 	const p2 = manager.run(2);
 	await new Promise((r) => setTimeout(r, 10));
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const [res1, res2] = await Promise.all([p1, p2]);
+
 	expect(res1).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(res2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -3036,8 +3381,11 @@ test("reset: aborts in-flight and buffered items on buffered manager", async () 
 	const p2 = manager.run(2);
 	await new Promise((r) => setTimeout(r, 10));
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const [res1, res2] = await Promise.all([p1, p2]);
+
 	expect(res1).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(res2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -3048,8 +3396,11 @@ test("reset: aborts in-flight and queued items on concurrent manager", async () 
 	const p2 = manager.run(2);
 	await new Promise((r) => setTimeout(r, 10));
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const [res1, res2] = await Promise.all([p1, p2]);
+
 	expect(res1).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(res2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -3059,17 +3410,23 @@ test("reset: aborts in-flight item on once manager", async () => {
 	const p = manager.run(1);
 	await new Promise((r) => setTimeout(r, 10));
 	manager.reset();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const res = await p;
+
 	expect(res).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
 test("abort: on settled exclusive manager preserves settled Ok state during cooldown", async () => {
 	const manager = Op.interpret(delayedOp(5), { strategy: "exclusive", cooldown: Duration.milliseconds(100) });
 	const res = await manager.run(42);
+
 	expect(res).toStrictEqual(Op.Outcome.make.ok(42));
 	expect(manager.state).toStrictEqual(Op.Outcome.make.ok(42));
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
@@ -3080,9 +3437,12 @@ test("abort: on settled throttled manager preserves settled Ok state during cool
 		trailing: false,
 	});
 	const res = await manager.run(42);
+
 	expect(res).toStrictEqual(Op.Outcome.make.ok(42));
 	expect(manager.state).toStrictEqual(Op.Outcome.make.ok(42));
+
 	manager.abort();
+
 	expect(manager.state).toStrictEqual(Op.Outcome.make.ok(42));
 });
 
@@ -3095,8 +3455,11 @@ test("abort: on debounced manager with pending trailing call resolves caller pro
 	const p = manager.run(42);
 	await new Promise((r) => setTimeout(r, 10));
 	manager.abort();
+
 	expect(manager.state).toStrictEqual({ kind: "Idle" });
+
 	const res = await p;
+
 	expect(res).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -3122,6 +3485,7 @@ test("retry: executes onRetry callback on each attempt before delay", async () =
 	});
 
 	const res = await manager.run(1);
+
 	expect(res).toStrictEqual(Op.Outcome.make.ok(99));
 	expect(calls).toBe(3);
 	expect(events).toHaveLength(2);
@@ -3147,6 +3511,7 @@ test("retry: does not invoke onRetry when first attempt succeeds", async () => {
 	});
 
 	const res = await manager.run(1);
+
 	expect(res).toStrictEqual(Op.Outcome.make.ok("ok"));
 	expect(onRetryCalled).toBe(false);
 });
@@ -3173,6 +3538,7 @@ test("retry: accepts RetryPolicy directly in Op.interpret", async () => {
 	const manager = Op.interpret(op, { strategy: "restartable", retry: policy });
 
 	const res = await manager.run(1);
+
 	expect(res).toStrictEqual(Op.Outcome.make.ok("done"));
 	expect(calls).toBe(3);
 	expect(events).toHaveLength(2);
@@ -3195,6 +3561,7 @@ test("interpret: throttled prevents re-entrant run inside Pending subscriber fro
 	});
 
 	const p1 = manager.run(1);
+
 	await expect(reentrantPromise).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -3211,9 +3578,11 @@ test("interpret: throttled abort inside Pending subscriber does not lock manager
 	});
 
 	const first = await manager.run(1);
+
 	expect(first).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 
 	const second = await manager.run(2);
+
 	expect(second).toStrictEqual({ kind: "OpOk", value: 2 });
 });
 
@@ -3233,9 +3602,11 @@ test("interpret: debounced leading abort inside Pending subscriber does not leav
 	});
 
 	const first = await manager.run(1);
+
 	expect(first).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 
 	const secondPromise = manager.run(2);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
 	await expect(secondPromise).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -3269,8 +3640,10 @@ test("interpret: debounced maxWait is enforced when a new burst begins while pre
 	await new Promise((r) => setTimeout(r, 25));
 
 	await p1;
+
 	// maxWait (50ms) must have forced a second execution during the burst
 	expect(executions).toBeGreaterThanOrEqual(2);
+
 	manager.abort();
 });
 
@@ -3351,6 +3724,7 @@ test("interpret: buffered abort settles an item reserved during outcome notifica
 	});
 	const first = manager.run(1);
 	const waiting = manager.run(2);
+
 	await expect(first).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 	await expect(waiting).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
@@ -3368,6 +3742,7 @@ test("interpret: aborting from a pending subscriber settles each strategy's call
 		manager.subscribe((state) => {
 			if (state.kind === "Pending") { manager.abort(); }
 		});
+
 		await expect(manager.run(1)).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	}
 });
@@ -3388,6 +3763,7 @@ test("reset: settles in-flight caller promise before notifying Idle subscribers 
 	});
 	bufferedManager.reset();
 	await bp;
+
 	expect(bufferedEvents).toStrictEqual(["caller-settled", "subscriber-microtask"]);
 
 	const onceEvents: string[] = [];
@@ -3405,6 +3781,7 @@ test("reset: settles in-flight caller promise before notifying Idle subscribers 
 	});
 	onceManager.reset();
 	await opPromise;
+
 	expect(onceEvents).toStrictEqual(["caller-settled", "subscriber-microtask"]);
 });
 
@@ -3441,7 +3818,9 @@ test("poll: non-finite, zero, and negative durations run once and never reschedu
 		const manager = Op.interpret(op, { strategy: "restartable" });
 		const stop = manager.poll({ every })();
 		await new Promise((resolve) => setTimeout(resolve, 40));
+
 		expect(calls).toBe(1);
+
 		stop();
 	}
 });
@@ -3458,8 +3837,11 @@ test("poll: a positive duration keeps repeating until stopped", async () => {
 	const stop = manager.poll({ every: Duration.milliseconds(10) })();
 	await new Promise((resolve) => setTimeout(resolve, 70));
 	const afterRepeats = calls;
+
 	expect(afterRepeats).toBeGreaterThanOrEqual(2);
+
 	stop();
 	await new Promise((resolve) => setTimeout(resolve, 40));
+
 	expect(calls).toBe(afterRepeats);
 });

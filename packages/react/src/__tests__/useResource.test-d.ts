@@ -12,7 +12,9 @@ test("useResource: binds the resource's error and value channels", () => {
 
 test("useResource: rejects non-resource inputs", () => {
 	const notAResource: { readonly kind: null; } = { kind: null };
+
 	expectTypeOf(result.state).toEqualTypeOf<RemoteData<"lock taken", string>>();
+
 	// @ts-expect-error an object without the resource's brand and acquisition surface is rejected
 	useResource(notAResource);
 });

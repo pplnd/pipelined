@@ -10,51 +10,62 @@ import type { Validation } from "../Validation.ts";
 
 test("make & from.sync: infers lazy infallible task return types", () => {
 	const taskNum = Task.make(42);
+
 	expectTypeOf(taskNum).toEqualTypeOf<Task<number>>();
 
 	const syncTask = Task.from.sync(() => "hello");
+
 	expectTypeOf(syncTask).toEqualTypeOf<Task<string>>();
 });
 
 test("tryCatch: wraps promise factory into infallible task via fallback", () => {
 	const safeTask = Task.tryCatch(() => Promise.resolve(42), { onError: (_error: unknown) => 0 });
+
 	expectTypeOf(safeTask).toEqualTypeOf<Task<number>>();
 
 	const widenedTask = Task.tryCatch(() => Promise.resolve(42), { onError: (_error: unknown) => "fallback" });
+
 	expectTypeOf(widenedTask).toEqualTypeOf<Task<number | string>>();
 });
 
 test("map & apply: transforms encapsulated values and applies function tasks", () => {
 	const taskNum = Task.make(42);
 	const mapped = pipe(taskNum, Task.map((n) => n.toString()));
+
 	expectTypeOf(mapped).toEqualTypeOf<Task<string>>();
 
 	const taskFn = Task.make((n: number) => n > 0);
 	const applied = pipe(taskFn, Task.apply(taskNum));
+
 	expectTypeOf(applied).toEqualTypeOf<Task<boolean>>();
 });
 
 test("chain: sequences asynchronous computations", () => {
 	const taskNum = Task.make(42);
 	const chained = pipe(taskNum, Task.chain((n) => Task.make(n > 0)));
+
 	expectTypeOf(chained).toEqualTypeOf<Task<boolean>>();
 });
 
 test("tap & delay: passes value through unchanged", () => {
 	const taskNum = Task.make(42);
 	const tapped = pipe(taskNum, Task.tap((_n) => {}));
+
 	expectTypeOf(tapped).toEqualTypeOf<Task<number>>();
 
 	const delayed = pipe(taskNum, Task.delay(Duration.milliseconds(100)));
+
 	expectTypeOf(delayed).toEqualTypeOf<Task<number>>();
 });
 
 test("repeat & poll: loops task execution according to policy or predicate", () => {
 	const taskNum = Task.make(42);
 	const repeated = pipe(taskNum, Task.repeat({ times: 3 }));
+
 	expectTypeOf(repeated).toEqualTypeOf<Task<readonly number[]>>();
 
 	const polled = pipe(taskNum, Task.poll({ until: (n) => n === 42 }));
+
 	expectTypeOf(polled).toEqualTypeOf<Task<number>>();
 });
 
@@ -63,12 +74,15 @@ test("all & race: preserve element types and execute multiple tasks", () => {
 	const taskB = Task.make("hello");
 
 	const allTask = Task.all([taskA, taskB]);
+
 	expectTypeOf(allTask).toEqualTypeOf<Task<[number, string]>>();
 
 	const raceTask = Task.race([taskA, Task.make(2)]);
+
 	expectTypeOf(raceTask).toEqualTypeOf<Task<number>>();
 
 	const mixedRace = Task.race([taskA, taskB]);
+
 	expectTypeOf(mixedRace).toEqualTypeOf<Task<number | string>>();
 });
 
@@ -78,21 +92,25 @@ test("timeout: converts task into fallible result channel with typed error", () 
 		taskNum,
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.seconds(1), onTimeout: () => "timed_out" as const })),
 	);
+
 	expectTypeOf(timed).toEqualTypeOf<Task<Result<"timed_out", number>>>();
 });
 
 test("assign & assignTo: accumulates pipeline object record correctly", () => {
 	const bound = pipe(Task.make(42), Task.assignTo("a"), Task.assign("b", ({ a }) => Task.make(a.toString())));
+
 	expectTypeOf(bound).toEqualTypeOf<Task<{ a: number; } & { b: string; }>>();
 	expectTypeOf(bound).toMatchTypeOf<Task<{ a: number; b: string; }>>();
 });
 
 test("assign: appends new keys only — existing keys and primitive accumulators are rejected", () => {
 	const bound = pipe(Task.make(42), Task.assignTo("a"), Task.assign("b", ({ a }) => Task.make(a + 1)));
+
 	expectTypeOf(bound).toEqualTypeOf<Task<{ a: number; } & { b: number; }>>();
 
 	// @ts-expect-error — "a" already exists on the accumulator; use map to update a field
 	const updated = pipe(Task.make({ a: 1 }), Task.assign("a", () => Task.make(2)));
+
 	expectTypeOf(updated).toBeObject();
 
 	// @ts-expect-error — the accumulator must be an object, not a primitive
@@ -101,6 +119,7 @@ test("assign: appends new keys only — existing keys and primitive accumulators
 
 test("memoize: preserves return type while caching result", () => {
 	const memoized = Task.memoize(Task.make(42));
+
 	expectTypeOf(memoized).toEqualTypeOf<Task<number>>();
 });
 
@@ -112,9 +131,11 @@ test("withProgress & withLabel: attaches metadata and progress reporters", () =>
 			expectTypeOf(ratio).toEqualTypeOf<number>();
 		}),
 	);
+
 	expectTypeOf(progressTask).toEqualTypeOf<Task<number>>();
 
 	const labeled = pipe(taskNum, Task.withLabel("syncJob"));
+
 	expectTypeOf(labeled).toEqualTypeOf<Task.LabeledTask<"syncJob", number>>();
 	expectTypeOf(labeled.label).toEqualTypeOf<"syncJob">();
 });
@@ -122,13 +143,16 @@ test("withProgress & withLabel: attaches metadata and progress reporters", () =>
 test("run & abortable: execution dispatch and cancellable handle generation", () => {
 	const taskNum = Task.make(42);
 	const def = pipe(taskNum, Task.run());
+
 	expectTypeOf(def).toEqualTypeOf<Deferred<number>>();
 
 	const controller = new AbortController();
 	const defWithSig = pipe(taskNum, Task.run(controller.signal));
+
 	expectTypeOf(defWithSig).toEqualTypeOf<Deferred<number>>();
 
 	const { task, abort } = Task.abortable((_signal) => Promise.resolve(42));
+
 	expectTypeOf(task).toEqualTypeOf<Task<number>>();
 	expectTypeOf(abort).toEqualTypeOf<() => void>();
 });

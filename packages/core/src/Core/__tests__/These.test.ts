@@ -7,12 +7,15 @@ import { These } from "../These.ts";
 test("types: propagates types correctly for chainFirst chainSecond and mapBoth", () => {
 	const t1: These<number, string> = These.make.both(42, "warning");
 	const res1 = pipe(t1, These.chainFirst((n) => These.make.first(n > 0)));
+
 	expectTypeOf(res1).toEqualTypeOf<These<boolean, string>>();
 
 	const res2 = pipe(t1, These.chainSecond((s) => These.make.second(s.length)));
+
 	expectTypeOf(res2).toEqualTypeOf<These<number, number>>();
 
 	const res3 = pipe(t1, These.mapBoth((n) => n > 0, (s) => s.length));
+
 	expectTypeOf(res3).toEqualTypeOf<These<boolean, number>>();
 });
 
@@ -30,6 +33,7 @@ test("make.second: creates a These with only a second value", () => {
 
 test("make.both: creates a These with both values", () => {
 	const result: These.Both<number, string> = These.make.both(42, "warn");
+
 	expect(result).toStrictEqual({ kind: "Both", first: 42, second: "warn" });
 });
 
@@ -191,6 +195,7 @@ test("chainFirst: propagates Second without calling function", () => {
 			return These.make.first(_n);
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -226,6 +231,7 @@ test("chainSecond: propagates First without calling function", () => {
 			return These.make.second(_s);
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -313,12 +319,14 @@ test("matchValue: isolates side effects to the matching branch", () => {
 			return a + b.length;
 		},
 	});
+
 	expect(outcome).toBe(10);
 	expect(bothCalled).toBe(false);
 });
 
 test("matchValue: operates on un-narrowed union type without CFA narrowing", () => {
 	const naturalFirst: These<number, string> = constTruthyBool() ? These.make.first(5) : These.make.second("w");
+
 	expect(
 		These.matchValue(naturalFirst, {
 			first: (a) => `first:${a}`,
@@ -328,6 +336,7 @@ test("matchValue: operates on un-narrowed union type without CFA narrowing", () 
 	).toBe("first:5");
 
 	const naturalBoth: These<number, string> = constFalseBool() ? These.make.first(5) : These.make.both(5, "w");
+
 	expect(
 		These.matchValue(naturalBoth, {
 			first: (a) => `first:${a}`,
@@ -355,11 +364,13 @@ test("getFirstOrElse: returns default for Second", () => {
 
 test("getFirstOrElse: widens return type when default is different type", () => {
 	const result = pipe(These.make.second("warn"), These.getFirstOrElse(() => null));
+
 	expect(result).toBeNull();
 });
 
 test("getFirstOrElse: returns first value when present", () => {
 	const result = pipe(These.make.first(5), These.getFirstOrElse(() => null));
+
 	expect(result).toBe(5);
 });
 
@@ -379,6 +390,7 @@ test("getFirstOrElse: does not call thunk when value is present", () => {
 			return 0;
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -396,11 +408,13 @@ test("getSecondOrElse: returns default for First", () => {
 
 test("getSecondOrElse: widens return type when default is different type", () => {
 	const result = pipe(These.make.first(5), These.getSecondOrElse(() => null));
+
 	expect(result).toBeNull();
 });
 
 test("getSecondOrElse: returns second value when present", () => {
 	const result = pipe(These.make.second("warn"), These.getSecondOrElse(() => null));
+
 	expect(result).toBe("warn");
 });
 
@@ -420,6 +434,7 @@ test("getSecondOrElse: does not call thunk when value is present", () => {
 			return "none";
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -435,6 +450,7 @@ test("tapFirst: executes side effect on First and returns original", () => {
 			seen = n;
 		}),
 	);
+
 	expect(seen).toBe(5);
 	expect(result).toStrictEqual({ kind: "First", first: 5 });
 });
@@ -447,6 +463,7 @@ test("tapFirst: executes side effect on Both and returns original", () => {
 			seen = n;
 		}),
 	);
+
 	expect(seen).toBe(7);
 	expect(result).toStrictEqual({ kind: "Both", first: 7, second: "w" });
 });
@@ -459,6 +476,7 @@ test("tapFirst: does not execute side effect on Second", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -470,6 +488,7 @@ test("tapSecond: executes side effect on Second and returns original", () => {
 			seen = s;
 		}),
 	);
+
 	expect(seen).toBe("warn");
 	expect(result).toStrictEqual({ kind: "Second", second: "warn" });
 });
@@ -482,6 +501,7 @@ test("tapSecond: executes side effect on Both and returns original", () => {
 			seen = s;
 		}),
 	);
+
 	expect(seen).toBe("warn");
 	expect(result).toStrictEqual({ kind: "Both", first: 7, second: "warn" });
 });
@@ -494,6 +514,7 @@ test("tapSecond: does not execute side effect on First", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -505,6 +526,7 @@ test("tapBoth: executes side effect on Both and returns original", () => {
 			seen = `${n}:${s}`;
 		}),
 	);
+
 	expect(seen).toBe("7:warn");
 	expect(result).toStrictEqual({ kind: "Both", first: 7, second: "warn" });
 });
@@ -517,6 +539,7 @@ test("tapBoth: does not execute side effect on First or Second", () => {
 			calledFirst = true;
 		}),
 	);
+
 	expect(calledFirst).toBe(false);
 
 	let calledSecond = false;
@@ -526,6 +549,7 @@ test("tapBoth: does not execute side effect on First or Second", () => {
 			calledSecond = true;
 		}),
 	);
+
 	expect(calledSecond).toBe(false);
 });
 
@@ -535,6 +559,7 @@ test("tapBoth: does not execute side effect on First or Second", () => {
 
 test("to.Pair: returns Some of Pair for Both", () => {
 	const res = These.to.Pair(These.make.both("Paris", 2000));
+
 	expect(res).toStrictEqual({ kind: "Some", value: ["Paris", 2000] });
 });
 
@@ -546,6 +571,7 @@ test("to.Pair: returns None for First and Second", () => {
 test("from.Pair: creates These.Both from Pair", () => {
 	const pair = Pair.make("Paris", 2000);
 	const res = These.from.Pair(pair);
+
 	expect(res).toStrictEqual({ kind: "Both", first: "Paris", second: 2000 });
 });
 
@@ -576,6 +602,7 @@ test("pipe: composes in pipeline", () => {
 		These.chainFirst((n: number) => n > 5 ? These.make.first(n) : These.make.second<string>("Too small")),
 		These.getFirstOrElse(() => 0),
 	);
+
 	expect(result).toBe(10);
 });
 
@@ -585,5 +612,6 @@ test("chainFirst: discards second when invoked on Both", () => {
 		These.mapFirst((n: number) => n + 1),
 		These.chainFirst((n: number) => These.make.first(n * 2)),
 	);
+
 	expect(result).toStrictEqual({ kind: "First", first: 12 });
 });

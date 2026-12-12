@@ -85,6 +85,7 @@ test("transition: preserves state identity on unhandled events", () => {
 
 	fc.assert(fc.property(arbState, (state) => {
 		const result = pipe(state, Machine.transition(counterMachine, { kind: "NOOP" }));
+
 		expect(result).toBe(state);
 	}));
 });
@@ -128,12 +129,14 @@ test("abort: repeatedly calling abort preserves state and remains stopped", () =
 
 		for (let i = 0; i < abortCalls; i++) {
 			actor.abort();
+
 			expect(actor.isRunning()).toBe(false);
 			expect(actor.getState()).toStrictEqual(stateBeforeAbort);
 		}
 
 		// Further events are ignored
 		actor.send({ kind: "INC" });
+
 		expect(actor.getState()).toStrictEqual(stateBeforeAbort);
 	}));
 });
@@ -166,7 +169,9 @@ test("send: evaluates all dispatched events in strict arrival order", () => {
 		}
 
 		expect(recorded).toStrictEqual(items);
+
 		const expectedTotal = items.reduce((acc, x) => acc + x, 0);
+
 		expect(actor.getState().value.total).toBe(expectedTotal);
 	}));
 });

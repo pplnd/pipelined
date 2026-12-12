@@ -10,6 +10,7 @@ const tick = String.fromCharCode(96);
 test("DocLinks: resolves absolute guide links with trailing slashes", () => {
 	const source = path.join(docsRoot, "contributing/index.md");
 	const text = "[Result](/guides/result/) and [choosing](/basics/choosing/)";
+
 	expect(scanMarkdown(text, source, docsRoot)).toStrictEqual([]);
 });
 
@@ -22,12 +23,14 @@ test("DocLinks: ignores external links, anchors, inline code, and fenced code", 
 		"[fenced](/guides/missing/)",
 		fence,
 	].join("\n");
+
 	expect(scanMarkdown(text, source, docsRoot)).toStrictEqual([]);
 });
 
 test("DocLinks: reports a missing local target", () => {
 	const source = path.join(docsRoot, "contributing/index.md");
 	const broken = scanMarkdown("[missing](/guides/does-not-exist/)", source, docsRoot);
+
 	expect(broken.map((link) => link.target)).toStrictEqual(["/guides/does-not-exist/"]);
 });
 

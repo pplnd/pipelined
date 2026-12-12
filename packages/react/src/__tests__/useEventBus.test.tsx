@@ -34,6 +34,7 @@ test("useEventBus: delivers event payloads to the handler", () => {
 		t.emitAdded("a");
 		t.emitCleared(2);
 	});
+
 	expect(t.added).toStrictEqual([{ id: "a" }]);
 	expect(t.cleared).toStrictEqual([2]);
 });
@@ -61,6 +62,7 @@ test("useEventBus: always observes the latest handler without re-subscribing", (
 	act(() => {
 		t.emitAdded("second");
 	});
+
 	expect(seenFromFirst).toStrictEqual(["first"]);
 	expect(seenFromSecond).toStrictEqual(["second"]);
 	expect(handlerId).toBe(2);
@@ -76,6 +78,7 @@ test("useEventBus: unsubscribes on unmount", () => {
 	act(() => {
 		t.emitAdded("after");
 	});
+
 	expect(t.added).toStrictEqual([]);
 });
 
@@ -89,6 +92,7 @@ test("useEventBus: resubscribes when the key changes", () => {
 	act(() => {
 		t.emitCleared(1);
 	});
+
 	expect(deliveries).toStrictEqual([]);
 
 	rerender({ key: "cartCleared" });
@@ -96,6 +100,7 @@ test("useEventBus: resubscribes when the key changes", () => {
 		t.emitCleared(1);
 		t.emitAdded("b");
 	});
+
 	expect(deliveries).toStrictEqual([{ key: "cartCleared", payload: 1 }]);
 });
 
@@ -107,6 +112,7 @@ test("useEventBus: does not replay events emitted before mount", () => {
 	renderHook(() => {
 		useEventBus(t.bus, "itemAdded", (payload) => t.added.push(payload));
 	});
+
 	expect(t.added).toStrictEqual([]);
 });
 
@@ -125,11 +131,13 @@ test("useEventBus: StrictMode double mount leaves exactly one subscription deliv
 	act(() => {
 		t.emitAdded("a");
 	});
+
 	expect(t.added).toStrictEqual([{ id: "a" }]);
 
 	unmount();
 	act(() => {
 		t.emitAdded("after");
 	});
+
 	expect(t.added).toStrictEqual([{ id: "a" }]);
 });

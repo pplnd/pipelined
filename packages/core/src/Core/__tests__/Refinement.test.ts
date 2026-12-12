@@ -25,9 +25,11 @@ const isEven: Refinement<number, EvenNumber> = Refinement.from.Predicate((n) => 
 
 test("to.Maybe: and to.Result propagate narrowed types", () => {
 	const mb = Refinement.to.Maybe(isNonEmpty)("hello");
+
 	expectTypeOf(mb).toEqualTypeOf<Maybe<NonEmptyString>>();
 
 	const res = Refinement.to.Result(isNonEmpty, () => "EMPTY")("hello");
+
 	expectTypeOf(res).toEqualTypeOf<Result<"EMPTY", NonEmptyString>>();
 });
 
@@ -45,7 +47,9 @@ test("from.Predicate: returns false when predicate fails", () => {
 
 test("from.Predicate: works as type guard in conditional branches", () => {
 	const value: string = "world";
+
 	expect(isNonEmpty(value)).toBe(true);
+
 	// TypeScript compile-time check: narrowed type must be assignable to NonEmptyString.
 	if (isNonEmpty(value)) {
 		const _typed: NonEmptyString = value;
@@ -59,16 +63,19 @@ test("from.Predicate: works as type guard in conditional branches", () => {
 
 test("compose: narrows type when both refinements pass", () => {
 	const isNonEmptyTrimmed: Refinement<string, TrimmedString> = pipe(isNonEmpty, Refinement.compose(isTrimmed));
+
 	expect(isNonEmptyTrimmed("hello")).toBe(true);
 });
 
 test("compose: returns false when first refinement fails", () => {
 	const isNonEmptyTrimmed: Refinement<string, TrimmedString> = pipe(isNonEmpty, Refinement.compose(isTrimmed));
+
 	expect(isNonEmptyTrimmed("")).toBe(false);
 });
 
 test("compose: returns false when second refinement fails", () => {
 	const isNonEmptyTrimmed: Refinement<string, TrimmedString> = pipe(isNonEmpty, Refinement.compose(isTrimmed));
+
 	expect(isNonEmptyTrimmed("  spaces  ")).toBe(false);
 });
 
@@ -78,21 +85,25 @@ test("compose: returns false when second refinement fails", () => {
 
 test("and: returns true when both refinements pass", () => {
 	const isPositiveEven = pipe(isPositive, Refinement.and(isEven));
+
 	expect(isPositiveEven(4)).toBe(true);
 });
 
 test("and: returns false when first refinement fails", () => {
 	const isPositiveEven = pipe(isPositive, Refinement.and(isEven));
+
 	expect(isPositiveEven(-2)).toBe(false);
 });
 
 test("and: returns false when second refinement fails", () => {
 	const isPositiveEven = pipe(isPositive, Refinement.and(isEven));
+
 	expect(isPositiveEven(3)).toBe(false);
 });
 
 test("and: returns false when both refinements fail", () => {
 	const isPositiveEven = pipe(isPositive, Refinement.and(isEven));
+
 	expect(isPositiveEven(-3)).toBe(false);
 });
 
@@ -102,21 +113,25 @@ test("and: returns false when both refinements fail", () => {
 
 test("or: returns true when first refinement passes", () => {
 	const isPositiveOrEven = pipe(isPositive, Refinement.or(isEven));
+
 	expect(isPositiveOrEven(3)).toBe(true); // positive, odd
 });
 
 test("or: returns true when second refinement passes", () => {
 	const isPositiveOrEven = pipe(isPositive, Refinement.or(isEven));
+
 	expect(isPositiveOrEven(-2)).toBe(true); // negative, even
 });
 
 test("or: returns true when both refinements pass", () => {
 	const isPositiveOrEven = pipe(isPositive, Refinement.or(isEven));
+
 	expect(isPositiveOrEven(4)).toBe(true); // positive and even
 });
 
 test("or: returns false when both refinements fail", () => {
 	const isPositiveOrEven = pipe(isPositive, Refinement.or(isEven));
+
 	expect(isPositiveOrEven(-3)).toBe(false); // negative and odd
 });
 
@@ -126,6 +141,7 @@ test("or: returns false when both refinements fail", () => {
 
 test("to.Maybe: returns Some when refinement passes", () => {
 	const result = pipe("hello", Refinement.to.Maybe(isNonEmpty));
+
 	expect(result).toStrictEqual({ kind: "Some", value: "hello" });
 });
 
@@ -135,6 +151,7 @@ test("to.Maybe: returns None when refinement fails", () => {
 
 test("to.Maybe: works in pipe chain with composed refinements", () => {
 	const isPositiveEven = pipe(isPositive, Refinement.and(isEven));
+
 	expect(Maybe.is.some(pipe(4, Refinement.to.Maybe(isPositiveEven)))).toBe(true);
 	expect(Maybe.is.none(pipe(3, Refinement.to.Maybe(isPositiveEven)))).toBe(true);
 	expect(Maybe.is.none(pipe(-2, Refinement.to.Maybe(isPositiveEven)))).toBe(true);
@@ -146,6 +163,7 @@ test("to.Maybe: works in pipe chain with composed refinements", () => {
 
 test("to.Result: returns Ok when refinement passes", () => {
 	const result = pipe("hello", Refinement.to.Result(isNonEmpty, (s) => `"${s}" is empty`));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "hello" });
 });
 
@@ -158,11 +176,13 @@ test("to.Result: returns Err with onFail value when refinement fails", () => {
 
 test("to.Result: passes failing value to onFail", () => {
 	const result = pipe(-5, Refinement.to.Result(isPositive, (n) => `${n} is not positive`));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "-5 is not positive" });
 });
 
 test("to.Result: works in pipe chain with composed refinements", () => {
 	const isPositiveEven = pipe(isPositive, Refinement.and(isEven));
+
 	expect(Result.is.ok(pipe(4, Refinement.to.Result(isPositiveEven, (n) => `${n} failed`)))).toBe(true);
 	expect(pipe(3, Refinement.to.Result(isPositiveEven, (n) => `${n} failed`))).toStrictEqual({
 		kind: "Err",
@@ -176,6 +196,7 @@ test("to.Result: works in pipe chain with composed refinements", () => {
 
 test("to.Predicate: converts refinement to predicate", () => {
 	const isNonEmptyPred = Refinement.to.Predicate(isNonEmpty);
+
 	expect(isNonEmptyPred("hello")).toBe(true);
 	expect(isNonEmptyPred("")).toBe(false);
 });
@@ -190,6 +211,7 @@ test("and: executes second refinement when first passes", () => {
 		return true;
 	});
 	pipe(first, Refinement.and(second))(42);
+
 	expect(called).toBe(true);
 });
 
@@ -201,5 +223,6 @@ test("and: short-circuits second refinement when first fails", () => {
 		return true;
 	});
 	pipe(first, Refinement.and(second))(42);
+
 	expect(called).toBe(false);
 });

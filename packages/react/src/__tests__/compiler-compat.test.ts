@@ -41,12 +41,15 @@ test("compiler-compat: every hook compiles under the Babel React Compiler withou
 				},
 			}]],
 		});
+
 		expect(out === null ? "" : out.code).not.toBe("");
+
 		records.push({ file: hook, events });
 	}
 
 	for (const { file, events } of records) {
 		const problems = events.filter((event) => event.kind !== "CompileSuccess");
+
 		expect(problems, `${file} compiled with bail-outs`).toStrictEqual([]);
 		expect(events, `${file} was never attempted`).not.toHaveLength(0);
 	}

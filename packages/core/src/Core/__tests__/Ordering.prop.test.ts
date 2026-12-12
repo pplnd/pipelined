@@ -15,6 +15,7 @@ test("string: satisfies reflexivity and antisymmetry", () => {
 	fc.assert(fc.property(fc.string(), fc.string(), (a, b) => {
 		const ab = Ordering.string(a, b);
 		const ba = Ordering.string(b, a);
+
 		expect([-1, 0, 1]).toContain(ab);
 		expect([-1, 0, 1]).toContain(ba);
 		expect(ba).toBe(ab === 0 ? 0 : -ab);
@@ -31,6 +32,7 @@ test("number: satisfies reflexivity, antisymmetry, and trichotomy for finite and
 	fc.assert(fc.property(arbNum, arbNum, (a, b) => {
 		const ab = Ordering.number(a, b);
 		const ba = Ordering.number(b, a);
+
 		expect([-1, 0, 1]).toContain(ab);
 		expect([-1, 0, 1]).toContain(ba);
 		expect(ba).toBe(ab === 0 ? 0 : -ab);
@@ -59,6 +61,7 @@ test("date: satisfies reflexivity and antisymmetry", () => {
 	fc.assert(fc.property(arbDate, arbDate, (a, b) => {
 		const ab = Ordering.date(a, b);
 		const ba = Ordering.date(b, a);
+
 		expect([-1, 0, 1]).toContain(ab);
 		expect([-1, 0, 1]).toContain(ba);
 		expect(ba).toBe(ab === 0 ? 0 : -ab);
@@ -92,6 +95,7 @@ test("thenBy: chains tiebreakers and short-circuits on non-zero", () => {
 	fc.assert(fc.property(fc.integer(), fc.string(), fc.string(), (priority, idA, idB) => {
 		const a: Pair = { priority, id: idA };
 		const b: Pair = { priority, id: idB };
+
 		expect(chained(a, b)).toBe(Ordering.string(idA, idB));
 	}));
 });
@@ -120,6 +124,7 @@ test("tuple: satisfies reflexivity and antisymmetry", () => {
 	fc.assert(fc.property(fc.string(), fc.integer(), fc.string(), fc.integer(), (s1, n1, s2, n2) => {
 		const ab = pairOrd([s1, n1], [s2, n2]);
 		const ba = pairOrd([s2, n2], [s1, n1]);
+
 		expect([-1, 0, 1]).toContain(ab);
 		expect([-1, 0, 1]).toContain(ba);
 		expect(ba).toBe(ab === 0 ? 0 : -ab);

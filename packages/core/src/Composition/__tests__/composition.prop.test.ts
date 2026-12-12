@@ -91,6 +91,7 @@ test("flow: evaluates equivalently to pipe", () => {
 test("curry: round-trips binary function application", () => {
 	fc.assert(fc.property(fc.integer(), fc.integer(), fc.func<[number, number], number>(fc.integer()), (a, b, f) => {
 		const binary = (x: number, y: number) => f(x, y);
+
 		expect(curry(binary)(a)(b)).toBe(f(a, b));
 	}));
 });
@@ -104,6 +105,7 @@ test("curry: round-trips ternary function application", () => {
 			fc.func<[number, number, number], number>(fc.integer()),
 			(a, b, c, f) => {
 				const ternary = (x: number, y: number, z: number) => f(x, y, z);
+
 				expect(curry(ternary)(a)(b)(c)).toBe(f(a, b, c));
 			},
 		),
@@ -120,6 +122,7 @@ test("curry: round-trips quaternary function application", () => {
 			fc.func<[number, number, number, number], number>(fc.integer()),
 			(a, b, c, d, f) => {
 				const quaternary = (w: number, x: number, y: number, z: number) => f(w, x, y, z);
+
 				expect(curry(quaternary)(a)(b)(c)(d)).toBe(f(a, b, c, d));
 			},
 		),
@@ -139,6 +142,7 @@ test("memoize: preserves function correctness", () => {
 test("memoize: satisfies determinism across repeated calls", () => {
 	fc.assert(fc.property(fc.integer(), fc.func<[number], number>(fc.integer()), (x, f) => {
 		const m = memoize(f);
+
 		expect(m(x)).toBe(m(x));
 	}));
 });

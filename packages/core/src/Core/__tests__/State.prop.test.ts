@@ -7,6 +7,7 @@ test("map: satisfies functor identity law", () => {
 	fc.assert(fc.property(fc.integer(), fc.string(), (init, value) => {
 		const st = State.make<number, string>(value);
 		const mapped = pipe(st, State.map((x) => x));
+
 		expect(State.run(init)(mapped)).toStrictEqual(State.run(init)(st));
 	}));
 });
@@ -59,6 +60,7 @@ test("chain: satisfies monad associativity", () => {
 test("put: put then get returns the put state", () => {
 	fc.assert(fc.property(fc.integer(), fc.integer(), (init, s) => {
 		const op = pipe(State.put<number>(s), State.chain(() => State.get<number>()));
+
 		expect(State.run(init)(op)).toStrictEqual([s, s]);
 	}));
 });
@@ -66,6 +68,7 @@ test("put: put then get returns the put state", () => {
 test("get: get then put leaves state unchanged", () => {
 	fc.assert(fc.property(fc.integer(), (init) => {
 		const op = pipe(State.get<number>(), State.chain((s) => State.put<number>(s)));
+
 		expect(State.run(init)(op)).toStrictEqual([undefined, init]);
 	}));
 });
@@ -73,6 +76,7 @@ test("get: get then put leaves state unchanged", () => {
 test("put: put then put overrides previous put", () => {
 	fc.assert(fc.property(fc.integer(), fc.integer(), fc.integer(), (init, s1, s2) => {
 		const op = pipe(State.put<number>(s1), State.chain(() => State.put<number>(s2)));
+
 		expect(State.run(init)(op)).toStrictEqual([undefined, s2]);
 	}));
 });

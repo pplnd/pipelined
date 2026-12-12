@@ -9,6 +9,7 @@ test("tap: executes side effect", () => {
 		sideEffect = n;
 	});
 	fn(42);
+
 	expect(sideEffect).toBe(42);
 });
 
@@ -16,6 +17,7 @@ test("tap: returns original value unchanged", () => {
 	const fn = tap((_n: number) => {
 		// side effect
 	});
+
 	expect(fn(42)).toBe(42);
 });
 
@@ -24,6 +26,7 @@ test("tap: preserves object reference equality", () => {
 	const fn = tap((_o: typeof obj) => {
 		// side effect
 	});
+
 	expect(fn(obj)).toBe(obj);
 });
 
@@ -32,6 +35,7 @@ test("tap: works with string values", () => {
 	const fn = tap((s: string) => {
 		captured = s;
 	});
+
 	expect(fn("hello")).toBe("hello");
 	expect(captured).toBe("hello");
 });
@@ -53,6 +57,7 @@ test("pipe: integrates in pipeline", () => {
 
 test("tap: ignores side-effect return value", () => {
 	const fn = tap((_n: number) => 999); // return value is ignored
+
 	expect(fn(42)).toBe(42);
 });
 
@@ -131,6 +136,7 @@ test("log: logs to console.log by default when no options provided", () => {
 
 	expect(res).toBe(42);
 	expect(spy).toHaveBeenCalledWith("42");
+
 	spy.mockRestore();
 });
 
@@ -144,11 +150,14 @@ test("inspect: prints deep object structure using node inspect", () => {
 
 	expect(res).toBe(obj);
 	expect(spy).toHaveBeenCalledWith(expect.any(String));
+
 	const [firstCall] = spy.mock.calls;
 	const printed = firstCall?.[0];
+
 	expect(printed).toContain("nested");
 	expect(printed).toContain("deep");
 	expect(printed).toContain("100");
+
 	spy.mockRestore();
 });
 
@@ -159,8 +168,11 @@ test("inspect: prepends label prefix when provided", () => {
 	pipe(obj, tapInspect({ label: "Debug" }));
 
 	expect(spy).toHaveBeenCalledWith(expect.any(String));
+
 	const [firstCall] = spy.mock.calls;
+
 	expect(firstCall?.[0]).toContain("[Debug]:");
+
 	spy.mockRestore();
 });
 
@@ -203,6 +215,7 @@ test("async: reports synchronous throws to the default logger", () => {
 				throw error;
 			}),
 		);
+
 		expect(result).toBe("order-42");
 		expect(logger).toHaveBeenCalledExactlyOnceWith(error);
 	} finally {
@@ -225,6 +238,7 @@ test("async: executes side effect asynchronously and returns value immediately",
 
 	// Wait for the side effect to complete
 	await new Promise((resolve) => setTimeout(resolve, 15));
+
 	expect(resolved).toBe(true);
 });
 
@@ -249,6 +263,7 @@ test("async: catches promise rejection and routes to onError", async () => {
 
 	// Yield event loop to let promise rejection run catch handler
 	await new Promise((resolve) => setTimeout(resolve, 0));
+
 	expect(caughtError).toBeInstanceOf(Error);
 	expect((caughtError as Error).message).toBe("async failure");
 });
@@ -292,6 +307,7 @@ test("time: times asynchronous resolution and triggers onFinish callback", async
 
 	// Wait for the async function to resolve
 	await new Promise((resolve) => setTimeout(resolve, 15));
+
 	expect(finishedDuration).not.toBeNull();
 });
 
@@ -322,8 +338,11 @@ test("time: logs to console when label config is provided", () => {
 	pipe(10, tapTime(syncFn, { label: "timer-label" }));
 
 	expect(spy).toHaveBeenCalledWith(expect.any(String));
+
 	const [firstCall] = spy.mock.calls;
+
 	expect(firstCall?.[0]).toContain("[timer-label]:");
+
 	spy.mockRestore();
 });
 
@@ -350,6 +369,7 @@ test("inspect: handles circular objects with fallback formatting", () => {
 	tapInspect()(circular);
 
 	expect(spy).toHaveBeenCalledWith("[object Object]");
+
 	spy.mockRestore();
 	builtinSpy.mockRestore();
 });
@@ -397,6 +417,7 @@ test("async: operates with Deferred tasks", async () => {
 
 	// Wait for the deferred side effect to complete
 	await new Promise((resolve) => setTimeout(resolve, 15));
+
 	expect(resolved).toBe(true);
 });
 
@@ -421,6 +442,7 @@ test("time: times Deferred function and triggers onFinish asynchronously", async
 
 	// Wait for the deferred to resolve
 	await new Promise((resolve) => setTimeout(resolve, 15));
+
 	expect(finishedDuration).not.toBeNull();
 });
 
@@ -434,6 +456,7 @@ test("log: handles circular objects using fallback formatting", () => {
 	};
 
 	tapLog({ logger })(circular);
+
 	expect(loggedMsg).toBe("[object Object]");
 });
 
@@ -448,6 +471,7 @@ test("time: logs to console on throw when label config is provided", () => {
 	}).toThrow("sync crash");
 
 	expect(spy).toHaveBeenCalledWith(expect.any(String));
+
 	spy.mockRestore();
 });
 
@@ -463,7 +487,9 @@ test("time: logs to console on async rejection when label config is provided", a
 	};
 
 	pipe(10, tapTime(asyncRejectFn, { label: "async-err-label" }));
+
 	await expect(capturedPromise).rejects.toThrow("async reject");
 	expect(spy).toHaveBeenCalledWith(expect.any(String));
+
 	spy.mockRestore();
 });

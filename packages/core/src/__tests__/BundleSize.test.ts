@@ -99,6 +99,7 @@ test("BundleSize: every entry measures the published entry file", () => {
 	const nonPublished = pkg["size-limit"].filter((item) => item.path !== "dist/index.mjs").map((item) =>
 		`${item.name}: measures ${item.path} instead of the published entry`
 	);
+
 	expect(nonPublished).toStrictEqual([]);
 });
 
@@ -110,6 +111,7 @@ test("BundleSize: verifies README.md reflects current measured sizes", () => {
 
 	for (const name of ["Machine", "Result", "Maybe", "Op", "EventBus", "pipe"]) {
 		const item = sizeMap.get(name);
+
 		expect(item).toBeDefined();
 		expect(content).toContain(formatBytes(item!.size));
 	}
@@ -121,11 +123,13 @@ test("BundleSize: every measured import appears once in the Installation size gr
 		ok(item, `Missing size-limit target for ${name}`);
 		return { module: name, bytes: item.size, formatted: formatBytes(item.size) };
 	});
+
 	expect(Object.values(MODULE_BUNDLE_SIZES)).toStrictEqual(expected);
 
 	const groupedNames = EXPORT_DOMAINS.flatMap(({ exports }) =>
 		exports.filter((name) => Object.hasOwn(MODULE_BUNDLE_SIZES, name))
 	);
+
 	expect(groupedNames.sort()).toStrictEqual([...STANDALONE_MODULES].sort());
 });
 
@@ -142,7 +146,9 @@ test("BundleSize: verifies docs/src/data/bundle-sizes.ts reflects current measur
 				importFrom: "@pplnd/core" as const,
 				entries: modules.map((name) => {
 					const item = sizeMap.get(name);
+
 					expect(item).toBeDefined();
+
 					return { module: name, bytes: item!.size, formatted: formatBytes(item!.size) };
 				}),
 			},
@@ -195,6 +201,7 @@ test("BundleSize: every guide file is in the docs sidebar", () => {
 	const navSlugs = collectNavSlugs(NAV_ENTRIES);
 	for (const file of guideFiles()) {
 		const base = file.replace(/\.(?:md|mdx)$/iu, "");
+
 		expect(navSlugs.has(`guides/${base}`)).toBe(true);
 	}
 });

@@ -35,6 +35,7 @@ test("State: narrows on kind and carries the failure payload", () => {
 		expectTypeOf(state.error).toEqualTypeOf<"offline">();
 		expectTypeOf(state.attempts).toEqualTypeOf<number>();
 	}
+
 	expectTypeOf<Supervisor.Stopped["reason"]>().toEqualTypeOf<"aborted" | "completed">();
 });
 

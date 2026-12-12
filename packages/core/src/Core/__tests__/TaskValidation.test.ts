@@ -9,6 +9,7 @@ import { Validation } from "../Validation.ts";
 test("make.passed: resolves to Passed", async () => {
 	const tv = Task.Validation.make.passed<number>(42);
 	const res = await tv();
+
 	expect(res).toStrictEqual({ kind: "Passed", value: 42 });
 });
 
@@ -80,6 +81,7 @@ test("tryCatch: receives AbortSignal from call site", async () => {
 	}, { onError: (e) => String(e) });
 	const controller = new AbortController();
 	await task(controller.signal);
+
 	expect(receivedSignal).toBe(controller.signal);
 });
 
@@ -100,6 +102,7 @@ test("map: passes through Invalid unchanged without calling transform", async ()
 			return n * 2;
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(res).toStrictEqual({ kind: "Failed", errors: ["err"] });
 });
@@ -116,6 +119,7 @@ test("apply: applies Valid function to Valid value", async () => {
 		Task.Validation.make.passed((n: number) => n * 3),
 		Task.Validation.apply(Task.Validation.make.passed(4)),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 12 });
 });
 
@@ -126,6 +130,7 @@ test("apply: accumulates errors from both Invalid sides", async () => {
 		Task.Validation.apply(Task.Validation.make.failed("bad a")),
 		Task.Validation.apply(Task.Validation.make.failed("bad b")),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["bad a", "bad b"] });
 });
 
@@ -134,6 +139,7 @@ test("apply: returns Invalid when function side is Invalid", async () => {
 		Task.Validation.make.failed("bad fn"),
 		Task.Validation.apply(Task.Validation.make.passed(4)),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["bad fn"] });
 });
 
@@ -142,6 +148,7 @@ test("apply: collects errors from both sides simultaneously", async () => {
 		Task.Validation.make.failed("bad fn"),
 		Task.Validation.apply(Task.Validation.make.failed("bad arg")),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["bad fn", "bad arg"] });
 });
 
@@ -191,6 +198,7 @@ test("matchValue: calls passed handler for Passed", async () => {
 		passed: (n) => `got:${n}`,
 		failed: (errs) => `errs:${errs.join(",")}`,
 	})();
+
 	expect(result).toBe("got:5");
 });
 
@@ -203,6 +211,7 @@ test("matchValue: calls only the failed handler for Failed", async () => {
 		},
 		failed: (errs) => `errs:${errs.join(",")}`,
 	})();
+
 	expect(result).toBe("errs:oops,again");
 	expect(passedCalled).toBe(false);
 });
@@ -218,6 +227,7 @@ test("matchValue: returns a lazy Task that runs on invocation", async () => {
 		),
 		{ passed: (n) => `got:${n}`, failed: (errs) => `errs:${errs.join(",")}` },
 	);
+
 	expect(ran).toBe(false);
 	await expect(matched()).resolves.toBe("got:5");
 	expect(ran).toBe(true);
@@ -235,11 +245,13 @@ test("getOrElse: returns default for Invalid", async () => {
 
 test("getOrElse: widens return type to union when default is different type", async () => {
 	const result = await pipe(Task.Validation.make.failed("e"), Task.Validation.getOrElse(() => null))();
+
 	expect(result).toBeNull();
 });
 
 test("getOrElse: returns Valid value typed as union when Valid", async () => {
 	const result = await pipe(Task.Validation.make.passed(5), Task.Validation.getOrElse(() => null))();
+
 	expect(result).toBe(5);
 });
 
@@ -253,6 +265,7 @@ test("tap: executes side effect on Valid and returns original", async () => {
 			seen = n;
 		}),
 	)();
+
 	expect(seen).toBe(5);
 	expect(result).toStrictEqual({ kind: "Passed", value: 5 });
 });
@@ -265,6 +278,7 @@ test("tap: does not execute side effect on Invalid", async () => {
 			called = true;
 		}),
 	)();
+
 	expect(called).toBe(false);
 });
 
@@ -279,6 +293,7 @@ test("recover: returns original Valid without calling fallback", async () => {
 			return Task.Validation.make.passed(99);
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Passed", value: 5 });
 });
@@ -288,6 +303,7 @@ test("recover: provides fallback for Invalid", async () => {
 		Task.Validation.make.failed("err"),
 		Task.Validation.recover((_errors) => Task.Validation.make.passed(99)),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 99 });
 });
 
@@ -300,6 +316,7 @@ test("recover: exposes error list to fallback", async () => {
 			return Task.Validation.make.passed(0);
 		}),
 	)();
+
 	expect(received).toStrictEqual(["first", "second"]);
 });
 
@@ -308,6 +325,7 @@ test("recover: widens return type when fallback returns different type", async (
 		Task.Validation.make.failed("err"),
 		Task.Validation.recover((_errors) => Task.Validation.make.passed("recovered")),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Passed", value: "recovered" });
 });
 
@@ -316,6 +334,7 @@ test("recover: preserves Valid typed as union", async () => {
 		Task.Validation.make.passed(5),
 		Task.Validation.recover((_errors) => Task.Validation.make.passed("recovered")),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 5 });
 });
 
@@ -334,6 +353,7 @@ test("pipe: composes well in a pipeline", async () => {
 		Task.Validation.map((user) => user.name),
 		Task.Validation.getOrElse(() => "unknown"),
 	)();
+
 	expect(result).toBe("Alice");
 });
 
@@ -344,6 +364,7 @@ test("apply: accumulates all errors across multiple validations", async () => {
 		Task.Validation.apply(Task.Validation.make.failed("Name required")),
 		Task.Validation.apply(Task.Validation.make.failed("Age required")),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["Name required", "Age required"] });
 });
 
@@ -351,16 +372,19 @@ test("apply: accumulates all errors across multiple validations", async () => {
 
 test("from.nullable: returns Valid for non-null value", async () => {
 	const result = await Task.Validation.from.nullable(() => "is null")(42)();
+
 	expect(result).toStrictEqual(Validation.make.passed(42));
 });
 
 test("from.nullable: returns Invalid for null", async () => {
 	const result = await Task.Validation.from.nullable(() => "is null")(null)();
+
 	expect(result).toStrictEqual(Validation.make.failed("is null"));
 });
 
 test("from.nullable: returns Invalid for undefined", async () => {
 	const result = await Task.Validation.from.nullable(() => "is null")(undefined)();
+
 	expect(result).toStrictEqual(Validation.make.failed("is null"));
 });
 
@@ -368,11 +392,13 @@ test("from.nullable: returns Invalid for undefined", async () => {
 
 test("from.Maybe: returns Valid for Some", async () => {
 	const result = await Task.Validation.from.Maybe(() => "is none")(Maybe.make.some(42))();
+
 	expect(result).toStrictEqual(Validation.make.passed(42));
 });
 
 test("from.Maybe: returns Invalid for None", async () => {
 	const result = await Task.Validation.from.Maybe(() => "is none")(Maybe.make.none())();
+
 	expect(result).toStrictEqual(Validation.make.failed("is none"));
 });
 
@@ -380,11 +406,13 @@ test("from.Maybe: returns Invalid for None", async () => {
 
 test("from.Result: returns Valid for Ok", async () => {
 	const result = await Task.Validation.from.Result(Result.make.ok(42))();
+
 	expect(result).toStrictEqual(Validation.make.passed(42));
 });
 
 test("from.Result: returns Invalid for Err", async () => {
 	const result = await Task.Validation.from.Result(Result.make.err("bad"))();
+
 	expect(result).toStrictEqual(Validation.make.failed("bad"));
 });
 
@@ -392,6 +420,7 @@ test("from.Result: returns Invalid for Err", async () => {
 
 test("mapError: transforms accumulated errors", async () => {
 	const result = await pipe(Task.Validation.make.failed("error"), Task.Validation.mapError((s) => s.toUpperCase()))();
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["ERROR"] });
 });
 
@@ -404,6 +433,7 @@ test("mapError: passes through Passed unchanged without calling transform", asyn
 			return s.toUpperCase();
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Passed", value: 42 });
 });
@@ -418,6 +448,7 @@ test("tapError: executes side effect on Failed", async () => {
 			seen = [...errs];
 		}),
 	)();
+
 	expect(seen).toStrictEqual(["error"]);
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["error"] });
 });
@@ -430,6 +461,7 @@ test("tapError: does not execute side effect on Passed", async () => {
 			called = true;
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Passed", value: 42 });
 });
@@ -441,6 +473,7 @@ test("struct: combines record of Passed in parallel", async () => {
 		name: Task.Validation.make.passed("Alice"),
 		age: Task.Validation.make.passed(30),
 	})();
+
 	expect(result).toStrictEqual(Validation.make.passed({ name: "Alice", age: 30 }));
 });
 
@@ -450,12 +483,14 @@ test("struct: copies symbol-keyed passed fields and accumulates symbol-keyed fai
 		value: Task.Validation.make.passed(42),
 		[token]: Task.Validation.make.passed("extra"),
 	})();
+
 	expect(res).toStrictEqual(Validation.make.passed({ value: 42, [token]: "extra" }));
 
 	const failing = await Task.Validation.struct({
 		value: Task.Validation.make.passed(42),
 		[token]: Task.Validation.make.failed("boom" as const),
 	})();
+
 	expect(failing).toStrictEqual(Validation.make.failed("boom"));
 });
 
@@ -464,6 +499,7 @@ test("struct: accumulates errors from all failed branches", async () => {
 		name: Task.Validation.make.failed("Name required"),
 		age: Task.Validation.make.failed("Age must be positive"),
 	})();
+
 	expect(result).toStrictEqual(Validation.make.failedAll(["Name required", "Age must be positive"]));
 });
 
@@ -481,6 +517,7 @@ test("struct: infers heterogeneous error union and assigns to interface types", 
 		age: Task.Validation.make.passed(25),
 	});
 	const res = await interfaceTask();
+
 	expect(res).toStrictEqual(Validation.make.passed({ name: "Bob", age: 25 }));
 });
 
@@ -521,6 +558,7 @@ test("recoverUnless: recovers from Failed when not blocked", async () => {
 		Task.Validation.recoverUnless((errs) => errs.includes("fatal"), () => Task.Validation.make.passed(99)),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Validation.make.passed(99));
 });
 
@@ -530,6 +568,7 @@ test("recoverUnless: preserves Failed when blocked", async () => {
 		Task.Validation.recoverUnless((errs) => errs.includes("fatal"), () => Task.Validation.make.passed(99)),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Validation.make.failed("fatal"));
 });
 
@@ -540,6 +579,7 @@ test("recoverUnless: preserves Passed when called on a Passed task", async () =>
 			Task.Validation.make.passed(99)),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Validation.make.passed(42));
 });
 
@@ -550,5 +590,6 @@ test("recoverUnless: preserves Passed when called on a Passed task", async () =>
 test("run: executes Task.Validation in a pipeline", async () => {
 	const controller = new AbortController();
 	const res = await pipe(Task.Validation.make.passed(42), Task.Validation.run(controller.signal));
+
 	expect(res).toStrictEqual(Validation.make.passed(42));
 });

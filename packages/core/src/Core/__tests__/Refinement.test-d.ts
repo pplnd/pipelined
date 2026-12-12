@@ -19,9 +19,11 @@ describe("Refinement type-level tests", () => {
 		);
 
 		const isNonEmptyTrimmed = pipe(isNonEmpty, Refinement.compose(isTrimmed));
+
 		expectTypeOf(isNonEmptyTrimmed).toEqualTypeOf<Refinement<string, TrimmedString>>();
 
 		const isNonEmptyFromUnknown = pipe(isString, Refinement.compose(isNonEmpty));
+
 		expectTypeOf(isNonEmptyFromUnknown).toEqualTypeOf<Refinement<unknown, NonEmptyString>>();
 
 		type HasId = { readonly id: string; };
@@ -30,9 +32,11 @@ describe("Refinement type-level tests", () => {
 		const hasAge: Refinement<object, HasAge> = Refinement.from.Predicate((x): x is HasAge => "age" in x);
 
 		const hasBoth = pipe(hasId, Refinement.and(hasAge));
+
 		expectTypeOf(hasBoth).toEqualTypeOf<Refinement<object, HasId & HasAge>>();
 
 		const hasEither = pipe(hasId, Refinement.or(hasAge));
+
 		expectTypeOf(hasEither).toEqualTypeOf<Refinement<object, HasId | HasAge>>();
 	});
 
@@ -42,12 +46,15 @@ describe("Refinement type-level tests", () => {
 		);
 
 		const toMaybe = Refinement.to.Maybe(isNonEmpty);
+
 		expectTypeOf(toMaybe("hello")).toEqualTypeOf<Maybe<NonEmptyString>>();
 
 		const toResult = Refinement.to.Result(isNonEmpty, () => "empty_error");
+
 		expectTypeOf(toResult("hello")).toEqualTypeOf<Result<"empty_error", NonEmptyString>>();
 
 		const toPredicate = Refinement.to.Predicate(isNonEmpty);
+
 		expectTypeOf(toPredicate).toEqualTypeOf<Predicate<string>>();
 	});
 
@@ -67,6 +74,7 @@ describe("Refinement type-level tests", () => {
 		const isPositive: Refinement<number, Positive> = (value): value is Positive => value > 0;
 		const toPositive = Refinement.compose(isPositive);
 		const composed = toPositive(isNumber);
+
 		expectTypeOf(composed).toEqualTypeOf<Refinement<string | number, Positive>>();
 	});
 });

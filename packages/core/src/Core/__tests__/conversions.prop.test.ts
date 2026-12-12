@@ -37,6 +37,7 @@ test("to.Result: round-trip with Result.to.Maybe preserves None", () => {
 test("to.Maybe: round-trip with Maybe.to.Result preserves Ok value", () => {
 	fc.assert(fc.property(arbOk, (r) => {
 		const asResult = Maybe.to.Result(() => "missing")(Result.to.Maybe(r));
+
 		expect(asResult).toStrictEqual(Result.make.ok(r.value));
 	}));
 });
@@ -60,6 +61,7 @@ test("from.Result: round-trip with Result.make.ok produces Some", () => {
 test("from.Result: round-trip with Validation.to.Result preserves Ok", () => {
 	fc.assert(fc.property(fc.integer(), (n) => {
 		const v = Validation.from.Result(Result.make.ok(n));
+
 		expect(Validation.to.Result(v)).toStrictEqual(Result.make.ok(n));
 	}));
 });
@@ -67,8 +69,11 @@ test("from.Result: round-trip with Validation.to.Result preserves Ok", () => {
 test("from.Result: maps Err to failed validation with single error", () => {
 	fc.assert(fc.property(fc.string(), (e) => {
 		const v = Validation.from.Result(Result.make.err(e));
+
 		expect(Validation.is.failed(v)).toBe(true);
+
 		const invalid = v as unknown as { errors: string[]; };
+
 		expect(invalid.errors).toHaveLength(1);
 		expect(invalid.errors[0]).toBe(e);
 	}));

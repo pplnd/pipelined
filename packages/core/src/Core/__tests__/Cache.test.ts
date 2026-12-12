@@ -70,7 +70,9 @@ test("load: starts the lookup when called", () => {
 	const cache = Cache.make<string, never, number>({ load, ttl: Duration.seconds(10) });
 
 	expect(calls).toStrictEqual([]);
+
 	void cache.load("a");
+
 	expect(calls).toStrictEqual(["a"]);
 });
 
@@ -80,7 +82,9 @@ test("load: serves a fresh value without loading again", () =>
 		const cache = Cache.make<string, never, number>({ load, ttl: Duration.seconds(10) });
 
 		await expect(cache.load("a")).resolves.toStrictEqual(Result.make.ok(1));
+
 		vi.setSystemTime(9_999);
+
 		await expect(cache.load("a")).resolves.toStrictEqual(Result.make.ok(1));
 		expect(calls).toStrictEqual(["a"]);
 		expect(cache.size()).toBe(1);
@@ -92,9 +96,11 @@ test("load: concurrent misses share one load", async () => {
 
 	const first = cache.load("a");
 	const second = cache.load("a");
+
 	expect(calls).toStrictEqual(["a"]);
 
 	settle(0, Result.make.ok(7));
+
 	await expect(first).resolves.toStrictEqual(Result.make.ok(7));
 	await expect(second).resolves.toStrictEqual(Result.make.ok(7));
 	expect(cache.size()).toBe(1);
@@ -110,6 +116,7 @@ test("load: does not store a failed load and retries on the next call", async ()
 	expect(cache.peek("a")).toStrictEqual(Maybe.make.none());
 
 	failing = false;
+
 	await expect(cache.load("a")).resolves.toStrictEqual(Result.make.ok(3));
 	expect(calls).toStrictEqual(["a", "a"]);
 	expect(cache.size()).toBe(1);
@@ -130,6 +137,7 @@ test("load: a synchronous throw from load propagates and leaves no flight", asyn
 	expect(() => cache.load("a")).toThrow("load contract violation");
 
 	failing = false;
+
 	await expect(cache.load("a")).resolves.toStrictEqual(Result.make.ok(4));
 	expect(cache.size()).toBe(1);
 });
@@ -156,6 +164,7 @@ test("load: a stale value is returned immediately while one refresh runs", () =>
 		expect(calls).toStrictEqual(["a", "a"]);
 
 		await cache.flush();
+
 		expect(cache.peek("a")).toStrictEqual(Maybe.make.some(2));
 	}));
 
@@ -179,6 +188,7 @@ test("load: a second stale read reuses the running refresh", () =>
 
 		settle(1, Result.make.ok(2));
 		await cache.flush();
+
 		expect(cache.peek("a")).toStrictEqual(Maybe.make.some(2));
 	}));
 
@@ -197,7 +207,9 @@ test("load: a failed refresh keeps the stale value", () =>
 		vi.setSystemTime(10_500);
 
 		await expect(cache.load("a")).resolves.toStrictEqual(Result.make.ok(1));
+
 		await cache.flush();
+
 		expect(cache.peek("a")).toStrictEqual(Maybe.make.some(1));
 
 		await expect(cache.load("a")).resolves.toStrictEqual(Result.make.ok(1));
@@ -234,9 +246,11 @@ test("peek: reads stored and stale values without loading or refreshing", () =>
 		expect(cache.peek("a")).toStrictEqual(Maybe.make.none());
 
 		await cache.load("a");
+
 		expect(cache.peek("a")).toStrictEqual(Maybe.make.some(1));
 
 		vi.setSystemTime(12_000);
+
 		expect(cache.peek("a")).toStrictEqual(Maybe.make.some(1));
 		expect(calls).toStrictEqual(["a"]);
 	}));
@@ -254,12 +268,16 @@ test("invalidate: drops the entry and prevents a late flight from writing", asyn
 	expect(cache.peek("a")).toStrictEqual(Maybe.make.none());
 
 	const retry = cache.load("a");
+
 	expect(calls).toStrictEqual(["a", "a"]);
+
 	settle(1, Result.make.ok(2));
+
 	await expect(retry).resolves.toStrictEqual(Result.make.ok(2));
 	expect(cache.peek("a")).toStrictEqual(Maybe.make.some(2));
 
 	cache.invalidate("absent");
+
 	expect(cache.size()).toBe(1);
 });
 
@@ -279,6 +297,7 @@ test("clear: drops every entry and prevents late flights from writing", async ()
 	expect(calls).toStrictEqual(["a", "b"]);
 
 	cache.clear();
+
 	expect(cache.size()).toBe(0);
 });
 
@@ -287,10 +306,12 @@ test("size: counts stored entries but not in-flight lookups", async () => {
 	const cache = Cache.make<string, never, number>({ load, ttl: Duration.seconds(10) });
 
 	const pending = cache.load("a");
+
 	expect(cache.size()).toBe(0);
 
 	settle(0, Result.make.ok(1));
 	await pending;
+
 	expect(cache.size()).toBe(1);
 });
 
@@ -312,11 +333,13 @@ test("flush: waits for a load that is running at the call", async () => {
 		settled = true;
 	});
 	await Promise.resolve();
+
 	expect(settled).toBe(false);
 
 	settle(0, Result.make.ok(1));
 	await flushing;
 	await pending;
+
 	expect(settled).toBe(true);
 });
 
@@ -330,15 +353,18 @@ test("ttl: zero disables storage while single flight still applies", async () =>
 
 	const first = cache.load("a");
 	const second = cache.load("a");
+
 	expect(calls).toStrictEqual(["a"]);
 
 	settle(0, Result.make.ok(1));
+
 	await expect(first).resolves.toStrictEqual(Result.make.ok(1));
 	await expect(second).resolves.toStrictEqual(Result.make.ok(1));
 	expect(cache.size()).toBe(0);
 	expect(cache.peek("a")).toStrictEqual(Maybe.make.none());
 
 	void cache.load("a");
+
 	expect(calls).toStrictEqual(["a", "a"]);
 });
 
@@ -348,6 +374,7 @@ test("ttl: NaN disables storage", async () => {
 
 	await cache.load("a");
 	await cache.load("a");
+
 	expect(calls).toStrictEqual(["a", "a"]);
 	expect(cache.size()).toBe(0);
 });
@@ -364,6 +391,7 @@ test("staleWhileRevalidate: a NaN duration disables the stale window", () =>
 		await cache.load("a");
 		vi.setSystemTime(10_500);
 		await cache.load("a");
+
 		expect(calls).toStrictEqual(["a", "a"]);
 	}));
 
@@ -389,6 +417,7 @@ test("maxSize: zero and negative values disable storage", async () => {
 
 		await cache.load("a");
 		await cache.load("a");
+
 		expect(calls).toStrictEqual(["a", "a"]);
 		expect(cache.size()).toBe(0);
 	}
@@ -402,6 +431,7 @@ test("maxSize: non-finite values mean unbounded and fractions are floored", asyn
 		await cache.load("a");
 		await cache.load("b");
 		await cache.load("c");
+
 		expect(cache.size()).toBe(3);
 	}
 
@@ -411,6 +441,7 @@ test("maxSize: non-finite values mean unbounded and fractions are floored", asyn
 	await floored.load("a");
 	await floored.load("b");
 	await floored.load("c");
+
 	expect(floored.size()).toBe(2);
 });
 
@@ -467,9 +498,11 @@ test("flush: waits for a load started while the flush is waiting", async () => {
 	void cache.load("b");
 	settle(0, Result.make.ok(1));
 	await Promise.resolve();
+
 	expect(settled).toBe(false);
 
 	settle(1, Result.make.ok(2));
 	await flushing;
+
 	expect(settled).toBe(true);
 });

@@ -39,6 +39,7 @@ test("map: satisfies composition functor law", () => {
 	fc.assert(fc.property(arbDict, fc.integer(), fc.integer(), (m, a, b) => {
 		const f = (x: number) => x + a;
 		const g = (x: number) => x * b;
+
 		expect(Dict.map(f)(Dict.map(g)(m))).toStrictEqual(Dict.map((x: number) => f(g(x)))(m));
 	}));
 });

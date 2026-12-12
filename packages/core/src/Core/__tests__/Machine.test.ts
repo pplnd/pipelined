@@ -44,18 +44,21 @@ const createAuthMachine = () =>
 
 test("state: constructs void states without a value property", () => {
 	const state = Machine.state("loggedOut");
+
 	expect(state.kind).toBe("loggedOut");
 	expect("value" in state).toBe(false);
 });
 
 test("state: constructs payload states with a value property", () => {
 	const state = Machine.state("authenticating", { email: "dev@example.com" });
+
 	expect(state.kind).toBe("authenticating");
 	expect(state.value).toStrictEqual({ email: "dev@example.com" });
 });
 
 test("make: constructs a machine from a state table", () => {
 	const machine = createAuthMachine();
+
 	expect(Machine.state("loggedOut")).toStrictEqual({ kind: "loggedOut" });
 	expect(machine.states.loggedOut.on?.SUBMIT).toBeTypeOf("function");
 });
@@ -85,6 +88,7 @@ test("match: data-first form executes the matching handler", () => {
 		authenticated: (s: Extract<AuthState, { readonly kind: "authenticated"; }>) => s.value.token,
 		failed: (s: Extract<AuthState, { readonly kind: "failed"; }>) => s.value.error,
 	});
+
 	expect(result).toBe("dev@example.com");
 });
 
@@ -149,6 +153,7 @@ test("transition: ignores events with no handler or an undefined handler", () =>
 	});
 	const loggedOut = Machine.state("loggedOut");
 	const authenticating = Machine.state("authenticating", { email: "dev@example.com" });
+
 	expect(Machine.transition(machine, { kind: "LOGOUT" })(loggedOut)).toBe(loggedOut);
 	expect(Machine.transition(machine, { kind: "REJECT", value: { error: "denied" } })(authenticating)).toBe(
 		authenticating,
@@ -174,6 +179,7 @@ test("interpret: runs and reports cleanup returned after an entry aborts its act
 	});
 	const actor = Machine.interpret(machine, { initial: Machine.state("idle") });
 	abortActor.run = () => actor.abort();
+
 	expect(() => actor.send({ kind: "START" })).toThrow("cleanup failed");
 	expect(cleaned).toBe(true);
 	expect(actor.isRunning()).toBe(false);
@@ -187,6 +193,7 @@ test("interpret: retains the first error when multiple listeners throw", () => {
 	actor.subscribe(() => {
 		throw new Error("second listener");
 	});
+
 	expect(() => actor.send({ kind: "SUBMIT", value: { email: "dev@example.com" } })).toThrow("first listener");
 	expect(actor.getState().kind).toBe("authenticating");
 });
@@ -197,8 +204,10 @@ test("interpret: a bus-driven transition propagates listener errors after enteri
 	actor.subscribe(() => {
 		throw new Error("view failed");
 	});
+
 	expect(() => EventBus.emit(bus, { kind: "SUBMIT", value: { email: "dev@example.com" } })).toThrow("view failed");
 	expect(actor.getState()).toStrictEqual({ kind: "authenticating", value: { email: "dev@example.com" } });
+
 	actor.abort();
 });
 
@@ -206,8 +215,11 @@ test("interpret: tolerates a persisted state from an older machine definition", 
 	const machine = createAuthMachine();
 	const restoredState = JSON.parse('{"kind":"retired"}');
 	const actor = Machine.interpret(machine, { initial: restoredState });
+
 	expect(actor.getState()).toStrictEqual({ kind: "retired" });
+
 	actor.abort();
+
 	expect(actor.isRunning()).toBe(false);
 });
 
@@ -223,6 +235,7 @@ test("transition: returns state unchanged when state is unconfigured in machine"
 	const untypedTransition: (state: unknown) => unknown = Machine.transition(machine, { kind: "LOGOUT" }) as any;
 	const foreignState = { kind: "unconfigured" };
 	const next = untypedTransition(foreignState);
+
 	expect(next).toBe(foreignState);
 });
 
@@ -244,6 +257,7 @@ test("interpret: actors from one machine have independent initial states", () =>
 	const second = Machine.interpret(machine, { initial: Machine.state("authenticated", { token: "second" }) });
 
 	first.send({ kind: "SUBMIT", value: { email: "first@example.com" } });
+
 	expect(first.getState()).toStrictEqual({ kind: "authenticating", value: { email: "first@example.com" } });
 	expect(second.getState()).toStrictEqual({ kind: "authenticated", value: { token: "second" } });
 });
@@ -251,9 +265,12 @@ test("interpret: actors from one machine have independent initial states", () =>
 test("interpret: supports an optional actor id", () => {
 	const machine = createAuthMachine();
 	const anonymous = Machine.interpret(machine, { initial: Machine.state("loggedOut") });
+
 	expect(anonymous.id).toBeUndefined();
 	expect(Object.prototype.toString.call(anonymous)).toBe("[object Machine.Actor]");
+
 	const named = Machine.interpret(machine, { initial: Machine.state("loggedOut"), id: "auth-instance-1" });
+
 	expect(named.id).toBe("auth-instance-1");
 	expect(Object.prototype.toString.call(named)).toBe("[object Machine.Actor(auth-instance-1)]");
 });
@@ -310,14 +327,17 @@ test("interpret: executes entry and exit hooks with scoped AbortSignal", () => {
 	});
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("idle") });
+
 	expect(entryCount).toBe(0);
 
 	actor.send({ kind: "ACTIVATE" });
+
 	expect(entryCount).toBe(1);
 	expect(exitCount).toBe(0);
 	expect(cleanupCalled).toBe(false);
 
 	actor.send({ kind: "DEACTIVATE" });
+
 	expect(exitCount).toBe(1);
 	expect(signalAbortedOnExit).toBe(true);
 	expect(cleanupCalled).toBe(true);
@@ -353,14 +373,17 @@ test("interpret: suppresses stale send calls from previous state entry", () => {
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("idle") });
 	actor.send({ kind: "START" });
+
 	expect(actor.getState().kind).toBe("loading");
 
 	// Cancel before delayed send resolves
 	actor.send({ kind: "CANCEL" });
+
 	expect(actor.getState().kind).toBe("cancelled");
 
 	// Delayed send fires after leaving loading state
 	delayedSend!();
+
 	expect(staleSendAttempted).toBe(true);
 	// State must remain "cancelled", NOT transition to "ready"
 	expect(actor.getState().kind).toBe("cancelled");
@@ -425,15 +448,18 @@ test("interpret: abort stops the actor and ignores subsequent dispatches", () =>
 	});
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("running") });
+
 	expect(actor.isRunning()).toBe(true);
 
 	actor.abort();
 	actor.abort();
+
 	expect(actor.isRunning()).toBe(false);
 	expect(cleanupRan).toBe(true);
 
 	// Subsequent sends are no-ops
 	actor.send({ kind: "STOP" });
+
 	expect(actor.getState().kind).toBe("running");
 });
 
@@ -446,18 +472,22 @@ test("interpret: synchronizes seamlessly with an external EventBus", () => {
 	const machine = createAuthMachine();
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("loggedOut"), bus });
+
 	expect(actor.getState().kind).toBe("loggedOut");
 
 	// Emitting on the bus drives transitions in the actor
 	EventBus.emit(bus, { kind: "SUBMIT", value: { email: "bus@example.com" } });
+
 	expect(actor.getState()).toStrictEqual({ kind: "authenticating", value: { email: "bus@example.com" } });
 
 	EventBus.emit(bus, { kind: "RESOLVE", value: { token: "secret" } });
+
 	expect(actor.getState()).toStrictEqual({ kind: "authenticated", value: { token: "secret" } });
 
 	actor.abort();
 	// After abort, bus emission should not drive transitions
 	EventBus.emit(bus, { kind: "LOGOUT", value: undefined });
+
 	expect(actor.getState().kind).toBe("authenticated");
 });
 
@@ -489,6 +519,7 @@ test("interpret: completes transition after exit, listener, and entry throw", ()
 		calls.push("listener");
 		throw new Error("listener failed");
 	});
+
 	expect(() => actor.send({ kind: "NEXT" })).toThrow("exit failed");
 	expect(calls).toStrictEqual(["exit", "listener", "entry"]);
 	expect(actor.getState().kind).toBe("next");
@@ -537,6 +568,7 @@ test("interpret: propagates cleanup failure after a queued initial transition", 
 			},
 		},
 	});
+
 	expect(() => Machine.interpret(machine, { initial: Machine.state("init") })).toThrow("cleanup failed");
 	expect(cleaned).toBe(true);
 	expect(entered).toBe(true);
@@ -656,12 +688,14 @@ test("interpret: propagates exit and entry exceptions when no onError handler is
 	});
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("a") });
+
 	// Transition a -> b throws both in a.exit and b.entry; the first unhandled error (a.exit) is rethrown after entering b
 	expect(() => actor.send({ kind: "STEP" })).toThrow("exit boom");
 	expect(actor.getState()).toStrictEqual({ kind: "b" });
 
 	// Transition b -> c
 	actor.send({ kind: "STEP" });
+
 	expect(actor.getState()).toStrictEqual({ kind: "c" });
 
 	// Abort in c throws in c.exit while still marking actor stopped
@@ -687,6 +721,7 @@ test("interpret: propagates exception if actor is aborted inside a throwing clea
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("a") });
 	holder.actor = actor;
+
 	expect(() => actor.send({ kind: "NEXT" })).toThrow("cleanup abort boom");
 	expect(actor.isRunning()).toBe(false);
 	expect(actor.getState()).toStrictEqual({ kind: "a" });
@@ -709,14 +744,17 @@ test("to.reducer: integrates directly with React useReducer pattern", () => {
 	expect(currentState).toStrictEqual({ kind: "loggedOut" });
 
 	dispatch({ kind: "SUBMIT", value: { email: "react@example.com" } });
+
 	expect(currentState).toStrictEqual({ kind: "authenticating", value: { email: "react@example.com" } });
 
 	dispatch({ kind: "RESOLVE", value: { token: "token-react" } });
+
 	expect(currentState).toStrictEqual({ kind: "authenticated", value: { token: "token-react" } });
 
 	// Unhandled action preserves exact state reference
 	const beforeUnhandled = currentState;
 	dispatch({ kind: "SUBMIT", value: { email: "other@example.com" } });
+
 	expect(currentState).toBe(beforeUnhandled);
 });
 
@@ -880,10 +918,12 @@ test("scenario: document approval lifecycle with revision and feedback loops", (
 
 	// 1. Submit draft to reviewer
 	actor.send({ kind: "SUBMIT_REVIEW", value: { reviewer: "alice@company.com" } });
+
 	expect(actor.getState().kind).toBe("inReview");
 
 	// 2. Reviewer requests changes
 	actor.send({ kind: "REQUEST_CHANGES", value: { feedback: "Add error handling section" } });
+
 	expect(actor.getState()).toStrictEqual({
 		kind: "changesRequested",
 		value: { docId: "doc_1", content: "Initial draft text", feedback: "Add error handling section" },
@@ -894,10 +934,12 @@ test("scenario: document approval lifecycle with revision and feedback loops", (
 		kind: "UPDATE_CONTENT",
 		value: { newContent: "Initial draft text with error handling section", reviewer: "alice@company.com" },
 	});
+
 	expect(actor.getState().kind).toBe("inReview");
 
 	// 4. Reviewer approves and publishes
 	actor.send({ kind: "PUBLISH", value: { publishedUrl: "https://docs.company.com/rfc/doc_1" } });
+
 	expect(actor.getState()).toStrictEqual({
 		kind: "approved",
 		value: { docId: "doc_1", publishedUrl: "https://docs.company.com/rfc/doc_1" },
@@ -976,6 +1018,7 @@ test("interpret: synchronous send inside initial state entry preserves entry -> 
 	});
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("init") });
+
 	expect(actor.getState().kind).toBe("ready");
 	expect(order).toStrictEqual(["init:entry", "init:cleanup", "init:exit", "ready:entry"]);
 });
@@ -1003,6 +1046,7 @@ test("interpret: processes both synchronous sends accepted from an entry hook", 
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("init") });
 	actor.send({ kind: "START" });
+
 	expect(actor.getState().kind).toBe("step3");
 });
 
@@ -1092,6 +1136,7 @@ test("interpret: abort during cleanup exits once and prevents the transition", (
 	const actor = Machine.interpret(machine, { initial: Machine.state("open") });
 	holder.actor = actor;
 	actor.send({ kind: "CLOSE" });
+
 	expect(calls).toStrictEqual(["cleanup", "exit"]);
 	expect(actor.getState().kind).toBe("open");
 });
@@ -1128,6 +1173,7 @@ test("interpret: listener removal and abort take effect during notification", ()
 		calls.push("after abort");
 	});
 	actor.send({ kind: "CLOSE" });
+
 	expect(calls).toStrictEqual(["first", "abort"]);
 	expect(actor.isRunning()).toBe(false);
 });
@@ -1170,14 +1216,17 @@ test("fragment: attaches provided-event handlers onto prior states and keeps pri
 
 	// The provided event was attached onto the prior "selecting" state.
 	const afterInsert = actor.send({ kind: "CARD_INSERTED", value: undefined });
+
 	expect(afterInsert.kind).toBe("paying");
 
 	// A fragment handler routes back to a prior state.
 	const backToSelecting = actor.send({ kind: "PAYMENT_DECLINED", value: undefined });
+
 	expect(backToSelecting.kind).toBe("selecting");
 
 	// The base's own handler on "selecting" survives the per-kind merge.
 	const halted = actor.send({ kind: "RESET", value: undefined });
+
 	expect(halted.kind).toBe("halted");
 });
 
@@ -1202,10 +1251,12 @@ test("fragment: new states can react to prior events", () => {
 	const composed = pipe(base, withPaying);
 	const actor = Machine.interpret(composed, { initial: Machine.state("selecting") });
 	const paying = actor.send({ kind: "ENTER_PAYING", value: undefined });
+
 	expect(paying.kind).toBe("paying");
 
 	// RESET is a base event; the new "paying" state reacts to it via the merged fragment.
 	const halted = actor.send({ kind: "RESET", value: undefined });
+
 	expect(halted.kind).toBe("halted");
 });
 
@@ -1240,12 +1291,15 @@ test("block: a Machine.block builder composes through pipe at runtime", () => {
 	const composed = pipe(base, withPayment);
 	const actor = Machine.interpret(composed, { initial: Machine.state("selecting") });
 	const paying = actor.send({ kind: "CARD_INSERTED", value: undefined });
+
 	expect(paying.kind).toBe("paying");
 
 	const declined = actor.send({ kind: "PAYMENT_DECLINED", value: undefined });
+
 	expect(declined.kind).toBe("selecting");
 
 	const halted = actor.send({ kind: "RESET", value: undefined });
+
 	expect(halted.kind).toBe("halted");
 	expect(released).toStrictEqual([]);
 });
@@ -1278,7 +1332,10 @@ test("fragment: entry hooks on merged local states run with cleanup", () => {
 	const composed = pipe(base, withPaying);
 	const actor = Machine.interpret(composed, { initial: Machine.state("selecting") });
 	actor.send({ kind: "ENTER", value: undefined });
+
 	expect(entries).toStrictEqual([1]);
+
 	actor.abort();
+
 	expect(entries).toStrictEqual([1, -1]);
 });

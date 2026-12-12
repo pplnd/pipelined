@@ -7,6 +7,7 @@ test("map: satisfies functor identity law", () => {
 	fc.assert(fc.property(fc.string(), fc.integer(), (env, value) => {
 		const r: Reader<string, number> = () => value;
 		const mapped = pipe(r, Reader.map((x) => x));
+
 		expect(mapped(env)).toBe(r(env));
 	}));
 });
@@ -59,6 +60,7 @@ test("chain: satisfies monad associativity", () => {
 test("ask: returns the supplied environment directly", () => {
 	fc.assert(fc.property(fc.string(), (env) => {
 		const r = Reader.ask<string>();
+
 		expect(r(env)).toBe(env);
 	}));
 });

@@ -15,6 +15,7 @@ test("pipe: propagates multi-stage error union", () => {
 	const res = pipe(step1, Result.chain(step2), Result.ensure((s: string) => s.length > 0, () => "ERR_C" as const));
 
 	expectTypeOf(res).toMatchTypeOf<Result<"ERR_A" | "ERR_B" | "ERR_C", string>>();
+
 	expect(res).toStrictEqual({ kind: "Err", error: "ERR_B" });
 });
 
@@ -28,26 +29,31 @@ test("pipe: returns single value as identity", () => {
 
 test("pipe: applies single function transformation", () => {
 	const result = pipe(5, (n: number) => n * 2);
+
 	expect(result).toBe(10);
 });
 
 test("pipe: applies two function transformations", () => {
 	const result = pipe(5, (n: number) => n * 2, (n: number) => n + 1);
+
 	expect(result).toBe(11);
 });
 
 test("pipe: applies three function transformations", () => {
 	const result = pipe("hello", (s: string) => s.toUpperCase(), (s: string) => `${s}!`, (s: string) => s.length);
+
 	expect(result).toBe(6);
 });
 
 test("pipe: preserves number types across chain", () => {
 	const result = pipe(10, (n: number) => n / 2, (n: number) => n + 0.5);
+
 	expect(result).toBe(5.5);
 });
 
 test("pipe: transforms types through chain", () => {
 	const result = pipe(42, (n: number) => String(n), (s: string) => [...s], (arr: string[]) => arr.length);
+
 	expect(result).toBe(2);
 });
 
@@ -58,33 +64,39 @@ test("pipe: integrates with Maybe.map on Some", () => {
 		Maybe.map((n: number) => n + 1),
 		Maybe.getOrElse(() => 0),
 	);
+
 	expect(result).toBe(11);
 });
 
 test("pipe: integrates with Maybe.map on None", () => {
 	const noneVal: Maybe<number> = Maybe.make.none();
 	const result = pipe(noneVal, Maybe.map((n: number) => n * 2), Maybe.getOrElse(() => 0));
+
 	expect(result).toBe(0);
 });
 
 test("pipe: integrates with Result.map on Ok", () => {
 	const result = pipe(Result.make.ok<number>(10), Result.map((n: number) => n * 3), Result.getOrElse(() => 0));
+
 	expect(result).toBe(30);
 });
 
 test("pipe: integrates with Result.map on Err", () => {
 	const errVal: Result<string, number> = Result.make.err("oops");
 	const result = pipe(errVal, Result.map((n: number) => n * 3), Result.getOrElse(() => 0));
+
 	expect(result).toBe(0);
 });
 
 test("pipe: transforms object values", () => {
 	const result = pipe({ name: "Alice", age: 30 }, (user) => user.name, (name) => name.toUpperCase());
+
 	expect(result).toBe("ALICE");
 });
 
 test("pipe: transforms array values", () => {
 	const result = pipe([1, 2, 3, 4, 5], (arr) => arr.filter((n) => n % 2 === 0), (arr) => arr.reduce((a, b) => a + b, 0));
+
 	expect(result).toBe(6);
 });
 
@@ -126,12 +138,14 @@ test("pipe: passes through 10 functions", () => {
 
 test("when: applies onTrue if predicate holds", () => {
 	const doubleEven = when((n: number) => n % 2 === 0, (n: number) => n * 2);
+
 	expect(doubleEven(2)).toBe(4);
 	expect(doubleEven(3)).toBe(3);
 });
 
 test("unless: applies onFalse if predicate does not hold", () => {
 	const doubleOdd = unless((n: number) => n % 2 === 0, (n: number) => n * 2);
+
 	expect(doubleOdd(3)).toBe(6);
 	expect(doubleOdd(2)).toBe(2);
 });
@@ -143,6 +157,7 @@ test("struct: builds objects dynamically", () => {
 		{ firstName: "Alice", lastName: "Smith" },
 		struct({ fullName: (u) => `${u.firstName} ${u.lastName}`, upper: (u) => u.firstName.toUpperCase() }),
 	);
+
 	expect(result).toStrictEqual({ fullName: "Alice Smith", upper: "ALICE" });
 });
 
@@ -150,6 +165,7 @@ test("struct: builds objects dynamically", () => {
 
 test("pipeAsync: resolves synchronous chains", async () => {
 	const result = await pipeAsync(5, (n: number) => n * 2, (n: number) => n + 1);
+
 	expect(result).toBe(11);
 });
 
@@ -159,11 +175,13 @@ test("pipeAsync: resolves asynchronous chains", async () => {
 		(n: number) => Promise.resolve(n * 2),
 		(n: number) => Promise.resolve(n + 1),
 	);
+
 	expect(result).toBe(11);
 });
 
 test("pipeAsync: resolves hybrid sync and async chains", async () => {
 	const result = await pipeAsync(5, (n: number) => Promise.resolve(n * 2), (n: number) => n + 1);
+
 	expect(result).toBe(11);
 });
 
@@ -174,5 +192,6 @@ test("pipeAsync: resolves Deferred values and functions returning Deferred", asy
 		(n: number) => Deferred.from.Promise(Promise.resolve(n * 2)),
 		(n: number) => n + 1,
 	);
+
 	expect(result).toBe(11);
 });

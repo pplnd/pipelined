@@ -8,8 +8,29 @@ updates:
       # Dependabot updates TypeScript across the pnpm workspace together.
       # Keep the docs on 6.0.x until TypeDoc supports TypeScript 7.
       - dependency-name: "typescript"
+      # Gate tooling arrives in its own PR below, so a new lint rule or a
+      # formatter or bundler output change cannot block runtime updates.
+      - dependency-name: "oxlint"
+      - dependency-name: "oxlint-tsgolint"
+      - dependency-name: "dprint"
+      - dependency-name: "tsdown"
     groups:
       dependencies:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    allow:
+      - dependency-name: "oxlint"
+      - dependency-name: "oxlint-tsgolint"
+      - dependency-name: "dprint"
+      - dependency-name: "tsdown"
+    groups:
+      tooling:
         patterns:
           - "*"
     open-pull-requests-limit: 10

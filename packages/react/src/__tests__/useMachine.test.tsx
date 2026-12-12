@@ -35,11 +35,13 @@ const countingMachine = Machine.make<
 
 test("useMachine: starts in the initial state and transitions re-render", () => {
 	const { result } = renderHook(() => useMachine(countingMachine, { initial: Machine.state("counting", { n: 1 }) }));
+
 	expect(result.current.state.kind).toBe("counting");
 
 	act(() => {
 		result.current.send({ kind: "BUMP", value: undefined });
 	});
+
 	expect(result.current.state.kind).toBe("counting");
 	expect(result.current.state.kind).toBe("counting");
 	expect(result.current.state.kind === "counting" ? result.current.state.value.n : null).toBe(2);
@@ -50,12 +52,14 @@ test("useMachine: unhandled events return the current state unchanged", () => {
 	act(() => {
 		result.current.send({ kind: "HALT", value: undefined });
 	});
+
 	expect(result.current.state.kind).toBe("halted");
 
 	let afterUnhandled: ReturnType<typeof result.current.send> | undefined;
 	act(() => {
 		afterUnhandled = result.current.send({ kind: "BUMP", value: undefined });
 	});
+
 	expect(result.current.state.kind).toBe("halted");
 	expect(afterUnhandled?.kind).toBe("halted");
 });
@@ -68,6 +72,7 @@ test("useMachine: queues events sent before the actor starts (child-effect order
 		return <Child onMount={() => send({ kind: "BUMP", value: undefined })} />;
 	}
 	render(<Panel />);
+
 	expect(observed).toBe("2");
 });
 
@@ -83,8 +88,11 @@ test("useMachine: abort on unmount runs exit cleanup exactly once per mount", ()
 		halted: { on: {} },
 	});
 	const { unmount } = renderHook(() => useMachine(exitingMachine, { initial: Machine.state("counting") }));
+
 	expect(exits).toHaveLength(0);
+
 	unmount();
+
 	expect(exits).toHaveLength(1);
 });
 
@@ -126,9 +134,11 @@ test("useMachine: StrictMode pairs entry/exit per mount and the surviving actor 
 	expect(entries[1]).toBe(1);
 
 	const button = document.querySelector("button");
+
 	expect(button?.textContent).toBe("1");
 
 	unmount();
+
 	// The surviving actor's exit cleanup runs on unmount — every entry is paired by an exit.
 	expect(exits).toHaveLength(2);
 });
@@ -139,6 +149,7 @@ test("useMachine: send is a stable identity across re-renders", () => {
 	);
 	const { send } = result.current;
 	rerender();
+
 	expect(result.current.send).toBe(send);
 });
 
@@ -156,12 +167,14 @@ test("useMachine: send after unmount queues without touching the aborted actor",
 		useMachine(exitingMachine, { initial: Machine.state("counting", { n: 1 }) })
 	);
 	unmount();
+
 	expect(exits).toHaveLength(1);
 
 	let returned: ReturnType<typeof result.current.send> | undefined;
 	act(() => {
 		returned = result.current.send({ kind: "BUMP", value: undefined });
 	});
+
 	// The event lands in the pre-start queue and is never delivered: the actor was aborted
 	// with the component, so the send resolves to the frozen initial state untouched.
 	expect(exits).toHaveLength(1);

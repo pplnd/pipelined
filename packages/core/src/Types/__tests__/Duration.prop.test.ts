@@ -27,6 +27,7 @@ test("Duration: satisfies additive commutativity", () => {
 	fc.assert(fc.property(arbDuration, arbDuration, (a, b) => {
 		const ab = pipe(a, Duration.add(b));
 		const ba = pipe(b, Duration.add(a));
+
 		expect(Duration.to.milliseconds(ab)).toBe(Duration.to.milliseconds(ba));
 	}));
 });
@@ -35,6 +36,7 @@ test("Duration: satisfies additive associativity", () => {
 	fc.assert(fc.property(arbDuration, arbDuration, arbDuration, (a, b, c) => {
 		const left = pipe(a, Duration.add(b), Duration.add(c));
 		const right = pipe(a, Duration.add(pipe(b, Duration.add(c))));
+
 		expect(Duration.to.milliseconds(left)).toBe(Duration.to.milliseconds(right));
 	}));
 });
@@ -42,6 +44,7 @@ test("Duration: satisfies additive associativity", () => {
 test("Duration: satisfies inverse subtraction", () => {
 	fc.assert(fc.property(arbDuration, arbDuration, (a, b) => {
 		const result = pipe(a, Duration.add(b), Duration.subtract(b));
+
 		expect(Duration.to.milliseconds(result)).toBe(Duration.to.milliseconds(a));
 	}));
 });

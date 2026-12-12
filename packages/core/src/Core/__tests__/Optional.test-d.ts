@@ -28,31 +28,39 @@ test("from.accessors: constructs Optional from explicit getter and setter functi
 
 test("from.property: strips null and undefined, supporting required, optional, nullable, and symbol keys", () => {
 	const usernameOpt = Optional.from.property<UserProfile>()("username");
+
 	expectTypeOf(usernameOpt).toEqualTypeOf<Optional<UserProfile, string>>();
 
 	const bioOpt = Optional.from.property<UserProfile>()("bio");
+
 	expectTypeOf(bioOpt).toEqualTypeOf<Optional<UserProfile, string>>();
 
 	const avatarOpt = Optional.from.property<UserProfile>()("avatarUrl");
+
 	expectTypeOf(avatarOpt).toEqualTypeOf<Optional<UserProfile, string>>();
 
 	const extraOpt = Optional.from.property<UserProfile>()(SYM_EXTRA);
+
 	expectTypeOf(extraOpt).toEqualTypeOf<Optional<UserProfile, number>>();
 });
 
 test("from.index: focuses on elements of readonly and mutable arrays by index", () => {
 	const firstNumOpt = Optional.from.index<number>(0);
+
 	expectTypeOf(firstNumOpt).toEqualTypeOf<Optional<readonly number[], number>>();
 
 	const readonlyNums: readonly number[] = [10, 20, 30];
 	const maybeFirst = pipe(readonlyNums, Optional.get(firstNumOpt));
+
 	expectTypeOf(maybeFirst).toEqualTypeOf<Maybe<number>>();
 
 	const updatedReadonly = pipe(readonlyNums, Optional.set(firstNumOpt)(99));
+
 	expectTypeOf(updatedReadonly).toEqualTypeOf<readonly number[]>();
 
 	const mutableNums: number[] = [1, 2, 3];
 	const maybeMutable = pipe(mutableNums, Optional.get(firstNumOpt));
+
 	expectTypeOf(maybeMutable).toEqualTypeOf<Maybe<number>>();
 });
 
@@ -61,9 +69,11 @@ test("get: extracts focused value as Maybe directly and via pipeline", () => {
 	const bioOpt = Optional.from.property<UserProfile>()("bio");
 
 	const directGet = Optional.get(bioOpt)(profile);
+
 	expectTypeOf(directGet).toEqualTypeOf<Maybe<string>>();
 
 	const pipedGet = pipe(profile, Optional.get(bioOpt));
+
 	expectTypeOf(pipedGet).toEqualTypeOf<Maybe<string>>();
 });
 
@@ -72,9 +82,11 @@ test("set: updates focused value directly and via pipeline", () => {
 	const bioOpt = Optional.from.property<UserProfile>()("bio");
 
 	const directSet = Optional.set(bioOpt)("updated")(profile);
+
 	expectTypeOf(directSet).toEqualTypeOf<UserProfile>();
 
 	const pipedSet = pipe(profile, Optional.set(bioOpt)("updated"));
+
 	expectTypeOf(pipedSet).toEqualTypeOf<UserProfile>();
 });
 
@@ -83,9 +95,11 @@ test("modify: transforms focused value directly and via pipeline", () => {
 	const bioOpt = Optional.from.property<UserProfile>()("bio");
 
 	const directModify = Optional.modify(bioOpt)((s) => s.toUpperCase())(profile);
+
 	expectTypeOf(directModify).toEqualTypeOf<UserProfile>();
 
 	const pipedModify = pipe(profile, Optional.modify(bioOpt)((s) => s.toUpperCase()));
+
 	expectTypeOf(pipedModify).toEqualTypeOf<UserProfile>();
 });
 
@@ -94,15 +108,19 @@ test("getOrElse: extracts value with fallback default, widening return type", ()
 	const bioOpt = Optional.from.property<UserProfile>()("bio");
 
 	const directGetOrElse = Optional.getOrElse(bioOpt)(() => "default")(profile);
+
 	expectTypeOf(directGetOrElse).toEqualTypeOf<string>();
 
 	const pipedGetOrElse = pipe(profile, Optional.getOrElse(bioOpt)(() => "default"));
+
 	expectTypeOf(pipedGetOrElse).toEqualTypeOf<string>();
 
 	const widenedNull = pipe(profile, Optional.getOrElse(bioOpt)((): null => null));
+
 	expectTypeOf(widenedNull).toEqualTypeOf<string | null>();
 
 	const widenedNumber = pipe(profile, Optional.getOrElse(bioOpt)(() => 123));
+
 	expectTypeOf(widenedNumber).toEqualTypeOf<string | number>();
 });
 
@@ -111,9 +129,11 @@ test("match: handles presence and absence with named handlers directly and via p
 	const bioOpt = Optional.from.property<UserProfile>()("bio");
 
 	const directMatch = Optional.match(bioOpt)({ none: () => 0, some: (s) => s.length })(profile);
+
 	expectTypeOf(directMatch).toEqualTypeOf<number>();
 
 	const pipedMatch = pipe(profile, Optional.match(bioOpt)({ none: () => "none", some: (s) => `bio: ${s}` }));
+
 	expectTypeOf(pipedMatch).toEqualTypeOf<string>();
 });
 
@@ -122,14 +142,17 @@ test("andThen: composes two Optionals through nested structures", () => {
 	const firstTagOpt = Optional.from.index<string>(0);
 
 	const userFirstTagOpt = pipe(tagsOpt, Optional.andThen(firstTagOpt));
+
 	expectTypeOf(userFirstTagOpt).toEqualTypeOf<Optional<UserProfile, string>>();
 
 	const profile: UserProfile = { id: "p1", username: "alice", avatarUrl: null, tags: ["typescript", "fp"] };
 
 	const firstTag = pipe(profile, Optional.get(userFirstTagOpt));
+
 	expectTypeOf(firstTag).toEqualTypeOf<Maybe<string>>();
 
 	const updated = pipe(profile, Optional.set(userFirstTagOpt)("rust"));
+
 	expectTypeOf(updated).toEqualTypeOf<UserProfile>();
 });
 
@@ -141,14 +164,17 @@ test("andThenLens: composes Optional with Lens into nested structure", () => {
 	const cityLens = Lens.from.property<Address>()("city");
 
 	const companyCityOpt = pipe(hqOpt, Optional.andThenLens(cityLens));
+
 	expectTypeOf(companyCityOpt).toEqualTypeOf<Optional<Company, string>>();
 
 	const company: Company = { name: "Acme Corp", hq: { street: "100 Broadway", city: "New York" } };
 
 	const city = pipe(company, Optional.get(companyCityOpt));
+
 	expectTypeOf(city).toEqualTypeOf<Maybe<string>>();
 
 	const updated = pipe(company, Optional.set(companyCityOpt)("San Francisco"));
+
 	expectTypeOf(updated).toEqualTypeOf<Company>();
 });
 

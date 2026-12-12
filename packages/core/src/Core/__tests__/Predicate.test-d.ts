@@ -14,21 +14,25 @@ describe("Predicate type-level tests", () => {
 
 		type User = { age: number; };
 		const isAdultUser = pipe((n: number) => n >= 18, Predicate.using((u: User) => u.age));
+
 		expectTypeOf(isAdultUser).toEqualTypeOf<Predicate<User>>();
 
 		expectTypeOf(Predicate.all([isPositive, isEven])).toEqualTypeOf<Predicate<number>>();
 		expectTypeOf(Predicate.any([isPositive, isEven])).toEqualTypeOf<Predicate<number>>();
 
 		const isString: Refinement<unknown, string> = Refinement.from.Predicate((x): x is string => typeof x === "string");
+
 		expectTypeOf(Predicate.from.Refinement(isString)).toEqualTypeOf<Predicate<unknown>>();
 
 		const classify = Predicate.match(
 			[[(n: number) => n < 0, () => "negative"], [(n: number) => n === 0, () => "zero"]],
 			() => "positive",
 		);
+
 		expectTypeOf(classify).toEqualTypeOf<(a: number) => string>();
 
 		const classifyWidened = Predicate.match([[(n: number) => n > 0, () => "positive"]], () => null);
+
 		expectTypeOf(classifyWidened).toEqualTypeOf<(a: number) => string | null>();
 	});
 
@@ -45,6 +49,7 @@ describe("Predicate type-level tests", () => {
 		type Employee = Person & { readonly salary: number; };
 		const hasSalary: Predicate<Employee> = (value) => value.salary > 0;
 		const hasName: Predicate<Person> = (value) => value.name.length > 0;
+
 		expectTypeOf(pipe(hasSalary, Predicate.and(hasName))).toEqualTypeOf<Predicate<Employee>>();
 		expectTypeOf(pipe(hasSalary, Predicate.or(hasName))).toEqualTypeOf<Predicate<Employee>>();
 	});
@@ -53,6 +58,7 @@ describe("Predicate type-level tests", () => {
 describe("Predicate.match", () => {
 	it("unifies complementary array results into one mutable array type", () => {
 		const classify = Predicate.match([[(n: number) => n < 0, () => ["negative"]]], () => []);
+
 		expectTypeOf(classify(5)).toEqualTypeOf<string[]>();
 	});
 });

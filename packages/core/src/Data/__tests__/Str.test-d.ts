@@ -6,6 +6,7 @@ import { Str } from "../Str.ts";
 describe("Str type-level tests", () => {
 	it("inspects predicates and type guards", () => {
 		const raw: string = "hello";
+
 		expectTypeOf(Str.is.empty(raw)).toEqualTypeOf<boolean>();
 		expectTypeOf(Str.is.blank(raw)).toEqualTypeOf<boolean>();
 

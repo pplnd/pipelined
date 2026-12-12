@@ -5,6 +5,7 @@ import { RetryPolicy } from "../RetryPolicy.ts";
 describe("RetryPolicy type-level tests", () => {
 	it("inspects policy constructors and return shapes", () => {
 		const constPolicy = RetryPolicy.constant({ attempts: 3, delay: Duration.seconds(1) });
+
 		expectTypeOf(constPolicy).toEqualTypeOf<RetryPolicy>();
 		expectTypeOf(constPolicy.attempts).toEqualTypeOf<number>();
 		expectTypeOf(constPolicy.getDelay(1)).toEqualTypeOf<Duration>();
@@ -16,6 +17,7 @@ describe("RetryPolicy type-level tests", () => {
 			jitter: true,
 			maxDelay: Duration.seconds(5),
 		});
+
 		expectTypeOf(expPolicy).toEqualTypeOf<RetryPolicy>();
 		expectTypeOf(expPolicy.attempts).toEqualTypeOf<number>();
 		expectTypeOf(expPolicy.getDelay(2)).toEqualTypeOf<Duration>();
@@ -23,6 +25,7 @@ describe("RetryPolicy type-level tests", () => {
 
 	it("inspects RetryPolicy.Metadata type shape", () => {
 		type Meta = RetryPolicy.Metadata<string>;
+
 		expectTypeOf<Meta>().toEqualTypeOf<{ readonly attempt: number; readonly error: string; readonly delay: Duration; }>();
 	});
 
@@ -32,9 +35,11 @@ describe("RetryPolicy type-level tests", () => {
 			getDelay: () => Duration.milliseconds(10),
 			budget: Duration.seconds(2),
 		};
+
 		expectTypeOf(policy.budget).toEqualTypeOf<Duration | undefined>();
 
 		const withBudget = RetryPolicy.constant({ attempts: 3, delay: Duration.seconds(1), budget: Duration.seconds(2) });
+
 		expectTypeOf(withBudget.budget).toEqualTypeOf<Duration | undefined>();
 		expectTypeOf(withBudget).toEqualTypeOf<RetryPolicy>();
 	});

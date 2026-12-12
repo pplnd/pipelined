@@ -85,6 +85,7 @@ test("thenBy: uses second ordering when first returns 0", () => {
 
 	const a = { name: "Task", priority: 1 };
 	const b = { name: "Task", priority: 2 };
+
 	expect(ord(a, b)).toBeLessThan(0);
 });
 
@@ -96,6 +97,7 @@ test("thenBy: ignores second ordering when first is decisive", () => {
 
 	const a = { name: "Alpha", priority: 99 };
 	const b = { name: "Beta", priority: 1 };
+
 	expect(ord(a, b)).toBeLessThan(0);
 });
 
@@ -106,6 +108,7 @@ test("thenBy: ignores second ordering when first is decisive", () => {
 test("by: orders objects by extracted field", () => {
 	type User = { name: string; };
 	const byName = pipe(Ordering.string, Ordering.by((u: User) => u.name));
+
 	expect(byName({ name: "Alice" }, { name: "Bob" })).toBeLessThan(0);
 	expect(byName({ name: "Bob" }, { name: "Alice" })).toBeGreaterThan(0);
 	expect(byName({ name: "Alice" }, { name: "Alice" })).toBe(0);
@@ -136,6 +139,7 @@ test("byFields: evaluates field orderings sequentially", () => {
 
 test("byFields: returns 0 for empty orderings list", () => {
 	const comparator = Ordering.byFields<number>([]);
+
 	expect(comparator(1, 2)).toBe(0);
 });
 
@@ -143,6 +147,7 @@ test("byFields: returns 0 for empty orderings list", () => {
 
 test("tuple: orders tuples lexicographically", () => {
 	const pairOrd = Ordering.tuple(Ordering.string, Ordering.number);
+
 	expect(pairOrd(["a", 1], ["a", 2])).toBeLessThan(0);
 	expect(pairOrd(["b", 1], ["a", 2])).toBeGreaterThan(0);
 	expect(pairOrd(["a", 1], ["a", 1])).toBe(0);
@@ -156,6 +161,7 @@ test("tuple: orders tuples lexicographically", () => {
 	);
 	const shorter: OptionalTuple = ["a", 1];
 	const longer: OptionalTuple = ["a", 1, "extra"];
+
 	expect(tupleWithOptional(shorter, longer)).toBeLessThan(0);
 	expect(tupleWithOptional(longer, shorter)).toBeGreaterThan(0);
 });
@@ -171,6 +177,7 @@ test("thenBy: executes second ordering when first returns 0", () => {
 	};
 	const ord = pipe(first, Ordering.thenBy(second));
 	ord("a", "b");
+
 	expect(called).toBe(true);
 });
 
@@ -183,6 +190,7 @@ test("thenBy: short-circuits second ordering when first is decisive", () => {
 	};
 	const ord = pipe(first, Ordering.thenBy(second));
 	ord("a", "b");
+
 	expect(called).toBe(false);
 });
 
@@ -196,6 +204,7 @@ test("number: places NaN after valid values", () => {
 test("date: places Invalid Date after valid values", () => {
 	const invalid = new Date(Number.NaN);
 	const valid = new Date("2024-01-01");
+
 	expect(Ordering.date(invalid, valid)).toBe(1);
 	expect(Ordering.date(valid, invalid)).toBe(-1);
 	expect([valid, invalid].toSorted(Ordering.date)).toStrictEqual([valid, invalid]);

@@ -27,12 +27,15 @@ test("useOp: a narrowed manager narrows the bound state", () => {
 
 test("useOp: run's settled outcome excludes the in-flight variants", () => {
 	const { run } = useOp(manager);
+
 	expectTypeOf(run("u_1")).toEqualTypeOf<Deferred<Op.Outcome<string, number>>>();
 });
 
 test("useOp: rejects non-manager inputs", () => {
 	const notAManager: { readonly state: null; } = { state: null };
+
 	expectTypeOf(useOp(manager).state).toEqualTypeOf<Op.State<string, number>>();
+
 	// @ts-expect-error an object without the manager surface (run/abort/subscribe/reset/state) is rejected
 	useOp(notAManager);
 });

@@ -36,6 +36,7 @@ describe("curry, uncurry, and flip type-level tests", () => {
 
 	it("inspects flip", () => {
 		const f = (a: number) => (b: string): boolean => a === b.length;
+
 		expectTypeOf(flip(f)).toEqualTypeOf<(b: string) => (a: number) => boolean>();
 	});
 

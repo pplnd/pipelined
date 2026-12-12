@@ -36,6 +36,7 @@ test("state: returns discriminated union and supports narrowing", () => {
 	const breaker = CircuitBreaker.make<CustomError>({ failureThreshold: 3, resetTimeout: Duration.seconds(10) });
 
 	const state = breaker.state();
+
 	expectTypeOf(state).toEqualTypeOf<CircuitBreaker.State<CustomError>>();
 
 	if (CircuitBreaker.is.closed(state)) {
@@ -130,5 +131,6 @@ test("run: preserves result and error types for a protected request", () => {
 	const task: Task.Result<ApiError, number> = () =>
 		constTruthyBool() ? Task.Result.make.ok(42)() : Task.Result.make.err({ message: "failed" })();
 	const outcome = breaker.run(task, { signal: new AbortController().signal });
+
 	expectTypeOf(outcome).toEqualTypeOf<Deferred<Result<ApiError | CircuitBreaker.OpenError<ApiError>, number>>>();
 });

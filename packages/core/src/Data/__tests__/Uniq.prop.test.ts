@@ -16,6 +16,7 @@ test("from.array: contains same unique elements as to.array", () => {
 	fc.assert(fc.property(fc.array(fc.integer()), (arr) => {
 		const s = Uniq.from.array(arr);
 		const unique = [...new Set(arr)].toSorted((a, b) => a - b);
+
 		expect([...Uniq.to.array(s)].toSorted((a, b) => a - b)).toStrictEqual(unique);
 	}));
 });
@@ -65,6 +66,7 @@ test("insert: ensures inserted item is found via has", () => {
 test("insert: increases size by at most one", () => {
 	fc.assert(fc.property(arbUniq, fc.integer(), (s, item) => {
 		const after = Uniq.insert(item)(s);
+
 		expect(Uniq.size(after)).toBeGreaterThanOrEqual(Uniq.size(s));
 		expect(Uniq.size(after)).toBeLessThanOrEqual(Uniq.size(s) + 1);
 	}));

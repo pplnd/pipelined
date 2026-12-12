@@ -8,5 +8,6 @@ test("environment: StrictMode render pipeline is wired", () => {
 			<p>pipelined react</p>
 		</StrictMode>,
 	);
+
 	expect(screen.getByText("pipelined react")).toBeDefined();
 });

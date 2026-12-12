@@ -27,6 +27,7 @@ test("map: satisfies composition law", () => {
 	fc.assert(fc.property(arbRemoteData, fc.integer(), fc.integer(), (rd, a, b) => {
 		const f = (x: number) => x + a;
 		const g = (x: number) => x * b;
+
 		expect(RemoteData.map(f)(RemoteData.map(g)(rd))).toStrictEqual(RemoteData.map((x: number) => f(g(x)))(rd));
 	}));
 });
@@ -75,6 +76,7 @@ test("match: handles all four variants without throwing", () => {
 			loading: () => "loading",
 			success: (v: number) => `success:${v}`,
 		})(rd);
+
 		expectTypeOf(result).toBeString();
 	}));
 });

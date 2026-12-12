@@ -17,6 +17,7 @@ test("map: satisfies functor identity law", async () => {
 	await fc.assert(fc.asyncProperty(arbValue, async (val) => {
 		const task = Task.make(val);
 		const mapped = Task.map((x: number) => x)(task);
+
 		await expect(mapped()).resolves.toBe(val);
 	}));
 });
@@ -176,6 +177,7 @@ test("Validation.apply: accumulates errors from both sides", async () => {
 		const combined = Task.Validation.apply(argTask)(fnTask);
 
 		const result = await combined();
+
 		expect(result).toStrictEqual({ kind: "Failed", errors: [err1, err2] });
 	}));
 });
