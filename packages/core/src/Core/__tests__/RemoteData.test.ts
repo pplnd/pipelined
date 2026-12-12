@@ -62,24 +62,28 @@ test("is.success: returns true for Success and false for others", () => {
 test("map: transforms Success value", () => {
 	const data: RemoteData<string, number> = RemoteData.make.success(5);
 	const result = pipe(data, RemoteData.map((n: number) => n * 2));
+
 	expect(result).toStrictEqual({ kind: "Success", value: 10 });
 });
 
 test("map: passes through NotAsked", () => {
 	const data: RemoteData<string, number> = RemoteData.make.notAsked();
 	const result = pipe(data, RemoteData.map((n: number) => n * 2));
+
 	expect(result).toStrictEqual({ kind: "NotAsked" });
 });
 
 test("map: passes through Loading", () => {
 	const data: RemoteData<string, number> = RemoteData.make.loading();
 	const result = pipe(data, RemoteData.map((n: number) => n * 2));
+
 	expect(result).toStrictEqual({ kind: "Loading" });
 });
 
 test("map: passes through Failure", () => {
 	const data: RemoteData<string, number> = RemoteData.make.failure("err");
 	const result = pipe(data, RemoteData.map((n: number) => n * 2));
+
 	expect(result).toStrictEqual({ kind: "Failure", error: "err" });
 });
 
@@ -90,17 +94,20 @@ test("map: passes through Failure", () => {
 test("mapError: transforms Failure error", () => {
 	const data: RemoteData<string, number> = RemoteData.make.failure("oops");
 	const result = pipe(data, RemoteData.mapError((e: string) => e.toUpperCase()));
+
 	expect(result).toStrictEqual({ kind: "Failure", error: "OOPS" });
 });
 
 test("mapError: passes through Success", () => {
 	const data: RemoteData<string, number> = RemoteData.make.success(5);
 	const result = pipe(data, RemoteData.mapError((e: string) => e.toUpperCase()));
+
 	expect(result).toStrictEqual({ kind: "Success", value: 5 });
 });
 
 test("mapError: passes through NotAsked and Loading", () => {
 	const f = RemoteData.mapError((e: string) => e.toUpperCase());
+
 	expect(f(RemoteData.make.notAsked())).toStrictEqual({ kind: "NotAsked" });
 	expect(f(RemoteData.make.loading())).toStrictEqual({ kind: "Loading" });
 });
@@ -115,24 +122,28 @@ test("chain: applies function on Success", () => {
 		data,
 		RemoteData.chain((n: number) => n > 0 ? RemoteData.make.success(n * 2) : RemoteData.make.failure<string>("neg")),
 	);
+
 	expect(result).toStrictEqual({ kind: "Success", value: 10 });
 });
 
 test("chain: propagates Failure", () => {
 	const data: RemoteData<string, number> = RemoteData.make.failure("err");
 	const result = pipe(data, RemoteData.chain((n: number) => RemoteData.make.success(n * 2)));
+
 	expect(result).toStrictEqual({ kind: "Failure", error: "err" });
 });
 
 test("chain: propagates Loading", () => {
 	const data: RemoteData<string, number> = RemoteData.make.loading();
 	const result = pipe(data, RemoteData.chain((n: number) => RemoteData.make.success(n * 2)));
+
 	expect(result).toStrictEqual({ kind: "Loading" });
 });
 
 test("chain: propagates NotAsked", () => {
 	const data: RemoteData<string, number> = RemoteData.make.notAsked();
 	const result = pipe(data, RemoteData.chain((n: number) => RemoteData.make.success(n * 2)));
+
 	expect(result).toStrictEqual({ kind: "NotAsked" });
 });
 
@@ -141,6 +152,7 @@ test("chain: supports error union widening", () => {
 	const step2 = (_n: number): RemoteData<"ERR_B", string> => RemoteData.make.failure("ERR_B");
 
 	const res: RemoteData<"ERR_A" | "ERR_B", string> = pipe(step1, RemoteData.chain(step2));
+
 	expect(res).toStrictEqual({ kind: "Failure", error: "ERR_B" });
 });
 
@@ -151,6 +163,7 @@ test("chain: infers exact error union without collapsing to unknown", () => {
 	const res = pipe(step1, RemoteData.chain(step2));
 
 	expectTypeOf(res).toEqualTypeOf<RemoteData<"ERR_A" | "ERR_B", unknown>>();
+
 	expect(res).toStrictEqual({ kind: "Failure", error: "ERR_A" });
 });
 
@@ -162,12 +175,14 @@ test("apply: applies function to value when both Success", () => {
 	const add = (a: number) => (b: number) => a + b;
 	const fn: RemoteData<string, typeof add> = RemoteData.make.success(add);
 	const result = pipe(fn, RemoteData.apply(RemoteData.make.success(5)), RemoteData.apply(RemoteData.make.success(3)));
+
 	expect(result).toStrictEqual({ kind: "Success", value: 8 });
 });
 
 test("apply: returns Failure when function is Failure", () => {
 	const fn: RemoteData<string, (n: number) => number> = RemoteData.make.failure("err");
 	const result = pipe(fn, RemoteData.apply(RemoteData.make.success(5)));
+
 	expect(result).toStrictEqual({ kind: "Failure", error: "err" });
 });
 
@@ -175,6 +190,7 @@ test("apply: returns Failure when value is Failure", () => {
 	const double = (n: number) => n * 2;
 	const fn: RemoteData<string, typeof double> = RemoteData.make.success(double);
 	const result = pipe(fn, RemoteData.apply(RemoteData.make.failure<string>("err")));
+
 	expect(result).toStrictEqual({ kind: "Failure", error: "err" });
 });
 
@@ -182,24 +198,28 @@ test("apply: returns Loading when either is Loading", () => {
 	const double = (n: number) => n * 2;
 	const fn: RemoteData<string, typeof double> = RemoteData.make.success(double);
 	const result = pipe(fn, RemoteData.apply(RemoteData.make.loading()));
+
 	expect(result).toStrictEqual({ kind: "Loading" });
 });
 
 test("apply: returns Failure of function when both are Failure", () => {
 	const fn: RemoteData<string, (n: number) => number> = RemoteData.make.failure("fn error");
 	const result = pipe(fn, RemoteData.apply(RemoteData.make.failure<string>("arg error")));
+
 	expect(result).toStrictEqual({ kind: "Failure", error: "fn error" });
 });
 
 test("apply: returns NotAsked when function is NotAsked and arg is Success", () => {
 	const fn: RemoteData<string, (n: number) => number> = RemoteData.make.notAsked();
 	const result = pipe(fn, RemoteData.apply(RemoteData.make.success(5)));
+
 	expect(result).toStrictEqual({ kind: "NotAsked" });
 });
 
 test("apply: returns Loading when function is Loading and arg is Success", () => {
 	const fn: RemoteData<string, (n: number) => number> = RemoteData.make.loading();
 	const result = pipe(fn, RemoteData.apply(RemoteData.make.success(5)));
+
 	expect(result).toStrictEqual({ kind: "Loading" });
 });
 
@@ -211,7 +231,9 @@ test("apply: widens error types from function and argument", () => {
 		? RemoteData.make.failure("ERR_ARG")
 		: RemoteData.make.success(42);
 	const result = pipe(fn, RemoteData.apply(arg));
+
 	expectTypeOf(result).toEqualTypeOf<RemoteData<"ERR_FN" | "ERR_ARG", string>>();
+
 	expect(result).toStrictEqual({ kind: "Failure", error: "ERR_ARG" });
 });
 
@@ -244,6 +266,7 @@ test("match: works in pipe", () => {
 			success: (v: number) => `s:${v}`,
 		}),
 	);
+
 	expect(result).toBe("s:42");
 });
 
@@ -287,6 +310,7 @@ test("matchValue: isolates side effects to the matching branch", () => {
 			return v;
 		},
 	});
+
 	expect(outcome).toBe(9);
 	expect(successCalled).toBe(false);
 });
@@ -295,6 +319,7 @@ test("matchValue: operates on un-narrowed union type without CFA narrowing", () 
 	const naturalSuccess: RemoteData<string, number> = constTruthyBool()
 		? RemoteData.make.success(42)
 		: RemoteData.make.failure("err");
+
 	expect(
 		RemoteData.matchValue(naturalSuccess, {
 			notAsked: () => "na",
@@ -307,6 +332,7 @@ test("matchValue: operates on un-narrowed union type without CFA narrowing", () 
 	const naturalFailure: RemoteData<string, number> = constFalseBool()
 		? RemoteData.make.success(42)
 		: RemoteData.make.failure("err");
+
 	expect(
 		RemoteData.matchValue(naturalFailure, {
 			notAsked: () => "na",
@@ -324,6 +350,7 @@ test("matchValue: operates on un-narrowed union type without CFA narrowing", () 
 test("getOrElse: returns value for Success", () => {
 	const data: RemoteData<string, number> = RemoteData.make.success(5);
 	const result = pipe(data, RemoteData.getOrElse(() => 0));
+
 	expect(result).toBe(5);
 });
 
@@ -331,6 +358,7 @@ test("getOrElse: returns default for non-Success", () => {
 	const notAsked: RemoteData<string, number> = RemoteData.make.notAsked();
 	const loading: RemoteData<string, number> = RemoteData.make.loading();
 	const failure: RemoteData<string, number> = RemoteData.make.failure("e");
+
 	expect(pipe(notAsked, RemoteData.getOrElse(() => 0))).toBe(0);
 	expect(pipe(loading, RemoteData.getOrElse(() => 0))).toBe(0);
 	expect(pipe(failure, RemoteData.getOrElse(() => 0))).toBe(0);
@@ -338,11 +366,13 @@ test("getOrElse: returns default for non-Success", () => {
 
 test("getOrElse: widens return type to union when default is different type", () => {
 	const result = pipe(RemoteData.make.loading(), RemoteData.getOrElse(() => null));
+
 	expect(result).toBeNull();
 });
 
 test("getOrElse: returns Success value typed as union when Success", () => {
 	const result = pipe(RemoteData.make.success(5), RemoteData.getOrElse(() => null));
+
 	expect(result).toBe(5);
 });
 
@@ -359,6 +389,7 @@ test("tap: executes side effect on Success", () => {
 			captured = n;
 		}),
 	);
+
 	expect(captured).toBe(42);
 });
 
@@ -371,6 +402,7 @@ test("tap: does not execute on Failure", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -381,12 +413,14 @@ test("tap: does not execute on NotAsked or Loading", () => {
 	});
 	f(RemoteData.make.notAsked());
 	f(RemoteData.make.loading());
+
 	expect(called).toBe(false);
 });
 
 test("tap: returns original value", () => {
 	const data: RemoteData<string, number> = RemoteData.make.success(5);
 	const result = pipe(data, RemoteData.tap(() => {}));
+
 	expect(result).toStrictEqual({ kind: "Success", value: 5 });
 });
 
@@ -402,6 +436,7 @@ test("tapError: calls f on Failure", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(true);
 });
 
@@ -413,6 +448,7 @@ test("tapError: does not call f on Success", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -424,12 +460,14 @@ test("tapError: does not call f on Loading", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
 test("tapError: returns the RemoteData unchanged", () => {
 	const data = RemoteData.make.failure("oops");
 	const result = pipe(data, RemoteData.tapError(() => {}));
+
 	expect(result).toStrictEqual(data);
 });
 
@@ -441,6 +479,7 @@ test("tapError: receives the error value", () => {
 			received = e;
 		}),
 	);
+
 	expect(received).toBe("oops");
 });
 
@@ -451,34 +490,40 @@ test("tapError: receives the error value", () => {
 test("recover: provides fallback for Failure", () => {
 	const data: RemoteData<string, number> = RemoteData.make.failure("err");
 	const result = pipe(data, RemoteData.recover((_e: string) => RemoteData.make.success(99)));
+
 	expect(result).toStrictEqual({ kind: "Success", value: 99 });
 });
 
 test("recover: passes through Success", () => {
 	const data: RemoteData<string, number> = RemoteData.make.success(5);
 	const result = pipe(data, RemoteData.recover((_e: string) => RemoteData.make.success(99)));
+
 	expect(result).toStrictEqual({ kind: "Success", value: 5 });
 });
 
 test("recover: passes through Loading", () => {
 	const data: RemoteData<string, number> = RemoteData.make.loading();
 	const result = pipe(data, RemoteData.recover((_e: string) => RemoteData.make.success(99)));
+
 	expect(result).toStrictEqual({ kind: "Loading" });
 });
 
 test("recover: passes through NotAsked", () => {
 	const data: RemoteData<string, number> = RemoteData.make.notAsked();
 	const result = pipe(data, RemoteData.recover((_e: string) => RemoteData.make.success(99)));
+
 	expect(result).toStrictEqual({ kind: "NotAsked" });
 });
 
 test("recover: widens to RemoteData<E, A | B> when fallback returns different type", () => {
 	const result = pipe(RemoteData.make.failure("err"), RemoteData.recover((_e) => RemoteData.make.success("recovered")));
+
 	expect(result).toStrictEqual({ kind: "Success", value: "recovered" });
 });
 
 test("recover: preserves Success typed as union", () => {
 	const result = pipe(RemoteData.make.success(5), RemoteData.recover((_e) => RemoteData.make.success("recovered")));
+
 	expect(result).toStrictEqual({ kind: "Success", value: 5 });
 });
 
@@ -503,17 +548,20 @@ test("to.Maybe: returns None for non-Success", () => {
 test("to.Result: returns Ok for Success", () => {
 	const data: RemoteData<string, number> = RemoteData.make.success(42);
 	const result = pipe(data, RemoteData.to.Result(() => "not ready"));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
 test("to.Result: returns Err with original error for Failure", () => {
 	const data: RemoteData<string, number> = RemoteData.make.failure("bad");
 	const result = pipe(data, RemoteData.to.Result(() => "not ready"));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "bad" });
 });
 
 test("to.Result: returns Err with fallback for NotAsked and Loading", () => {
 	const handler = RemoteData.to.Result<string>(() => "not ready");
+
 	expect(handler(RemoteData.make.notAsked())).toStrictEqual({ kind: "Err", error: "not ready" });
 	expect(handler(RemoteData.make.loading())).toStrictEqual({ kind: "Err", error: "not ready" });
 });
@@ -530,6 +578,7 @@ test("pipe: composes well in a pipe chain", () => {
 		RemoteData.chain((n: number) => n > 5 ? RemoteData.make.success(n) : RemoteData.make.failure<string>("too small")),
 		RemoteData.getOrElse(() => 0),
 	);
+
 	expect(result).toBe(10);
 });
 
@@ -579,6 +628,7 @@ test("from.Maybe: composes in pipe", () => {
 
 test("from.Maybe: curried handler can be assigned and reused", () => {
 	const toRemote = RemoteData.from.Maybe(() => "missing");
+
 	expect(toRemote(Maybe.make.some(1))).toStrictEqual(RemoteData.make.success(1));
 	expect(toRemote(Maybe.make.none())).toStrictEqual(RemoteData.make.failure("missing"));
 });

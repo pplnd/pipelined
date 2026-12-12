@@ -22,6 +22,7 @@ test("property: a stored value is reused for every lookup within its ttl", async
 				for (const key of keys) {
 					const first = await cache.load(key);
 					const second = await cache.load(key);
+
 					expect(first).toStrictEqual(Result.make.ok(key.length));
 					expect(second).toStrictEqual(first);
 				}

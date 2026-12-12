@@ -372,7 +372,7 @@ These measurements include each listed import and its dependencies, minified and
 | `Task`           | **4.95 kB**        |
 | `Transaction`    | **2.66 kB**        |
 | `Op`             | **6.55 kB**        |
-| `Supervisor`     | **2.84 kB**        |
+| `Supervisor`     | **2.85 kB**        |
 | `Optional`       | **1.90 kB**        |
 | `Lens`           | **233 B**          |
 | `Arr`            | **6.99 kB**        |

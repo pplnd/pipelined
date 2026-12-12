@@ -23,6 +23,7 @@ test("run: synchronous cancellation during startup does not start remaining node
 		return Task.Result.make.ok("done");
 	});
 	const result = await Graph.run(undefined, { signal: controller.signal })(Graph.make(target));
+
 	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "no longer needed" }));
 	expect(laterStarted).toBe(false);
 	expect(targetStarted).toBe(false);
@@ -47,6 +48,7 @@ test("node: supports empty deps object", async () => {
 	const node = Graph.node("emptyDeps", {}, () => Task.Result.make.ok(123));
 	const graph = Graph.make(node);
 	const result = await Graph.run()(graph);
+
 	expect(result).toStrictEqual(Result.make.ok(123));
 });
 
@@ -206,6 +208,7 @@ test("run: cancels execution when caller AbortSignal triggers and settles with r
 	}, 20);
 
 	const outcome = await taskPromise;
+
 	expect(outcome).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "caller cancelled" }));
 	expect(nodeAborted).toBe(true);
 });
@@ -416,6 +419,7 @@ test("run: removes abort listener from caller signal upon graph completion", asy
 	const graph = Graph.make(node);
 
 	const outcome = await Graph.run(undefined, { signal: controller.signal })(graph);
+
 	expect(outcome).toStrictEqual(Result.make.ok("success"));
 	expect(removed).toBe(true);
 });
@@ -435,6 +439,7 @@ test("run: removes abort listener from caller signal upon graph failure", async 
 	const graph = Graph.make(node);
 
 	const outcome = await Graph.run(undefined, { signal: controller.signal })(graph);
+
 	expect(outcome).toStrictEqual(Result.make.err("err"));
 	expect(removed).toBe(true);
 });
@@ -460,6 +465,7 @@ test("run: clamps invalid concurrency values to sequential execution", async () 
 	for (const invalid of [1.5, NaN, -1, 0, Infinity]) {
 		maxInFlight = 0;
 		const result = await Graph.run()(Graph.make(sink, { concurrency: invalid }));
+
 		expect(result).toStrictEqual(Result.make.ok("abc"));
 		expect(maxInFlight).toBe(1);
 	}
@@ -489,6 +495,7 @@ test("run: handles concurrent settlement and ignores redundant drains", async ()
 
 	const graph = Graph.make(sink);
 	const outcome = await Graph.run()(graph);
+
 	expect(Result.is.err(outcome)).toBe(true);
 });
 
@@ -520,6 +527,7 @@ test("run: starts immediately and keeps shared-node results independent between 
 	const graph = Graph.make(target, { concurrency: 2 });
 	const first = Graph.run({ customerId: "a" })(graph);
 	const second = Graph.run({ customerId: "bob" })(graph);
+
 	expect(calls).toStrictEqual(["a", "bob"]);
 	await expect(first).resolves.toStrictEqual(Result.make.ok({ name: "A:a", length: 1 }));
 	await expect(second).resolves.toStrictEqual(Result.make.ok({ name: "BOB:bob", length: 3 }));
@@ -536,6 +544,7 @@ test("nodeFactory: creates reusable nodes sharing a run input contract", async (
 	);
 	const firstGraph = Graph.make(report);
 	const secondGraph = Graph.make(item);
+
 	await expect(Graph.run({ name: "notes" })(firstGraph)).resolves.toStrictEqual(Result.make.ok("notes:5"));
 	await expect(Graph.run({ name: "report" })(secondGraph)).resolves.toStrictEqual(Result.make.ok("report"));
 });

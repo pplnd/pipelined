@@ -25,42 +25,50 @@ const delayedOp = Op.make((n: number) => Task.Result.tryCatch(() => Promise.reso
 
 test("make: infers precise types across zero-argument, multi-argument, and explicit signatures", () => {
 	const zeroArgOp = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(42), { onError: String }));
+
 	expectTypeOf(zeroArgOp).toEqualTypeOf<Op<[], string, number>>();
 
 	const multiArgOp = Op.make((name: string, age: number) =>
 		Task.Result.tryCatch(() => Promise.resolve(`${name}:${age}`), { onError: String })
 	);
+
 	expectTypeOf(multiArgOp).toEqualTypeOf<Op<[name: string, age: number], string, string>>();
 
 	const explicitOp = Op.make((id: string) =>
 		Task.Result.tryCatch(() => Promise.resolve({ id, name: "User" }), { onError: String })
 	);
+
 	expectTypeOf(explicitOp).toEqualTypeOf<Op<[id: string], string, User>>();
 
 	const searchApi = (payload: Payload): Promise<{ success: boolean; id: string; }> =>
 		Promise.resolve({ success: true, id: payload.id });
 
 	const opFromFn = Op.make((payload: Payload) => Task.Result.tryCatch(() => searchApi(payload), { onError: String }));
+
 	expectTypeOf(opFromFn).toEqualTypeOf<Op<[payload: Payload], string, { success: boolean; id: string; }>>();
 
 	const payloadOp = Op.make((payload: Payload) =>
 		Task.Result.tryCatch(() => Promise.resolve({ success: true, id: payload.id }), { onError: String })
 	);
+
 	expectTypeOf(payloadOp).toEqualTypeOf<Op<[payload: Payload], string, { success: boolean; id: string; }>>();
 
 	const explicitPayloadOp = Op.make((payload: Payload) =>
 		Task.Result.tryCatch(() => Promise.resolve({ id: payload.id, name: payload.name }), { onError: String })
 	);
+
 	expectTypeOf(explicitPayloadOp).toEqualTypeOf<Op<[Payload], string, User>>();
 
 	function wrap<Args extends readonly unknown[], Out>(fn: (...args: Args) => Out) {
 		return Op.make((...args: Args) => Task.Result.tryCatch(() => Promise.resolve(fn(...args)), { onError: String }));
 	}
 	const wrappedOp = wrap((a: string, b: number) => `${a}:${b}`);
+
 	expectTypeOf(wrappedOp).toEqualTypeOf<Op<[a: string, b: number], string, string>>();
 
 	const namedTask = () => Task.Result.tryCatch(() => Promise.resolve(42), { onError: String });
 	const namedOp = Op.make(namedTask, { id: "test-op" });
+
 	expectTypeOf(namedOp.id).toEqualTypeOf<string | undefined>();
 	expectTypeOf(namedOp[Symbol.toStringTag]).toEqualTypeOf<string | undefined>();
 
@@ -74,10 +82,12 @@ test("make: infers precise types across zero-argument, multi-argument, and expli
 test("make tryCatch: infers unknown error type and preserves argument/return shapes", () => {
 	const liftedTask = () => Task.Result.tryCatch(() => Promise.resolve(42), { onError: (error) => error });
 	const zeroArgLift = Op.make(liftedTask);
+
 	expectTypeOf(zeroArgLift).toEqualTypeOf<Op<[], unknown, number>>();
 	expectTypeOf(zeroArgLift.id).toEqualTypeOf<string | undefined>();
 
 	const namedLift = Op.make(liftedTask, { id: "lifted-op" });
+
 	expectTypeOf(namedLift.id).toEqualTypeOf<string | undefined>();
 
 	// @ts-expect-error — id must be string
@@ -86,11 +96,13 @@ test("make tryCatch: infers unknown error type and preserves argument/return sha
 	const singleArgLift = Op.make((n: number) =>
 		Task.Result.tryCatch(() => Promise.resolve(n * 2), { onError: (error) => error })
 	);
+
 	expectTypeOf(singleArgLift).toEqualTypeOf<Op<[n: number], unknown, number>>();
 
 	const explicitLift = Op.make((payload: Payload) =>
 		Task.Result.tryCatch(() => Promise.resolve({ id: payload.id, name: payload.name }), { onError: (error) => error })
 	);
+
 	expectTypeOf(explicitLift).toEqualTypeOf<Op<[Payload], unknown, User>>();
 
 	const apiFn = (payload: Payload): Promise<{ success: boolean; id: string; }> =>
@@ -98,16 +110,19 @@ test("make tryCatch: infers unknown error type and preserves argument/return sha
 	const liftFromFn = Op.make((payload: Payload) =>
 		Task.Result.tryCatch(() => apiFn(payload), { onError: (error) => error })
 	);
+
 	expectTypeOf(liftFromFn).toEqualTypeOf<Op<[payload: Payload], unknown, { success: boolean; id: string; }>>();
 });
 
 test("interpret: infers strategy-specific state unions and manager run return types", () => {
 	const onceManager = Op.interpret(delayedOp, { strategy: "once" });
+
 	expectTypeOf(onceManager).toEqualTypeOf<Op.Manager<[n: number], string, number, Op.OnceState<string, number>>>();
 	expectTypeOf(onceManager.id).toEqualTypeOf<string | undefined>();
 	expectTypeOf(onceManager[Symbol.toStringTag]).toEqualTypeOf<string | undefined>();
 
 	const namedManager = Op.interpret(delayedOp, { strategy: "once", id: "custom-mgr" });
+
 	expectTypeOf(namedManager.id).toEqualTypeOf<string | undefined>();
 
 	// @ts-expect-error — id must be string
@@ -118,28 +133,33 @@ test("interpret: infers strategy-specific state unions and manager run return ty
 	>();
 
 	const restartableManager = Op.interpret(delayedOp, { strategy: "restartable" });
+
 	expectTypeOf(restartableManager.state).toEqualTypeOf<Op.RestartableState<string, number>>();
 	expectTypeOf(restartableManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.ReplacedNil>
 	>();
 
 	const exclusiveManager = Op.interpret(delayedOp, { strategy: "exclusive" });
+
 	expectTypeOf(exclusiveManager.state).toEqualTypeOf<Op.ExclusiveState<string, number>>();
 	expectTypeOf(exclusiveManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.DroppedNil>
 	>();
 
 	const queueManager = Op.interpret(delayedOp, { strategy: "queue" });
+
 	expectTypeOf(queueManager.state).toEqualTypeOf<Op.QueueState<string, number>>();
 	expectTypeOf(queueManager.run).returns.toEqualTypeOf<Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil>>();
 
 	const queueDropManager = Op.interpret(delayedOp, { strategy: "queue", maxSize: 5 });
+
 	expectTypeOf(queueDropManager.state).toEqualTypeOf<Op.QueueDropState<string, number>>();
 	expectTypeOf(queueDropManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.DroppedNil>
 	>();
 
 	const queueReplaceManager = Op.interpret(delayedOp, { strategy: "queue", overflow: "replace-last" });
+
 	expectTypeOf(queueReplaceManager.state).toEqualTypeOf<Op.QueueReplaceState<string, number>>();
 	expectTypeOf(queueReplaceManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.EvictedNil>
@@ -150,24 +170,28 @@ test("interpret: infers strategy-specific state unions and manager run return ty
 		overflow: "replace-last",
 		dedupe: (a, b) => a[0] === b[0],
 	});
+
 	expectTypeOf(queueDropAndReplace.state).toEqualTypeOf<Op.QueueDropAndReplaceState<string, number>>();
 	expectTypeOf(queueDropAndReplace.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.DroppedNil | Op.EvictedNil>
 	>();
 
 	const bufferedManager = Op.interpret(delayedOp, { strategy: "buffered", maxSize: 3 });
+
 	expectTypeOf(bufferedManager.state).toEqualTypeOf<Op.BufferedState<string, number>>();
 	expectTypeOf(bufferedManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.EvictedNil>
 	>();
 
 	const debouncedManager = Op.interpret(delayedOp, { strategy: "debounced", duration: Duration.milliseconds(100) });
+
 	expectTypeOf(debouncedManager.state).toEqualTypeOf<Op.DebouncedState<string, number>>();
 	expectTypeOf(debouncedManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.EvictedNil>
 	>();
 
 	const throttledManager = Op.interpret(delayedOp, { strategy: "throttled", duration: Duration.milliseconds(100) });
+
 	expectTypeOf(throttledManager.state).toEqualTypeOf<Op.ThrottledState<string, number>>();
 	expectTypeOf(throttledManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.DroppedNil>
@@ -178,24 +202,28 @@ test("interpret: infers strategy-specific state unions and manager run return ty
 		duration: Duration.milliseconds(100),
 		trailing: true,
 	});
+
 	expectTypeOf(throttledTrailingManager.state).toEqualTypeOf<Op.ThrottledTrailingState<string, number>>();
 	expectTypeOf(throttledTrailingManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.EvictedNil>
 	>();
 
 	const concurrentDropManager = Op.interpret(delayedOp, { strategy: "concurrent", concurrency: 2 });
+
 	expectTypeOf(concurrentDropManager.state).toEqualTypeOf<Op.ConcurrentDropState<string, number>>();
 	expectTypeOf(concurrentDropManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.DroppedNil>
 	>();
 
 	const concurrentQueueManager = Op.interpret(delayedOp, { strategy: "concurrent", concurrency: 2, overflow: "queue" });
+
 	expectTypeOf(concurrentQueueManager.state).toEqualTypeOf<Op.ConcurrentQueueState<string, number>>();
 	expectTypeOf(concurrentQueueManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil>
 	>();
 
 	const keyedImplicit = Op.interpret(delayedOp, { strategy: "keyed", perKey: "exclusive" });
+
 	expectTypeOf(keyedImplicit).toEqualTypeOf<
 		Op.KeyedManager<[n: number], number, string, Op.KeyedExclusivePerKey<string, number>>
 	>();
@@ -206,6 +234,7 @@ test("interpret: infers strategy-specific state unions and manager run return ty
 	>();
 
 	const keyedExclusive = Op.interpret(delayedOp, { strategy: "keyed", keyBy: (n: number) => n, perKey: "exclusive" });
+
 	expectTypeOf(keyedExclusive).toEqualTypeOf<
 		Op.KeyedManager<[n: number], number, string, Op.KeyedExclusivePerKey<string, number>>
 	>();
@@ -218,6 +247,7 @@ test("interpret: infers strategy-specific state unions and manager run return ty
 		keyBy: (n: number) => n,
 		perKey: "restartable",
 	});
+
 	expectTypeOf(keyedRestartable).toEqualTypeOf<
 		Op.KeyedManager<[n: number], number, string, Op.KeyedRestartablePerKey<string, number>>
 	>();
@@ -243,19 +273,23 @@ test("interpret options: widens state union with Retrying and widens error with 
 			expectTypeOf(event.delay).toEqualTypeOf<Duration>();
 		},
 	});
+
 	expectTypeOf(typedRetry).toEqualTypeOf<RetryPolicy<string>>();
 
 	const typedTimeout = TimeoutPolicy.after<Error>({
 		duration: Duration.milliseconds(500),
 		onTimeout: () => new Error("timeout error"),
 	});
+
 	expectTypeOf(typedTimeout).toEqualTypeOf<TimeoutPolicy<Error>>();
 
 	const retryManager = Op.interpret(delayedOp, { strategy: "restartable", retry: typedRetry });
+
 	expectTypeOf(retryManager.state).toEqualTypeOf<Op.RestartableState<string, number> | Op.Retrying<string>>();
 
 	const directPolicy = RetryPolicy.constant({ attempts: 3, delay: Duration.seconds(1) });
 	const policyManager = Op.interpret(delayedOp, { strategy: "restartable", retry: directPolicy });
+
 	expectTypeOf(policyManager.state).toEqualTypeOf<Op.RestartableState<string, number> | Op.Retrying<string>>();
 
 	const timeoutOp = Op.make((_input: number) =>
@@ -265,6 +299,7 @@ test("interpret options: widens state union with Retrying and widens error with 
 		strategy: "restartable",
 		timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timeout_error" as const }),
 	});
+
 	expectTypeOf(timeoutManager.state).toEqualTypeOf<Op.RestartableState<"op_error" | "timeout_error", number>>();
 	expectTypeOf(timeoutManager.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<"op_error" | "timeout_error"> | Op.AbortedNil | Op.ReplacedNil>
@@ -323,19 +358,24 @@ test("is guards: narrows manager state and outcome variants", () => {
 
 	const states: Op.State<string, number>[] = [];
 	const filteredRetrying = states.filter(Op.is.retrying);
+
 	expectTypeOf(filteredRetrying).toEqualTypeOf<Op.Retrying<string>[]>();
 
 	const filteredSettled = states.filter(Op.is.settled);
+
 	expectTypeOf(filteredSettled).toEqualTypeOf<Op.Outcome<string, number>[]>();
 
 	const outcomes: Op.Outcome<string, number>[] = [];
 	const filteredOk = outcomes.filter(Op.Outcome.is.ok);
+
 	expectTypeOf(filteredOk).toEqualTypeOf<Op.Ok<number>[]>();
 
 	const filteredErr = outcomes.filter(Op.Outcome.is.err);
+
 	expectTypeOf(filteredErr).toEqualTypeOf<Op.Err<string>[]>();
 
 	const filteredNil = outcomes.filter(Op.Outcome.is.nil);
+
 	expectTypeOf(filteredNil).toEqualTypeOf<Op.Nil[]>();
 });
 
@@ -343,21 +383,26 @@ test("Outcome combinators: transforms channels and unifies errors", () => {
 	const outcome: Op.Outcome<"ERR_A", number> = constTruthyBool() ? Op.Outcome.make.ok(42) : Op.Outcome.make.err("ERR_A");
 
 	const mapped = pipe(outcome, Op.Outcome.map((n) => n.toString()));
+
 	expectTypeOf(mapped).toEqualTypeOf<Op.Outcome<"ERR_A", string>>();
 
 	const mappedErr = pipe(outcome, Op.Outcome.mapError((e) => e.length));
+
 	expectTypeOf(mappedErr).toEqualTypeOf<Op.Outcome<number, number>>();
 
 	const chained = pipe(
 		outcome,
 		Op.Outcome.chain((n) => n > 0 ? Op.Outcome.make.ok(n.toString()) : Op.Outcome.make.err("ERR_B" as const)),
 	);
+
 	expectTypeOf(chained).toEqualTypeOf<Op.Outcome<"ERR_A" | "ERR_B", string>>();
 
 	const tapped = pipe(outcome, Op.Outcome.tap((_v) => {}));
+
 	expectTypeOf(tapped).toEqualTypeOf<Op.Outcome<"ERR_A", number>>();
 
 	const tappedErr = pipe(outcome, Op.Outcome.tapError((_e) => {}));
+
 	expectTypeOf(tappedErr).toEqualTypeOf<Op.Outcome<"ERR_A", number>>();
 
 	const recovered = pipe(
@@ -366,18 +411,23 @@ test("Outcome combinators: transforms channels and unifies errors", () => {
 			constTruthyBool() ? Op.Outcome.make.ok("fallback") : Op.Outcome.make.err("ERR_RECOVER" as const)
 		),
 	);
+
 	expectTypeOf(recovered).toEqualTypeOf<Op.Outcome<"ERR_RECOVER", number | string>>();
 
 	const fallbackVal = pipe(outcome, Op.Outcome.getOrElse(() => 0));
+
 	expectTypeOf(fallbackVal).toEqualTypeOf<number>();
 
 	const matched = pipe(outcome, Op.Outcome.match({ ok: (v) => v > 0, err: (e) => e.length > 0, nil: (_r) => false }));
+
 	expectTypeOf(matched).toEqualTypeOf<boolean>();
 
 	const infallibleChained = pipe(outcome, Op.Outcome.chain((n) => Op.Outcome.make.ok(n.toString())));
+
 	expectTypeOf(infallibleChained).toEqualTypeOf<Op.Outcome<"ERR_A", string>>();
 
 	const infallibleRecovered = pipe(outcome, Op.Outcome.recover((_e) => Op.Outcome.make.ok("fallback")));
+
 	expectTypeOf(infallibleRecovered).toEqualTypeOf<Op.Outcome<never, number | string>>();
 });
 
@@ -385,24 +435,29 @@ test("converters: transforms between Op.Outcome and Result / Maybe", () => {
 	const outcome: Op.Outcome<"ERR_A", number> = constTruthyBool() ? Op.Outcome.make.ok(42) : Op.Outcome.make.err("ERR_A");
 
 	const toResult = pipe(outcome, Op.Outcome.to.Result((_reason) => "ERR_NIL" as const));
+
 	expectTypeOf(toResult).toEqualTypeOf<Result<"ERR_A" | "ERR_NIL", number>>();
 
 	const toMaybe = pipe(outcome, Op.Outcome.to.Maybe);
+
 	expectTypeOf(toMaybe).toEqualTypeOf<Maybe<number>>();
 
 	const naturalResult: Result<"ERR_R", number> = constTruthyBool()
 		? ({ kind: "Ok", value: 42 } as const)
 		: ({ kind: "Err", error: "ERR_R" } as const);
 	const fromResult = Op.Outcome.from.Result(naturalResult);
+
 	expectTypeOf(fromResult).toEqualTypeOf<Op.Outcome<"ERR_R", number>>();
 
 	const naturalMaybe: Maybe<number> = constTruthyBool()
 		? ({ kind: "Some", value: 42 } as const)
 		: ({ kind: "None" } as const);
 	const fromMaybe = Op.Outcome.from.Maybe(naturalMaybe);
+
 	expectTypeOf(fromMaybe).toEqualTypeOf<Op.Outcome<never, number>>();
 
 	const fromMaybeWithReason = Op.Outcome.from.Maybe(naturalMaybe, () => "aborted");
+
 	expectTypeOf(fromMaybeWithReason).toEqualTypeOf<Op.Outcome<never, number>>();
 });
 
@@ -411,6 +466,7 @@ test("wire: wires manager Ok outcome to a side effect callback", () => {
 	const stop = Op.wire(manager, (value) => {
 		expectTypeOf(value).toEqualTypeOf<number>();
 	});
+
 	expectTypeOf(stop).toEqualTypeOf<() => void>();
 
 	// @ts-expect-error — sideEffect callback argument type mismatch
@@ -423,6 +479,7 @@ test("wire: wires manager Ok outcome to a side effect callback", () => {
 test("manager arity: enforces zero-argument and multi-argument signatures at compile time", () => {
 	const zeroArgOp = Op.make(() => Task.Result.tryCatch(() => Promise.resolve(42), { onError: (error) => error }));
 	const zeroArgManager = Op.interpret(zeroArgOp, { strategy: "once" });
+
 	expectTypeOf(zeroArgManager.run).parameters.toEqualTypeOf<[]>();
 
 	// @ts-expect-error — zero-arg manager rejects arguments
@@ -432,6 +489,7 @@ test("manager arity: enforces zero-argument and multi-argument signatures at com
 		Task.Result.tryCatch(() => Promise.resolve(`${name}:${count}`), { onError: (error) => error })
 	);
 	const multiArgManager = Op.interpret(multiArgOp, { strategy: "restartable" });
+
 	expectTypeOf(multiArgManager.run).parameters.toEqualTypeOf<[name: string, count: number]>();
 
 	// @ts-expect-error — multi-arg manager requires both arguments
@@ -485,6 +543,7 @@ test("negative: flags missing cases, illegal property access, and variant incomp
 
 test("interpret options: explicit undefined for retry and timeout preserves exact error and state unions", () => {
 	const mgr = Op.interpret(delayedOp, { strategy: "restartable", timeout: undefined, retry: undefined });
+
 	expectTypeOf(mgr.state).toEqualTypeOf<Op.RestartableState<string, number>>();
 	expectTypeOf(mgr.run).returns.toEqualTypeOf<
 		Deferred<Op.Ok<number> | Op.Err<string> | Op.AbortedNil | Op.ReplacedNil>
@@ -494,22 +553,26 @@ test("interpret options: explicit undefined for retry and timeout preserves exac
 test("interpret options: dynamic union properties on concurrent, keyed, and queue widen state and outcome unions", () => {
 	const overflow: Op.Overflow = constTruthyBool() ? "drop" : "queue";
 	const concurrentMgr = Op.interpret(delayedOp, { strategy: "concurrent", concurrency: 2, overflow });
+
 	expectTypeOf(concurrentMgr.state).toEqualTypeOf<
 		Op.ConcurrentDropState<string, number> | Op.ConcurrentQueueState<string, number>
 	>();
 
 	const perKey: Op.PerKey = constTruthyBool() ? "exclusive" : "restartable";
 	const keyedMgr = Op.interpret(delayedOp, { strategy: "keyed", keyBy: (n: number) => n, perKey });
+
 	expectTypeOf(keyedMgr.state).toEqualTypeOf<
 		ReadonlyMap<number, Op.KeyedExclusivePerKey<string, number> | Op.KeyedRestartablePerKey<string, number>>
 	>();
 
 	const queueOverflow: "drop" | "replace-last" = constTruthyBool() ? "drop" : "replace-last";
 	const queueMgr = Op.interpret(delayedOp, { strategy: "queue", maxSize: 5, overflow: queueOverflow });
+
 	expectTypeOf(queueMgr.state).toEqualTypeOf<Op.QueueDropState<string, number> | Op.QueueReplaceState<string, number>>();
 
 	const dynamicSize: number | undefined = constTruthyBool() ? 5 : undefined;
 	const dynamicallyBounded = Op.interpret(delayedOp, { strategy: "queue", maxSize: dynamicSize });
+
 	expectTypeOf(dynamicallyBounded.state).toEqualTypeOf<Op.QueueDropState<string, number>>();
 });
 
@@ -519,9 +582,11 @@ test("Outcome.make.err: preserves the literal error channel", () => {
 
 test("interpret: optional overflow and perKey map to runtime state unions", () => {
 	const concurrent = Op.interpret(delayedOp, { strategy: "concurrent", concurrency: 2, overflow: undefined });
+
 	expectTypeOf(concurrent.state).toEqualTypeOf<Op.ConcurrentDropState<string, number>>();
 
 	const union = Op.interpret(delayedOp, { strategy: "concurrent", overflow: constTruthyBool() ? "queue" : undefined });
+
 	expectTypeOf(union.state).toEqualTypeOf<
 		Op.ConcurrentQueueState<string, number> | Op.ConcurrentDropState<string, number>
 	>();
@@ -531,9 +596,11 @@ test("interpret: optional overflow and perKey map to runtime state unions", () =
 		concurrency: 2,
 		overflow: "queue",
 	};
+
 	expectTypeOf(Op.interpret(delayedOp, typed).state).not.toBeNever();
 
 	const keyed = Op.interpret(delayedOp, { strategy: "keyed", keyBy: (n: number) => n, perKey: undefined });
+
 	expectTypeOf(keyed.state).toEqualTypeOf<ReadonlyMap<number, Op.KeyedExclusivePerKey<string, number>>>();
 });
 
@@ -541,6 +608,7 @@ test("dedupe: accepts combinator-built Equality values", () => {
 	const op = Op.make((value: string) => Task.Result.make.ok(value.length));
 	const dedupe: Equality<[string]> = (first, second) => first[0] === second[0];
 	const manager = Op.interpret(op, { strategy: "queue", concurrency: 1, dedupe });
+
 	expectTypeOf(manager.run).toBeFunction();
 });
 
@@ -554,17 +622,21 @@ test("matchValue: infers payload channels from the outcome", () => {
 	const unified = Op.Outcome.matchValue(outcome, {
 		ok: (value) => {
 			expectTypeOf(value).toEqualTypeOf<number>();
+
 			return `ok:${value}`;
 		},
 		err: (error) => {
 			expectTypeOf(error).toEqualTypeOf<"ERR_A">();
+
 			return `err:${error}`;
 		},
 		nil: (reason) => {
 			expectTypeOf(reason).toEqualTypeOf<Op.NilReason>();
+
 			return `nil:${reason}`;
 		},
 	});
+
 	expectTypeOf(unified).toEqualTypeOf<string>();
 });
 
@@ -580,6 +652,7 @@ test("matchValue: unifies distinct handler returns into one type", () => {
 		err: (error) => error.length,
 		nil: (reason) => reason.length,
 	});
+
 	expectTypeOf(code).toEqualTypeOf<number>();
 });
 
@@ -598,6 +671,7 @@ test("match: pipe form unifies disjoint handler returns when one handler annotat
 			nil: (reason) => reason,
 		}),
 	);
+
 	expectTypeOf(payload).toEqualTypeOf<number | "ERR_A" | Op.NilReason>();
 });
 
@@ -605,6 +679,7 @@ test("match: curried pipe form unifies handler returns into one type", () => {
 	const outcome = constTruthyBool() ? Op.Outcome.make.ok(42) : Op.Outcome.make.err("ERR_A");
 
 	const matched = pipe(outcome, Op.Outcome.match({ ok: (v) => `ok:${v}`, err: (e) => `err:${e}`, nil: () => "nil" }));
+
 	expectTypeOf(matched).toEqualTypeOf<string>();
 });
 
@@ -623,5 +698,6 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 		: Op.Outcome.make.nil("aborted");
 
 	const out = Op.Outcome.matchValue(outcome, { ok: (v) => v, err: (e) => e, nil: (r) => r });
+
 	expectTypeOf(out).toEqualTypeOf<number | "ERR_A" | Op.NilReason>();
 });

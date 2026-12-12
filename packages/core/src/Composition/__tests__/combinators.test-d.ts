@@ -14,15 +14,19 @@ describe("composition combinators type-level tests", () => {
 		const isEven = (n: number) => n % 2 === 0;
 
 		const whenHomogeneous = pipe(5, when(isEven, (n) => n * 2));
+
 		expectTypeOf(whenHomogeneous).toEqualTypeOf<number>();
 
 		const whenWidened = pipe(5, when(isEven, (n) => n.toString()));
+
 		expectTypeOf(whenWidened).toEqualTypeOf<number | string>();
 
 		const unlessHomogeneous = pipe(5, unless(isEven, (n) => n * 2));
+
 		expectTypeOf(unlessHomogeneous).toEqualTypeOf<number>();
 
 		const unlessWidened = pipe(5, unless(isEven, (n) => n.toString()));
+
 		expectTypeOf(unlessWidened).toEqualTypeOf<number | string>();
 	});
 
@@ -34,19 +38,23 @@ describe("composition combinators type-level tests", () => {
 			user,
 			struct({ fullName: (u) => `${u.firstName} ${u.lastName}`, isAdult: (u) => u.age >= 18 }),
 		);
+
 		expectTypeOf(pipelineStruct).toEqualTypeOf<{ fullName: string; isAdult: boolean; }>();
 
 		const standaloneStruct = struct<number, { double: number; str: string; }>({
 			double: (n) => n * 2,
 			str: (n) => `n: ${n}`,
 		});
+
 		expectTypeOf(standaloneStruct(5)).toEqualTypeOf<{ double: number; str: string; }>();
 
 		const inferredStruct = struct({ double: (n: number) => n * 2, label: (n: number) => `n: ${n}` });
+
 		expectTypeOf(inferredStruct(5)).toEqualTypeOf<{ double: number; label: string; }>();
 
 		const flag = Symbol("flag");
 		const symbolStruct = struct({ [flag]: (n: number) => n > 0 });
+
 		expectTypeOf(symbolStruct(1)[flag]).toEqualTypeOf<boolean>();
 	});
 
@@ -55,21 +63,26 @@ describe("composition combinators type-level tests", () => {
 			(s: string, n: number) => ({ s, n }),
 			[(x: number) => x.toString(), (x: number) => x * 2] as const,
 		);
+
 		expectTypeOf(conv(5)).toEqualTypeOf<{ s: string; n: number; }>();
 
 		const jx = juxt([(x: number) => x.toString(), (x: number) => x > 0] as const);
+
 		expectTypeOf(jx(5)).toEqualTypeOf<[string, boolean]>();
 
 		const byLength = on((a: number, b: number) => a - b, (s: string) => s.length);
+
 		expectTypeOf(byLength("apple", "pie")).toEqualTypeOf<number>();
 	});
 
 	it("inspects memoize and memoizeWeak", () => {
 		const memo = memoize((n: number) => n.toString(), { maxSize: 10 });
+
 		expectTypeOf(memo).toEqualTypeOf<(a: number) => string>();
 
 		type KeyObj = { id: string; };
 		const weakMemo = memoizeWeak((obj: KeyObj) => obj.id.length);
+
 		expectTypeOf(weakMemo).toEqualTypeOf<(a: KeyObj) => number>();
 	});
 

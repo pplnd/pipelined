@@ -24,9 +24,12 @@ test("run: starts immediately and isolates input and output between runs", async
 	const transaction = Transaction.make(transactionStep0);
 	const first = Transaction.run({ orderId: "first" })(transaction);
 	const second = Transaction.run({ orderId: "second" })(transaction);
+
 	expect(seen).toStrictEqual(["first", "second"]);
+
 	const firstResult = await first;
 	const secondResult = await second;
+
 	expect(firstResult).toStrictEqual(Result.make.ok({ saved: "first" }));
 	expect(secondResult).toStrictEqual(Result.make.ok({ saved: "second" }));
 });
@@ -53,6 +56,7 @@ test("step: throws Error on duplicate step id", () => {
 	const id = (): string => "stepA";
 	const first = Transaction.step(id(), () => Task.Result.make.ok(1));
 	const second = Transaction.step(id(), () => Task.Result.make.ok(2));
+
 	expect(() => Transaction.make(first, second)).toThrow(/Duplicate step id 'stepA'/u);
 });
 
@@ -87,6 +91,7 @@ test("make: validates the identity of a broadly typed dependency", async () => {
 	};
 
 	const result = await Transaction.run({ sku: "book" })(build(reserve));
+
 	expect(result).toStrictEqual(Result.make.ok({ reserve: "book", dependent: { dependency: "book", sku: "book" } }));
 	expect(() => build(other)).toThrow(/Dependency 'other' must precede step 'dependent'/u);
 });
@@ -104,6 +109,7 @@ test("make: supports conditional and absent dependencies without skipping valida
 		return Transaction.make(first, dependent);
 	};
 	const result = await Transaction.run()(build(true));
+
 	expect(result).toStrictEqual(Result.make.ok({ first: "one", dependent: "one" }));
 	expect(() => build(false)).toThrow(/Dependency 'other' must precede step 'dependent'/u);
 
@@ -113,6 +119,7 @@ test("make: supports conditional and absent dependencies without skipping valida
 		({ deps: resolved }) => Task.Result.make.ok(Object.hasOwn(resolved, "skipped")),
 	);
 	const optionalResult = await Transaction.run()(Transaction.make(optional));
+
 	expect(optionalResult).toStrictEqual(Result.make.ok({ optional: false }));
 });
 
@@ -496,6 +503,7 @@ test("timeout: aborts the task before compensation and leaves undo uncancelled",
 			),
 	);
 	const outcome = await Transaction.run()(Transaction.make(reserve, upload));
+
 	expect(outcome).toStrictEqual(
 		Result.make.err({ kind: "TransactionFailure", stepId: "upload", error: "timed_out", undoErrors: [] }),
 	);
@@ -585,6 +593,7 @@ test("observe: attaches telemetry when the transaction takes no input", async ()
 		},
 	});
 	const outcome = await Transaction.run()(audited);
+
 	expect(Result.is.ok(outcome)).toBe(true);
 	expect(succeeded).toBe(true);
 });
@@ -608,6 +617,7 @@ test("run: returns initial stepId when empty transaction is aborted prior to exe
 	ctrl.abort(new Error("aborted_empty"));
 	const tx = Transaction.make();
 	const outcome = await Transaction.run(undefined, { signal: ctrl.signal })(tx);
+
 	expect(outcome).toStrictEqual(
 		Result.make.err({
 			kind: "TransactionFailure",
@@ -623,6 +633,7 @@ test("run: preserves a null signal reason before execution", async () => {
 	ctrl.abort(null);
 	const tx = Transaction.make();
 	const outcome = await Transaction.run(undefined, { signal: ctrl.signal })(tx);
+
 	expect(outcome).toStrictEqual(
 		Result.make.err({ kind: "TransactionFailure", stepId: "initial", error: Aborted.make(null), undoErrors: [] }),
 	);
@@ -639,6 +650,7 @@ test("run: preserves a null signal reason between steps", async () => {
 	const tx = Transaction.make(transactionStep0, transactionStep1);
 
 	const outcome = await Transaction.run(undefined, { signal: ctrl.signal })(tx);
+
 	expect(outcome).toStrictEqual(
 		Result.make.err({ kind: "TransactionFailure", stepId: "s2", error: Aborted.make(null), undoErrors: [] }),
 	);
@@ -663,6 +675,7 @@ test("run: forwards an input object shaped like RunOptions (e.g. { signal: Abort
 	const tx = Transaction.make(transactionStep0);
 
 	const outcome = await Transaction.run({ signal: inputCtrl.signal }, { signal: runCtrl.signal })(tx);
+
 	expect(outcome).toStrictEqual(
 		Result.make.ok({ inspect: { sameSignal: true, runSignal: true, reason: "domain_abort_payload" } }),
 	);
@@ -671,6 +684,7 @@ test("run: forwards an input object shaped like RunOptions (e.g. { signal: Abort
 test("forward: executes an empty transaction returning an empty record", async () => {
 	const tx = Transaction.make();
 	const outcome = await Transaction.run()(tx);
+
 	expect(outcome).toStrictEqual(Result.make.ok({}));
 });
 
@@ -692,8 +706,11 @@ test("stepFactory: creates reusable steps with per-run input and compensation", 
 	const publish = Transaction.make(upload, fail);
 	const uploadOnly = Transaction.make(upload);
 	const failed = await Transaction.run({ name: "report.pdf" })(publish);
+
 	expect(Result.is.err(failed)).toBe(true);
 	expect(events).toStrictEqual(["upload:report.pdf", "index:report.pdf", "undo:report.pdf"]);
+
 	const success = await Transaction.run({ name: "other.pdf" })(uploadOnly);
+
 	expect(success).toStrictEqual(Result.make.ok({ upload: "other.pdf" }));
 });

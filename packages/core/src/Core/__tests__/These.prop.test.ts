@@ -26,6 +26,7 @@ test("mapFirst: satisfies composition law", () => {
 	fc.assert(fc.property(arbThese, fc.integer(), fc.string(), (t, n, suffix) => {
 		const f = (s: string) => s + suffix;
 		const g = (s: string) => s.repeat(Math.max(0, n % 3));
+
 		expect(These.mapFirst(f)(These.mapFirst(g)(t))).toStrictEqual(These.mapFirst((x: string) => f(g(x)))(t));
 	}));
 });
@@ -44,6 +45,7 @@ test("mapSecond: satisfies composition law", () => {
 	fc.assert(fc.property(arbThese, fc.integer(), fc.integer(), (t, a, b) => {
 		const f = (x: number) => x + a;
 		const g = (x: number) => x * b;
+
 		expect(These.mapSecond(f)(These.mapSecond(g)(t))).toStrictEqual(These.mapSecond((x: number) => f(g(x)))(t));
 	}));
 });
@@ -84,6 +86,7 @@ test("match: handles all three variants without throwing", () => {
 			second: (b: number) => `second:${b}`,
 			both: (a: string, b: number) => `both:${a}:${b}`,
 		})(t);
+
 		expectTypeOf(result).toBeString();
 	}));
 });
@@ -134,6 +137,7 @@ test("from.Pair: roundtrips with to.Pair for Pair and These.Both", () => {
 	fc.assert(fc.property(fc.string(), fc.integer(), (a, b) => {
 		const pair = Pair.make(a, b);
 		const these = These.from.Pair(pair);
+
 		expect(these).toStrictEqual(These.make.both(a, b));
 		expect(These.to.Pair(these)).toStrictEqual({ kind: "Some", value: pair });
 	}));

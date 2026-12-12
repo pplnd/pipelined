@@ -11,6 +11,7 @@ test("make: preserves undefined when no reason is supplied", () => {
 
 test("make: preserves object and falsy reasons", () => {
 	const reason = { code: "TIMEOUT" };
+
 	expect(Aborted.make(reason).reason).toBe(reason);
 	expect(Aborted.make(0).reason).toBe(0);
 	expect(Aborted.make("").reason).toBe("");
@@ -19,10 +20,13 @@ test("make: preserves object and falsy reasons", () => {
 
 test("is: narrows an Aborted outcome", () => {
 	const value: { readonly kind: string; } = Aborted.make("cancelled");
+
 	expect(Aborted.is(value)).toBe(true);
+
 	if (!Aborted.is(value)) {
 		throw new Error("expected an Aborted outcome");
 	}
+
 	expect(value.reason).toBe("cancelled");
 });
 

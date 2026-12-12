@@ -45,6 +45,7 @@ test("pipe: integrates in pipeline", () => {
 	const formatValue = flip(format);
 
 	const result = pipe(42, formatValue("Value: {}"));
+
 	expect(result).toBe("Value: 42");
 });
 
@@ -53,6 +54,7 @@ test("flip: converts data-last function to data-first", () => {
 	const containsIn = flip(contains);
 
 	const hasThree = containsIn([1, 2, 3]);
+
 	expect(hasThree(3)).toBe(true);
 	expect(hasThree(4)).toBe(false);
 });

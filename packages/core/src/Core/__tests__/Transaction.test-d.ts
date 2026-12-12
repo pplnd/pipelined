@@ -22,6 +22,7 @@ test("step: infers dependencies, input, output and compensation", () => {
 				: Task.Result.make.err("inventory_error"),
 		({ ctx: { output: value } }) => {
 			expectTypeOf(value).toMatchTypeOf<Reservation>();
+
 			return Task.Result.make.err("release_error");
 		},
 	);
@@ -31,6 +32,7 @@ test("step: infers dependencies, input, output and compensation", () => {
 		({ ctx: { input: order }, deps: { reserved } }) => {
 			expectTypeOf(reserved).toMatchTypeOf<Reservation>();
 			expectTypeOf(order).toEqualTypeOf<Order>();
+
 			return Task.Result.timeout(
 				TimeoutPolicy.after({ duration: Duration.seconds(2), onTimeout: (): "payment_timeout" => "payment_timeout" }),
 			)(
@@ -45,6 +47,7 @@ test("step: infers dependencies, input, output and compensation", () => {
 			expectTypeOf(value).toMatchTypeOf<Payment>();
 			expectTypeOf(deps.reserved).toMatchTypeOf<Reservation>();
 			expectTypeOf(input).toEqualTypeOf<Order>();
+
 			return Task.Result.make.ok(undefined);
 		},
 	);
@@ -53,6 +56,7 @@ test("step: infers dependencies, input, output and compensation", () => {
 	type Outcome = Awaited<typeof result>;
 	type Failure = Extract<Outcome, Result.Err<unknown>>["error"];
 	type Outputs = Extract<Outcome, Result.Ok<unknown>>["value"];
+
 	expectTypeOf<Failure>().toEqualTypeOf<
 		Transaction.Failure<"inventory_error" | "charge_error" | "payment_timeout" | Aborted, "release_error">
 	>();
@@ -88,9 +92,11 @@ test("make: no-input and dynamic step lists preserve input requirements", () => 
 	const upload = Transaction.step("upload", () => Task.Result.make.ok("file"));
 	const index = Transaction.step("index", { file: upload }, ({ deps: { file } }) => Task.Result.make.ok(file.length));
 	const noInput = Transaction.make(upload, index);
+
 	expectTypeOf(Transaction.run()(noInput)).toEqualTypeOf<
 		Deferred<Result<Transaction.Failure<Aborted, never>, { readonly upload: string; readonly index: number; }>>
 	>();
+
 	// @ts-expect-error — no-input transactions do not accept an input
 	Transaction.run("unexpected")(noInput);
 
@@ -115,10 +121,12 @@ test("run: domain input shaped like options is passed unchanged", () => {
 	type SignalInput = { readonly signal: AbortSignal; };
 	const inspect = Transaction.stepFactory<SignalInput>()("inspect", ({ ctx: { input } }) => {
 		expectTypeOf(input.signal).toEqualTypeOf<AbortSignal>();
+
 		return Task.Result.make.ok(input.signal.aborted);
 	});
 	const tx = Transaction.make(inspect);
 	const controller = new AbortController();
+
 	expectTypeOf(Transaction.run<SignalInput>({ signal: controller.signal })(tx)).toEqualTypeOf<
 		Deferred<Result<Transaction.Failure<Aborted, never>, { readonly inspect: boolean; }>>
 	>();
@@ -135,7 +143,9 @@ test("make: combines independent input requirements without losing either", () =
 		({ ctx: { input }, deps: { inventory } }) => Task.Result.make.ok(`${inventory}:${input.customerId}`),
 	);
 	const tx = Transaction.make(inventoryStep, payment);
+
 	expectTypeOf(Transaction.run({ sku: "book", customerId: "mina" })(tx)).toBeObject();
+
 	// @ts-expect-error — the payment step also requires a customer ID
 	Transaction.run({ sku: "book" })(tx);
 });
@@ -155,7 +165,9 @@ test("make: accepts a dependency exposed through the supported broad step type",
 		return Transaction.make(reserve, dependent);
 	};
 	const tx = build(reserve);
+
 	expectTypeOf(Transaction.run({ sku: "book", quantity: 1 })(tx)).toBeObject();
+
 	// @ts-expect-error — broad dependencies do not remove the transaction input requirement
 	Transaction.run()(tx);
 });
@@ -170,6 +182,7 @@ test("make: allows a dependency whose union type can refer to an earlier step", 
 		({ deps: { dependency: value } }) => Task.Result.make.ok(value.toUpperCase()),
 	);
 	const transaction = Transaction.make(first, dependent);
+
 	expectTypeOf(Transaction.run()(transaction)).toBeObject();
 });
 
@@ -180,9 +193,12 @@ test("make: supports conditional dependency records and accurately types absent 
 	const dependent = Transaction.step("dependent", deps, ({ deps: resolved }) => {
 		expectTypeOf(resolved.primary).toEqualTypeOf<string | undefined>();
 		expectTypeOf(resolved.alternate).toEqualTypeOf<string | undefined>();
+
 		return Task.Result.make.ok(resolved.primary ?? resolved.alternate);
 	});
+
 	expectTypeOf(Transaction.make(first, dependent)).toBeObject();
+
 	const missingVariant = Transaction.step(
 		"missingVariant",
 		constTruthyBool() ? { firstMissing: other } : { secondMissing: other },
@@ -193,14 +209,17 @@ test("make: supports conditional dependency records and accurately types absent 
 
 	const optional = Transaction.step("optional", { skipped: undefined }, ({ deps: resolved }) => {
 		expectTypeOf(resolved.skipped).toEqualTypeOf<undefined>();
+
 		return Task.Result.make.ok(undefined);
 	});
+
 	expectTypeOf(Transaction.make(optional)).toBeObject();
 });
 
 test("step: rejects reserved identifiers", () => {
 	// @ts-expect-error — the reserved identifier is not available for a step
 	const invalid = Transaction.step("initial", () => Task.Result.make.ok(1));
+
 	expectTypeOf(invalid).toBeObject();
 });
 
@@ -209,16 +228,19 @@ test("stepFactory: shares an input contract while inferring dependencies and com
 	const step = Transaction.stepFactory<Input>();
 	const upload = step("upload", ({ ctx: { input } }) => Task.Result.make.ok(input.name), ({ ctx: { output: name } }) => {
 		expectTypeOf(name).toEqualTypeOf<string>();
+
 		return Task.Result.make.ok(undefined);
 	});
 	const index = step("index", { upload }, ({ ctx: { input }, deps: { upload: file } }) => {
 		expectTypeOf(input).toEqualTypeOf<Input>();
 		expectTypeOf(file).toEqualTypeOf<string>();
+
 		return Task.Result.make.ok(file.length);
 	});
 	const audit = Transaction.step("audit", () => Task.Result.make.ok(true));
 	const publish = Transaction.make(upload, index, audit);
 	const uploadOnly = Transaction.make(upload);
+
 	expectTypeOf(Transaction.run({ name: "report" })(publish)).toEqualTypeOf<
 		Deferred<
 			Result<
@@ -227,6 +249,7 @@ test("stepFactory: shares an input contract while inferring dependencies and com
 			>
 		>
 	>();
+
 	Transaction.run({ name: "report" })(uploadOnly);
 	// @ts-expect-error A run requires the contract's name.
 	Transaction.run({})(publish);
@@ -239,13 +262,16 @@ test("stepFactory: exposes input and dependency outputs to run and output to und
 		expectTypeOf(ctx.input).toEqualTypeOf<Input>();
 		// @ts-expect-error The step has not produced an output yet.
 		expectTypeOf(ctx.output).toBeNever();
+
 		return Task.Result.make.ok(ctx.input.name);
 	}, ({ ctx }) => {
 		expectTypeOf(ctx.input).toEqualTypeOf<Input>();
 		expectTypeOf(ctx.output).toEqualTypeOf<string>();
+
 		return Task.Result.make.err("undo_failed");
 	});
 	const index = step("index", { upload }, ({ ctx, deps }) => Task.Result.make.ok(`${ctx.input.name}:${deps.upload}`));
+
 	expectTypeOf(upload.id).toEqualTypeOf<"upload">();
 	expectTypeOf(Transaction.run({ name: "report" })(Transaction.make(upload, index))).toEqualTypeOf<
 		Deferred<Result<Transaction.Failure<Aborted, "undo_failed">, { readonly upload: string; readonly index: string; }>>
@@ -268,6 +294,7 @@ test("stepFactory: preserves forward and timeout errors when a task is retried",
 				),
 			),
 	);
+
 	expectTypeOf(Transaction.run({ name: "report" })(Transaction.make(upload, index))).toEqualTypeOf<
 		Deferred<
 			Result<
@@ -283,27 +310,33 @@ test("step: positional compensation and dependencies preserve inferred channels"
 	const factory = Transaction.stepFactory<Input>();
 	const load = factory("load", ({ ctx }) => Task.Result.make.ok(ctx.input.id), ({ ctx }) => {
 		expectTypeOf(ctx.output).toEqualTypeOf<string>();
+
 		return Task.Result.make.ok(undefined);
 	});
 
 	type LoadOut = typeof load extends Transaction.Step<any, any, any, infer Out, any, any> ? Out : never;
+
 	expectTypeOf<LoadOut>().toEqualTypeOf<string>();
 
 	const base = Transaction.step("base", () => Task.Result.make.ok(1));
 	const dependent = Transaction.step("dependent", { base }, ({ deps }) => {
 		expectTypeOf(deps.base).toEqualTypeOf<number>();
+
 		return Task.Result.make.ok("ok");
 	});
 	type DependentOut = typeof dependent extends Transaction.Step<any, any, any, infer Out, any, any> ? Out : never;
+
 	expectTypeOf<DependentOut>().toEqualTypeOf<string>();
 });
 
 test("observe: telemetry handlers bind the transaction's error channels", () => {
 	const step = Transaction.step("load", () => Task.Result.make.err("load_failed"));
 	const tx = Transaction.make(step);
+
 	expectTypeOf(Transaction.run()(tx)).toEqualTypeOf<
 		Deferred<Result<Transaction.Failure<"load_failed" | Aborted, never>, { readonly load: never; }>>
 	>();
+
 	Transaction.observe(tx, {
 		onStepFailure: (metadata) => {
 			expectTypeOf(metadata.error).toEqualTypeOf<"load_failed">();
@@ -318,6 +351,7 @@ test("observe: a handler for a different error channel is rejected", () => {
 	const step = Transaction.step("load", () => Task.Result.make.err("load_failed"));
 	const tx = Transaction.make(step);
 	const wrongTelemetry: Transaction.Telemetry<"other", never> = { onStepFailure: ({ error: _channel }) => undefined };
+
 	// @ts-expect-error the handler's channel must match the transaction's
 	expectTypeOf(Transaction.observe(tx, wrongTelemetry)).toBeObject();
 });
@@ -325,6 +359,7 @@ test("observe: a handler for a different error channel is rejected", () => {
 test("run: options carry no telemetry keys", () => {
 	const step = Transaction.step("load", () => Task.Result.make.ok("v"));
 	const tx = Transaction.make(step);
+
 	expectTypeOf(
 		Transaction.run(undefined, {
 			// @ts-expect-error telemetry attaches to the definition with Transaction.observe

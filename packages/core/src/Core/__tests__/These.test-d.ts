@@ -7,16 +7,19 @@ import { These } from "../These.ts";
 
 test("make: constructs exact variant types", () => {
 	const first = These.make.first(42);
+
 	expectTypeOf(first).toEqualTypeOf<These.First<number>>();
 	expectTypeOf(first.kind).toEqualTypeOf<"First">();
 	expectTypeOf(first.first).toEqualTypeOf<number>();
 
 	const second = These.make.second("warn");
+
 	expectTypeOf(second).toEqualTypeOf<These.Second<string>>();
 	expectTypeOf(second.kind).toEqualTypeOf<"Second">();
 	expectTypeOf(second.second).toEqualTypeOf<string>();
 
 	const both = These.make.both(42, "warn");
+
 	expectTypeOf(both).toEqualTypeOf<These.Both<number, string>>();
 	expectTypeOf(both.kind).toEqualTypeOf<"Both">();
 	expectTypeOf(both.first).toEqualTypeOf<number>();
@@ -69,6 +72,7 @@ test("mapFirst: transforms first channel and preserves second channel", () => {
 	const naturalUnion: These<number, string> = constTruthyBool() ? These.make.first(42) : These.make.second("warn");
 
 	const mapped = pipe(naturalUnion, These.mapFirst((n) => n.toString()));
+
 	expectTypeOf(mapped).toEqualTypeOf<These<string, string>>();
 });
 
@@ -76,6 +80,7 @@ test("mapSecond: transforms second channel and preserves first channel", () => {
 	const naturalUnion: These<number, string> = constTruthyBool() ? These.make.first(42) : These.make.second("warn");
 
 	const mapped = pipe(naturalUnion, These.mapSecond((s) => s.length));
+
 	expectTypeOf(mapped).toEqualTypeOf<These<number, number>>();
 });
 
@@ -83,6 +88,7 @@ test("mapBoth: transforms both channels simultaneously", () => {
 	const naturalUnion: These<number, string> = constTruthyBool() ? These.make.first(42) : These.make.second("warn");
 
 	const mapped = pipe(naturalUnion, These.mapBoth((n) => n > 0, (s) => s.length));
+
 	expectTypeOf(mapped).toEqualTypeOf<These<boolean, number>>();
 });
 
@@ -93,6 +99,7 @@ test("chainFirst: chains first computation and unifies second channels", () => {
 		naturalUnion,
 		These.chainFirst((n) => constTruthyBool() ? These.make.first(n > 0) : These.make.second(new Error("validation"))),
 	);
+
 	expectTypeOf(chained).toEqualTypeOf<These<boolean, string | Error>>();
 });
 
@@ -103,6 +110,7 @@ test("chainSecond: chains second computation and unifies first channels", () => 
 		naturalUnion,
 		These.chainSecond((s) => constTruthyBool() ? These.make.second(s.length) : These.make.first(true)),
 	);
+
 	expectTypeOf(chained).toEqualTypeOf<These<number | boolean, number>>();
 });
 
@@ -113,6 +121,7 @@ test("match: handles all three variants with unified return type", () => {
 		naturalUnion,
 		These.match({ first: (n) => `num: ${n}`, second: (s) => `str: ${s}`, both: (n, s) => `both: ${n}-${s}` }),
 	);
+
 	expectTypeOf(matched).toEqualTypeOf<string>();
 
 	// @ts-expect-error - missing both handler
@@ -123,9 +132,11 @@ test("getFirstOrElse & getSecondOrElse: retrieves value or fallback without coll
 	const naturalUnion: These<number, string> = constTruthyBool() ? These.make.first(42) : These.make.second("warn");
 
 	const firstWiden = pipe(naturalUnion, These.getFirstOrElse(() => "fallback"));
+
 	expectTypeOf(firstWiden).toEqualTypeOf<number | string>();
 
 	const secondWiden = pipe(naturalUnion, These.getSecondOrElse(() => 999));
+
 	expectTypeOf(secondWiden).toEqualTypeOf<string | number>();
 });
 
@@ -138,6 +149,7 @@ test("tapFirst, tapSecond, tapBoth: executes side effects without altering chann
 			expectTypeOf(n).toEqualTypeOf<number>();
 		}),
 	);
+
 	expectTypeOf(tappedFirst).toEqualTypeOf<These<number, string>>();
 
 	const tappedSecond = pipe(
@@ -146,6 +158,7 @@ test("tapFirst, tapSecond, tapBoth: executes side effects without altering chann
 			expectTypeOf(s).toEqualTypeOf<string>();
 		}),
 	);
+
 	expectTypeOf(tappedSecond).toEqualTypeOf<These<number, string>>();
 
 	const tappedBoth = pipe(
@@ -155,6 +168,7 @@ test("tapFirst, tapSecond, tapBoth: executes side effects without altering chann
 			expectTypeOf(s).toEqualTypeOf<string>();
 		}),
 	);
+
 	expectTypeOf(tappedBoth).toEqualTypeOf<These<number, string>>();
 });
 
@@ -162,10 +176,12 @@ test("converters: to.Pair and from.Pair", () => {
 	const naturalUnion: These<number, string> = constTruthyBool() ? These.make.first(42) : These.make.second("warn");
 
 	const asMaybePair = These.to.Pair(naturalUnion);
+
 	expectTypeOf(asMaybePair).toEqualTypeOf<Maybe<Pair<number, string>>>();
 
 	const pair = Pair.make(42, "warn");
 	const asBoth = These.from.Pair(pair);
+
 	expectTypeOf(asBoth).toEqualTypeOf<These.Both<number, string>>();
 });
 
@@ -173,6 +189,7 @@ test("swap: interchanges first and second channels", () => {
 	const naturalUnion: These<number, string> = constTruthyBool() ? These.make.first(42) : These.make.second("warn");
 
 	const swapped = These.swap(naturalUnion);
+
 	expectTypeOf(swapped).toEqualTypeOf<These<string, number>>();
 });
 
@@ -190,18 +207,22 @@ test("matchValue: keeps handler payload channels typed", () => {
 	const out = These.matchValue(naturalUnion, {
 		first: (value) => {
 			expectTypeOf(value).toEqualTypeOf<number>();
+
 			return value * 2;
 		},
 		second: (value) => {
 			expectTypeOf(value).toEqualTypeOf<string>();
+
 			return value.length;
 		},
 		both: (first, second) => {
 			expectTypeOf(first).toEqualTypeOf<number>();
 			expectTypeOf(second).toEqualTypeOf<string>();
+
 			return first + second.length;
 		},
 	});
+
 	expectTypeOf(out).toEqualTypeOf<number>();
 });
 
@@ -213,6 +234,7 @@ test("matchValue: collapses same-type handler returns", () => {
 		second: (value) => value.length,
 		both: (first, second) => first + second.length,
 	});
+
 	expectTypeOf(size).toEqualTypeOf<number>();
 });
 
@@ -223,6 +245,7 @@ test("match: pipe form unifies disjoint handler returns when one return is annot
 		naturalUnion,
 		These.match({ first: (value): number | string => value, second: (value) => value, both: (first) => first }),
 	);
+
 	expectTypeOf(out).toEqualTypeOf<number | string>();
 });
 
@@ -234,6 +257,7 @@ test("matchValue: widens unrelated handler returns to their union", () => {
 		second: (value) => value,
 		both: (first, second) => `${first}/${second}`,
 	});
+
 	expectTypeOf(out).toEqualTypeOf<number | string>();
 });
 
@@ -244,6 +268,7 @@ test("match: curried pipe form infers both channels from the piped data", () => 
 		naturalUnion,
 		These.match({ first: (value) => `n:${value}`, second: (value) => `s:${value}`, both: (f, s) => `${f}-${s}` }),
 	);
+
 	expectTypeOf(rendered).toEqualTypeOf<string>();
 });
 

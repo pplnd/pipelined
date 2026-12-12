@@ -90,6 +90,7 @@ test("array: returns true for two empty arrays", () => {
 test("by: compares objects by extracted field", () => {
 	type User = { name: string; age: number; };
 	const byName = pipe(Equality.string, Equality.by((u: User) => u.name));
+
 	expect(byName({ name: "Alice", age: 30 }, { name: "Alice", age: 25 })).toBe(true);
 	expect(byName({ name: "Alice", age: 30 }, { name: "Bob", age: 30 })).toBe(false);
 });
@@ -103,6 +104,7 @@ test("and: returns true when both checks pass", () => {
 	const byName = pipe(Equality.string, Equality.by((u: User) => u.name));
 	const byRole = pipe(Equality.string, Equality.by((u: User) => u.role));
 	const eq = pipe(byName, Equality.and(byRole));
+
 	expect(eq({ name: "Alice", role: "admin" }, { name: "Alice", role: "admin" })).toBe(true);
 });
 
@@ -111,6 +113,7 @@ test("and: returns false when first check fails", () => {
 	const byName = pipe(Equality.string, Equality.by((u: User) => u.name));
 	const byRole = pipe(Equality.string, Equality.by((u: User) => u.role));
 	const eq = pipe(byName, Equality.and(byRole));
+
 	expect(eq({ name: "Alice", role: "admin" }, { name: "Bob", role: "admin" })).toBe(false);
 });
 
@@ -119,6 +122,7 @@ test("and: returns false when second check fails", () => {
 	const byName = pipe(Equality.string, Equality.by((u: User) => u.name));
 	const byRole = pipe(Equality.string, Equality.by((u: User) => u.role));
 	const eq = pipe(byName, Equality.and(byRole));
+
 	expect(eq({ name: "Alice", role: "admin" }, { name: "Alice", role: "user" })).toBe(false);
 });
 
@@ -126,6 +130,7 @@ test("and: returns false when second check fails", () => {
 
 test("struct: compares objects field-by-field", () => {
 	const userEq = Equality.struct({ id: Equality.string, age: Equality.number });
+
 	expect(userEq({ id: "1", age: 20 }, { id: "1", age: 20 })).toBe(true);
 	expect(userEq({ id: "1", age: 20 }, { id: "1", age: 21 })).toBe(false);
 });
@@ -134,11 +139,13 @@ test("struct: ignores inherited prototype properties in fields definition", () =
 	const proto: Record<string, Equality<string>> = { inherited: Equality.string };
 	const fields: { id: Equality<string>; } = Object.assign(Object.create(proto), { id: Equality.string });
 	const eq = Equality.struct(fields);
+
 	expect(eq({ id: "1" }, { id: "1" })).toBe(true);
 });
 
 test("tuple: compares tuples element-by-element", () => {
 	const pairEq = Equality.tuple(Equality.string, Equality.number);
+
 	expect(pairEq(["a", 1], ["a", 1])).toBe(true);
 	expect(pairEq(["a", 1], ["a", 2])).toBe(false);
 
@@ -150,6 +157,7 @@ test("tuple: compares tuples element-by-element", () => {
 	);
 	const shorter: OptionalTuple = ["a", 1];
 	const longer: OptionalTuple = ["a", 1, "extra"];
+
 	expect(tupleWithOptional(shorter, longer)).toBe(false);
 });
 
@@ -162,6 +170,7 @@ test("by: executes side-effect function during comparison", () => {
 		return x;
 	})(Equality.number);
 	eq(1, 1);
+
 	expect(called).toBe(true);
 });
 
@@ -174,6 +183,7 @@ test("and: short-circuits side effect if first comparison fails", () => {
 	};
 	const eq = pipe(first, Equality.and(second));
 	eq(1, 2);
+
 	expect(called).toBe(false);
 });
 

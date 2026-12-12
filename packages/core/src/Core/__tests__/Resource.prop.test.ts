@@ -152,6 +152,7 @@ test("all: releases arbitrary arrays of resources in strict reverse LIFO order",
 		await Resource.use(allRes, { run: (_vals: readonly number[]) => Task.Result.make.ok(true) });
 
 		const expectedOrder = values.map((_v, idx) => idx).reverse();
+
 		expect(releaseOrder).toStrictEqual(expectedOrder);
 	}));
 });

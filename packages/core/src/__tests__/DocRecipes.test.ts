@@ -22,8 +22,11 @@ test("events-and-state: cancelling the document aborts its in-flight validation"
 
 	await vi.waitFor(() => expect(fetchStub.pending?.signal?.aborted).toBe(true));
 	await vi.waitFor(() => expect(validation.state.get("doc_1")?.kind).toBe("OpNil"));
+
 	expect(actor.getState().kind).toBe("cancelled");
+
 	await new Promise((resolve) => setTimeout(resolve, 20));
+
 	// The cancelled message itself is on the bus; no validated/rejected outcome followed.
 	expect(published).toStrictEqual(["cancelled"]);
 
@@ -35,6 +38,7 @@ test("request-lifecycle: retries replay the same idempotency key for one submiss
 
 	server.failNext = true;
 	const errors = handleSubmit({ subject: "Printer on fire", priority: "high", assignee: "ops" });
+
 	expect(errors).toStrictEqual([]);
 
 	await vi.waitFor(() => expect(ticketManager.state.kind).toBe("OpOk"));

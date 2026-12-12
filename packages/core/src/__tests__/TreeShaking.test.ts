@@ -37,6 +37,7 @@ test("core: excludes Op, EventBus, Machine, and Dict when importing only Maybe",
 		console.log(val);
 	`;
 	const output = await bundleCode(code);
+
 	expect(output).not.toContain("OpErr");
 	expect(output).not.toContain("EventBus");
 	expect(output).not.toContain("Machine");
@@ -53,6 +54,7 @@ test("core: excludes Op, EventBus, and Machine when importing only Result", asyn
 		console.log(res);
 	`;
 	const output = await bundleCode(code);
+
 	expect(output).not.toContain("EventBus");
 	expect(output).not.toContain("Machine");
 	expect(output).not.toContain("OpErr");
@@ -68,6 +70,7 @@ test("data: excludes Dict, Rec, Str, and Uniq when importing only Arr", async ()
 		console.log(res);
 	`;
 	const output = await bundleCode(code);
+
 	expect(output).not.toContain("Dict");
 	expect(output).not.toContain("Uniq");
 	expect(output).not.toContain("NonEmptyString");
@@ -80,6 +83,7 @@ test("data: excludes Arr, Rec, Str, and Uniq when importing only Dict", async ()
 		console.log(m);
 	`;
 	const output = await bundleCode(code);
+
 	expect(output).not.toContain("chunkBy");
 	expect(output).not.toContain("dedupeAdjacent");
 	expect(output).not.toContain("NonEmptyString");
@@ -92,6 +96,7 @@ test("composition: excludes Core and Data abstractions when importing only pipe"
 		console.log(res);
 	`;
 	const output = await bundleCode(code);
+
 	expect(output).not.toContain("Maybe");
 	expect(output).not.toContain("Result");
 	expect(output).not.toContain("Arr");
@@ -106,6 +111,7 @@ test("types: excludes Core, Data, and Composition when importing Duration", asyn
 		console.log(d);
 	`;
 	const output = await bundleCode(code);
+
 	expect(output).not.toContain("Maybe");
 	expect(output).not.toContain("Result");
 	expect(output).not.toContain("Arr");
@@ -125,6 +131,7 @@ test("bundle: minified size using pipe and Maybe combinators is under 6 KB", asy
 		console.log(result);
 	`;
 	const minified = await bundleCode(code, true);
+
 	expect(minified.length).toBeLessThan(6000);
 });
 
@@ -135,6 +142,7 @@ test("composition: bundles cleanly for browser platform without node builtins", 
 		console.log(res);
 	`;
 	const output = await bundleCode(code, false, "browser");
+
 	expect(output).not.toMatch(/from\s+["']node:util["']/u);
 	expect(output).not.toMatch(/require\(["']node:util["']\)/u);
 	expect(output).toContain("getBuiltinModule");

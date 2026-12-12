@@ -11,6 +11,7 @@ test("make: infers the error and value channels from the acquire and destroy tas
 		destroy: (item) => Task.tryCatch(() => Promise.resolve(item), { onError: () => {} }),
 		maxSize: 2,
 	});
+
 	expectTypeOf(pool).toEqualTypeOf<Pool<"offline", string>>();
 });
 
@@ -21,10 +22,13 @@ test("acquire: settles with the pool error union and an exclusive lease", async 
 		maxSize: 2,
 	});
 	const outcome = pool.acquire();
+
 	expectTypeOf(outcome).toEqualTypeOf<
 		Deferred<Result<"offline" | Pool.Timeout | Pool.Closed | Aborted, Pool.Lease<string>>>
 	>();
+
 	const result = await outcome;
+
 	expectTypeOf(result).toEqualTypeOf<Result<"offline" | Pool.Timeout | Pool.Closed | Aborted, Pool.Lease<string>>>();
 });
 

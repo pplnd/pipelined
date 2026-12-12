@@ -25,6 +25,7 @@ test("make: infers key, error, and value channels from the load", () => {
 	const controller = new AbortController();
 	// @ts-expect-error — load takes only a key; a lookup is not cancellable
 	cache.load("u_1", controller.signal);
+
 	expectTypeOf(cache.peek("u_1")).toEqualTypeOf<Maybe<User>>();
 	expectTypeOf(cache.invalidate("u_1")).toEqualTypeOf<void>();
 	expectTypeOf(cache.clear()).toEqualTypeOf<void>();
@@ -71,5 +72,6 @@ test("Cache: error and value channels are covariant", () => {
 	});
 
 	const wide: Cache<string, "NotFound" | "Unavailable", User> = narrow;
+
 	expectTypeOf(wide).toEqualTypeOf<Cache<string, "NotFound" | "Unavailable", User>>();
 });

@@ -7,12 +7,14 @@ describe("fn utilities type-level tests", () => {
 		expectTypeOf(identity("hello")).toEqualTypeOf<string>();
 
 		const const42 = constant(42);
+
 		expectTypeOf(const42).toEqualTypeOf<() => number>();
 		expectTypeOf(const42()).toEqualTypeOf<number>();
 	});
 
 	it("inspects once", () => {
 		const init = once(() => ({ id: "uuid", active: true }));
+
 		expectTypeOf(init).toEqualTypeOf<() => { id: string; active: boolean; }>();
 		expectTypeOf(init()).toEqualTypeOf<{ id: string; active: boolean; }>();
 	});
@@ -20,9 +22,11 @@ describe("fn utilities type-level tests", () => {
 	it("inspects tuple and untuple conversions", () => {
 		const add = (a: number, b: string): boolean => a === b.length;
 		const addTuple = tuple(add);
+
 		expectTypeOf(addTuple).toEqualTypeOf<(args: [number, string]) => boolean>();
 
 		const untupled = untuple(addTuple);
+
 		expectTypeOf(untupled).toEqualTypeOf<(a: number, b: string) => boolean>();
 	});
 

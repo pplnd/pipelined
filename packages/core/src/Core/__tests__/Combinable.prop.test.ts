@@ -114,6 +114,7 @@ test("combineAll: satisfies homomorphism across list concatenation", () => {
 		const sumAll = Combinable.combineAll(Combinable.sum);
 		const combined = pipe([...xs, ...ys], sumAll);
 		const separate = Combinable.sum.combine(sumAll(ys))(sumAll(xs));
+
 		expect(combined).toBe(separate);
 	}));
 });

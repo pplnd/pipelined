@@ -253,6 +253,7 @@ test("graphemeSize: throws TypeError when Intl.Segmenter is not supported", () =
 	const original = Intl.Segmenter;
 	try {
 		delete (Intl as any).Segmenter;
+
 		expect(() => Str.graphemeSize("🌍")).toThrow(
 			new TypeError("Str.graphemeSize requires Intl.Segmenter to be supported in the runtime environment."),
 		);
@@ -327,6 +328,7 @@ test("padEnd: pads with custom fill string", () => {
 
 test("pipe: composes trim split and toUpperCase transformations", () => {
 	const result = pipe("  hello world  ", Str.trim, Str.split(" "), (words) => words.map(Str.toUpperCase));
+
 	expect(result).toStrictEqual(["HELLO", "WORLD"]);
 });
 
@@ -336,12 +338,14 @@ test("pipe: composes trim split and toUpperCase transformations", () => {
 
 test("match: returns Some with match array when regex matches", () => {
 	const result = pipe("hello 42 world", Str.match(/\d+/u));
+
 	expect(pipe(result, Maybe.map((m) => m[0]))).toStrictEqual(Maybe.make.some("42"));
 	expect(pipe(result, Maybe.map((m) => m.index))).toStrictEqual(Maybe.make.some(6));
 });
 
 test("match: returns None when regex does not match", () => {
 	const result = pipe("hello world", Str.match(/\d+/u));
+
 	expect(result).toStrictEqual(Maybe.make.none());
 });
 
@@ -349,6 +353,7 @@ test("match: remains pure against stateful global RegExp", () => {
 	const regex = /abc/gu;
 	const first = Str.match(regex)("abc");
 	const second = Str.match(regex)("abc");
+
 	expect(Maybe.is.some(first)).toBe(true);
 	expect(Maybe.is.some(second)).toBe(true);
 });
@@ -364,16 +369,19 @@ test("match: preserves the caller's lastIndex and accepts frozen global regexes"
 
 test("test: returns true for matching regex", () => {
 	const result = pipe("user@example.com", Str.test(/^[^@]+@[^@]+$/u));
+
 	expect(result).toBe(true);
 });
 
 test("test: returns false for non-matching regex", () => {
 	const result = pipe("invalid-email", Str.test(/^[^@]+@[^@]+$/u));
+
 	expect(result).toBe(false);
 });
 
 test("test: remains pure against stateful global RegExp", () => {
 	const regex = /pattern/gu;
+
 	expect(Str.test(regex)("pattern")).toBe(true);
 	expect(Str.test(regex)("pattern")).toBe(true);
 });
@@ -403,12 +411,15 @@ test("NonEmpty.from.string: returns Some for non-empty string", () => {
 	if (result.kind !== "Some") {
 		throw new Error("Expected Some");
 	}
+
 	expect(result.value).toBe("hello");
+
 	expectTypeOf(result.value).toEqualTypeOf<Str.NonEmpty>();
 });
 
 test("NonEmpty.from.string: returns None for empty string", () => {
 	const result = Str.NonEmpty.from.string("");
+
 	expect(result.kind).toBe("None");
 });
 
@@ -458,6 +469,7 @@ test("replace: does not disturb a global regex's lastIndex", () => {
 	const pattern = /a/gu;
 	pattern.lastIndex = 2;
 	pipe("a-a-a", Str.replace(pattern, "b"));
+
 	expect(pattern.lastIndex).toBe(2);
 });
 

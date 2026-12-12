@@ -16,6 +16,7 @@ test("run: widens the error channel only when a signal is passed", () => {
 	expectTypeOf(limiter.run(task)).toEqualTypeOf<Deferred<Result<"offline" | RateLimiter.LimitError, number>>>();
 
 	const controller = new AbortController();
+
 	expectTypeOf(limiter.run(task, { signal: controller.signal })).toEqualTypeOf<
 		Deferred<Result<"offline" | RateLimiter.LimitError | Aborted, number>>
 	>();
@@ -28,6 +29,7 @@ test("LimitError: carries the retry hint and the two refusal reasons", () => {
 
 test("available and reset expose their documented shapes", () => {
 	const limiter = RateLimiter.make({ limit: 1, window: Duration.seconds(1) });
+
 	expectTypeOf(limiter.available).toEqualTypeOf<() => number>();
 	expectTypeOf(limiter.reset).toEqualTypeOf<() => void>();
 });

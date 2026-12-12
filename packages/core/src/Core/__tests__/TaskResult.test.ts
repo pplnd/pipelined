@@ -15,12 +15,14 @@ import { Task } from "../Task.ts";
 test("make.ok: creates a Task that resolves to Ok", async () => {
 	const okTask = Task.Result.make.ok<number>(42);
 	const result = await okTask();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
 test("make.err: creates a Task that resolves to Err", async () => {
 	const errTask = Task.Result.make.err<string>("error");
 	const result = await errTask();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "error" });
 });
 
@@ -30,6 +32,7 @@ test("make.err: creates a Task that resolves to Err", async () => {
 
 test("tryCatch: returns Ok when Promise resolves", async () => {
 	const result = await Task.Result.tryCatch(() => Promise.resolve(42), { onError: (e) => `Error: ${e}` })();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
@@ -37,6 +40,7 @@ test("tryCatch: returns Err when Promise rejects", async () => {
 	const result = await Task.Result.tryCatch(() => Promise.reject(new Error("boom")), {
 		onError: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 	})();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "boom" });
 });
 
@@ -48,6 +52,7 @@ test("tryCatch: catches synchronous throws in async functions", async () => {
 		},
 		{ onError: (e) => (e instanceof Error ? e.message : String(e)) },
 	)();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "sync throw" });
 });
 
@@ -57,6 +62,7 @@ test("tryCatch: catches synchronous throws in async functions", async () => {
 
 test("map: transforms Ok value", async () => {
 	const result = await pipe(Task.Result.make.ok(5), Task.Result.map((n: number) => n * 2))();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 10 });
 });
 
@@ -69,12 +75,14 @@ test("map: passes through Err unchanged without calling transform", async () => 
 			return n * 2;
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Err", error: "error" });
 });
 
 test("map: can change value type", async () => {
 	const result = await pipe(Task.Result.make.ok(42), Task.Result.map((n: number) => `num: ${n}`))();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "num: 42" });
 });
 
@@ -84,6 +92,7 @@ test("map: can change value type", async () => {
 
 test("mapError: transforms Err value", async () => {
 	const result = await pipe(Task.Result.make.err("oops"), Task.Result.mapError((e: string) => e.toUpperCase()))();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "OOPS" });
 });
 
@@ -96,6 +105,7 @@ test("mapError: passes through Ok unchanged without calling transform", async ()
 			return e.toUpperCase();
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
@@ -109,6 +119,7 @@ test("chain: applies function when Ok", async () => {
 		n > 0 ? Task.Result.make.ok(n) : Task.Result.make.err("Must be positive");
 
 	const result = await pipe(Task.Result.make.ok(5), Task.Result.chain(validatePositive))();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
 
@@ -117,6 +128,7 @@ test("chain: returns Err when function returns Err", async () => {
 		n > 0 ? Task.Result.make.ok(n) : Task.Result.make.err("Must be positive");
 
 	const result = await pipe(Task.Result.make.ok(-1), Task.Result.chain(validatePositive))();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "Must be positive" });
 });
 
@@ -129,6 +141,7 @@ test("chain: propagates Err without calling function", async () => {
 			return Task.Result.make.ok(_n);
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Err", error: "error" });
 });
@@ -139,6 +152,7 @@ test("chain: composes multiple async steps", async () => {
 		Task.Result.chain((n: number) => Task.Result.make.ok(n + 1)),
 		Task.Result.chain((n: number) => Task.Result.make.ok(n * 10)),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 20 });
 });
 
@@ -151,6 +165,7 @@ test("match: calls ok handler for Ok", async () => {
 		Task.Result.make.ok(5),
 		Task.Result.match({ ok: (n: number) => `got ${n}`, err: (e: string) => `failed: ${e}` }),
 	)();
+
 	expect(result).toBe("got 5");
 });
 
@@ -159,14 +174,18 @@ test("match: calls err handler for Err", async () => {
 		Task.Result.make.err("bad"),
 		Task.Result.match({ ok: (n: number) => `got ${n}`, err: (e: string) => `failed: ${e}` }),
 	)();
+
 	expect(result).toBe("failed: bad");
 });
 
 test("match: is data-last (returns a function first)", async () => {
 	const handler = Task.Result.match<string, number, string>({ ok: (n) => `val: ${n}`, err: (e) => `err: ${e}` });
 	const okResult = await handler(Task.Result.make.ok(3))();
+
 	expect(okResult).toBe("val: 3");
+
 	const errResult = await handler(Task.Result.make.err("x"))();
+
 	expect(errResult).toBe("err: x");
 });
 
@@ -175,6 +194,7 @@ test("matchValue: calls ok handler for Ok", async () => {
 		ok: (n) => `got ${n}`,
 		err: (e) => `failed: ${e}`,
 	})();
+
 	expect(result).toBe("got 5");
 });
 
@@ -187,6 +207,7 @@ test("matchValue: calls only the err handler for Err", async () => {
 		},
 		err: (e) => `failed: ${e}`,
 	})();
+
 	expect(result).toBe("failed: bad");
 	expect(okCalled).toBe(false);
 });
@@ -202,6 +223,7 @@ test("matchValue: returns a lazy Task that runs on invocation", async () => {
 		),
 		{ ok: (n) => `got ${n}`, err: (e) => `failed: ${e}` },
 	);
+
 	expect(ran).toBe(false);
 	await expect(matched()).resolves.toBe("got 5");
 	expect(ran).toBe(true);
@@ -220,6 +242,7 @@ test("recover: returns original Ok without calling fallback", async () => {
 			return Task.Result.make.ok(99);
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
@@ -229,6 +252,7 @@ test("recover: provides fallback for Err", async () => {
 		Task.Result.make.err("error"),
 		Task.Result.recover((_e: string) => Task.Result.make.ok(99)),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 99 });
 });
 
@@ -237,11 +261,13 @@ test("recover: widens return type when fallback returns different type", async (
 		Task.Result.make.err("error"),
 		Task.Result.recover((_e) => Task.Result.make.ok("recovered")),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "recovered" });
 });
 
 test("recover: preserves Ok typed as union", async () => {
 	const result = await pipe(Task.Result.make.ok(5), Task.Result.recover((_e) => Task.Result.make.ok("recovered")))();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
 
@@ -254,6 +280,7 @@ test("recover: passes error to fallback function", async () => {
 			return Task.Result.make.ok(0);
 		}),
 	)();
+
 	expect(receivedError).toBe("original error");
 });
 
@@ -263,21 +290,25 @@ test("recover: passes error to fallback function", async () => {
 
 test("getOrElse: returns value for Ok", async () => {
 	const result = await pipe(Task.Result.make.ok(5), Task.Result.getOrElse(() => 0))();
+
 	expect(result).toBe(5);
 });
 
 test("getOrElse: returns default for Err", async () => {
 	const result = await pipe(Task.Result.make.err("error"), Task.Result.getOrElse(() => 0))();
+
 	expect(result).toBe(0);
 });
 
 test("getOrElse: widens return type to union when default is different type", async () => {
 	const result = await pipe(Task.Result.make.err("error"), Task.Result.getOrElse(() => null))();
+
 	expect(result).toBeNull();
 });
 
 test("getOrElse: returns Ok value typed as union when Ok", async () => {
 	const result = await pipe(Task.Result.make.ok(5), Task.Result.getOrElse(() => null))();
+
 	expect(result).toBe(5);
 });
 
@@ -293,6 +324,7 @@ test("tap: executes side effect on Ok and returns original", async () => {
 			sideEffect = n;
 		}),
 	)();
+
 	expect(sideEffect).toBe(5);
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
@@ -305,6 +337,7 @@ test("tap: does not execute side effect on Err", async () => {
 			called = true;
 		}),
 	)();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Err", error: "error" });
 });
@@ -320,6 +353,7 @@ test("pipe: composes well in a pipeline", async () => {
 		Task.Result.chain((n: number) => n > 5 ? Task.Result.make.ok(n) : Task.Result.make.err("Too small")),
 		Task.Result.getOrElse(() => 0),
 	)();
+
 	expect(result).toBe(10);
 });
 
@@ -330,6 +364,7 @@ test("pipe: short-circuits on Err", async () => {
 		Task.Result.chain((n: number) => n > 5 ? Task.Result.make.ok(n) : Task.Result.make.err("Too small")),
 		Task.Result.getOrElse(() => 0),
 	)();
+
 	expect(result).toBe(0);
 });
 
@@ -339,6 +374,7 @@ test("tryCatch: integrates with pipe chain", async () => {
 		Task.Result.map((n: number) => n + 8),
 		Task.Result.getOrElse(() => 0),
 	)();
+
 	expect(result).toBe(50);
 });
 
@@ -354,6 +390,7 @@ test("tryCatch: receives AbortSignal from call site", async () => {
 		return Promise.resolve(42);
 	}, { onError: String });
 	await task(controller.signal);
+
 	expect(receivedSignal).toBe(controller.signal);
 });
 
@@ -367,6 +404,7 @@ test("recover: value flows into subsequent map steps", async () => {
 		Task.Result.recover((_e: string) => Task.Result.make.ok(0)),
 		Task.Result.map((n: number) => n + 1),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 1 });
 });
 
@@ -380,6 +418,7 @@ test("mapError: normalizes error type before recover acts on it", async () => {
 		Task.Result.recover((e: ApiError) => e.code >= 500 ? Task.Result.make.ok("cached") : Task.Result.make.err(e)),
 		Task.Result.getOrElse(() => "none"),
 	)();
+
 	expect(result).toBe("cached");
 });
 
@@ -391,6 +430,7 @@ test("tap: runs side effect at correct point in chain", async () => {
 		Task.Result.chain((n: number) => Task.Result.make.ok(n * 2)),
 		Task.Result.map((n: number) => n + 1),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 11 });
 	expect(log).toStrictEqual([5]); // tap sees the pre-chain value
 });
@@ -402,6 +442,7 @@ test("match: handles ok path at end of composed chain", async () => {
 		Task.Result.chain((n: number) => n > 15 ? Task.Result.make.ok(n) : Task.Result.make.err("too small")),
 		Task.Result.match({ ok: (n: number) => `val:${n}`, err: (e: string) => `err:${e}` }),
 	)();
+
 	expect(result).toBe("val:20");
 });
 
@@ -412,6 +453,7 @@ test("match: handles err path at end of composed chain", async () => {
 		Task.Result.chain((n: number) => n > 15 ? Task.Result.make.ok(n) : Task.Result.make.err("too small")),
 		Task.Result.match({ ok: (n: number) => `val:${n}`, err: (e: string) => `err:${e}` }),
 	)();
+
 	expect(result).toBe("err:too small");
 });
 
@@ -423,6 +465,7 @@ test("mapError: transformed error received by match", async () => {
 		Task.Result.mapError((msg: string) => msg.toUpperCase()),
 		Task.Result.match({ err: (e: string) => `error: ${e}`, ok: (_: number) => "ok" }),
 	)();
+
 	expect(result).toBe("error: BOOM");
 });
 
@@ -432,11 +475,13 @@ test("mapError: transformed error received by match", async () => {
 
 test("apply: applies Ok function to Ok value", async () => {
 	const result = await pipe(Task.Result.make.ok((n: number) => n * 3), Task.Result.apply(Task.Result.make.ok(4)))();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 12 });
 });
 
 test("apply: propagates error if function is Error", async () => {
 	const result = await pipe(Task.Result.make.err("error fn"), Task.Result.apply(Task.Result.make.ok(4)))();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "error fn" });
 });
 
@@ -445,11 +490,13 @@ test("apply: propagates error if value is Error", async () => {
 		Task.Result.make.ok((n: number) => n * 3),
 		Task.Result.apply(Task.Result.make.err("error val")),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "error val" });
 });
 
 test("apply: propagates first error if both are Error", async () => {
 	const result = await pipe(Task.Result.make.err("error fn"), Task.Result.apply(Task.Result.make.err("error val")))();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "error fn" });
 });
 
@@ -457,6 +504,7 @@ test("apply: widens error types from function and argument", async () => {
 	const fnTask: Task.Result<"ERR_FN", (n: number) => string> = Task.Result.make.ok((n: number) => String(n));
 	const argTask: Task.Result<"ERR_ARG", number> = Task.Result.make.err("ERR_ARG");
 	const result = await pipe(fnTask, Task.Result.apply(argTask))();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "ERR_ARG" });
 });
 
@@ -493,6 +541,7 @@ test("tapError: calls side effect with error on Err", async () => {
 			captured = e;
 		}),
 	)();
+
 	expect(captured).toBe("oops");
 });
 
@@ -504,16 +553,19 @@ test("tapError: does not call side effect on Ok", async () => {
 			called = true;
 		}),
 	)();
+
 	expect(called).toBe(false);
 });
 
 test("tapError: returns original Err result unchanged", async () => {
 	const result = await pipe(Task.Result.make.err("oops"), Task.Result.tapError(() => {}))();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "oops" });
 });
 
 test("tapError: returns original Ok result unchanged", async () => {
 	const result = await pipe(Task.Result.make.ok(42), Task.Result.tapError(() => {}))();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
@@ -523,6 +575,7 @@ test("tapError: returns original Ok result unchanged", async () => {
 
 test("run: executes task and returns Result", async () => {
 	const result = await pipe(Task.Result.make.ok(42), Task.Result.run());
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
@@ -534,6 +587,7 @@ test("run: passes signal to task", async () => {
 		return Deferred.from.Promise(Promise.resolve(Result.make.ok(undefined)));
 	};
 	await pipe(task, Task.Result.run(controller.signal));
+
 	expect(receivedSignal).toBe(controller.signal);
 });
 
@@ -541,16 +595,19 @@ test("run: passes signal to task", async () => {
 
 test("from.nullable: returns Ok for non-null value", async () => {
 	const result = await Task.Result.from.nullable(() => "is null")(42)();
+
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
 
 test("from.nullable: returns Err for null", async () => {
 	const result = await Task.Result.from.nullable(() => "is null")(null)();
+
 	expect(result).toStrictEqual(Result.make.err("is null"));
 });
 
 test("from.nullable: returns Err for undefined", async () => {
 	const result = await Task.Result.from.nullable(() => "is null")(undefined)();
+
 	expect(result).toStrictEqual(Result.make.err("is null"));
 });
 
@@ -558,11 +615,13 @@ test("from.nullable: returns Err for undefined", async () => {
 
 test("from.Maybe: returns Ok for Some", async () => {
 	const result = await Task.Result.from.Maybe(() => "is none")(Maybe.make.some(42))();
+
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
 
 test("from.Maybe: returns Err for None", async () => {
 	const result = await Task.Result.from.Maybe(() => "is none")(Maybe.make.none())();
+
 	expect(result).toStrictEqual(Result.make.err("is none"));
 });
 
@@ -570,11 +629,13 @@ test("from.Maybe: returns Err for None", async () => {
 
 test("from.Result: returns Ok for Ok", async () => {
 	const result = await Task.Result.from.Result(Result.make.ok(42))();
+
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
 
 test("from.Result: returns Err for Err", async () => {
 	const result = await Task.Result.from.Result(Result.make.err("bad"))();
+
 	expect(result).toStrictEqual(Result.make.err("bad"));
 });
 
@@ -583,6 +644,7 @@ test("from.Result: returns Err for Err", async () => {
 test("assignTo: wraps value in accumulator object", async () => {
 	const task = pipe(Task.Result.make.ok(2), Task.Result.assignTo("a"));
 	const result = await task();
+
 	expect(result).toStrictEqual(Result.make.ok({ a: 2 }));
 });
 
@@ -596,6 +658,7 @@ test("assign: accumulates values key-by-key in pipeline", async () => {
 		Task.Result.assign("c", ({ a, b }) => Task.Result.make.ok(a + b)),
 	);
 	const result = await task();
+
 	expect(result).toStrictEqual(Result.make.ok({ a: 2, b: 6, c: 8 }));
 });
 
@@ -611,6 +674,7 @@ test("assign: short-circuits on Err", async () => {
 		}),
 	);
 	const result = await task();
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Result.make.err("fail"));
 });
@@ -619,6 +683,7 @@ test("assign: short-circuits on Err", async () => {
 
 test("struct: combines record of Ok values into single Ok record", async () => {
 	const res = await Task.Result.struct({ a: Task.Result.make.ok(1), b: Task.Result.make.ok("hello") })();
+
 	expect(res).toStrictEqual(Result.make.ok({ a: 1, b: "hello" }));
 });
 
@@ -628,6 +693,7 @@ test("struct: short-circuits on first Err encountered", async () => {
 		b: Task.Result.make.err("first fail"),
 		c: Task.Result.make.err("second fail"),
 	})();
+
 	expect(res).toStrictEqual(Result.make.err("first fail"));
 });
 
@@ -645,6 +711,7 @@ test("struct: infers heterogeneous error union and assigns to interface types", 
 		b: Task.Result.make.ok("hello"),
 	});
 	const res = await assigned();
+
 	expect(res).toStrictEqual(Result.make.ok({ a: 1, b: "hello" }));
 });
 
@@ -680,23 +747,27 @@ test("struct: composes in pipeline", async () => {
 			})
 		),
 	)();
+
 	expect(res).toStrictEqual(Result.make.ok({ name: "Alice", valid: "Alice" }));
 });
 
 test("struct: returns ok({}) when given empty object", async () => {
 	const res = await Task.Result.struct({})();
+
 	expect(res).toStrictEqual(Result.make.ok({}));
 });
 
 test("struct: copies symbol-keyed fields and short-circuits on a symbol-keyed Err", async () => {
 	const token = Symbol("token");
 	const res = await Task.Result.struct({ value: Task.Result.make.ok(42), [token]: Task.Result.make.ok("extra") })();
+
 	expect(res).toStrictEqual(Result.make.ok({ value: 42, [token]: "extra" }));
 
 	const failing = await Task.Result.struct({
 		value: Task.Result.make.ok(42),
 		[token]: Task.Result.make.err("boom" as const),
 	})();
+
 	expect(failing).toStrictEqual(Result.make.err("boom"));
 });
 
@@ -821,6 +892,7 @@ test("timeout: keeps the deadline after external cancellation when the task igno
 		Task.Result.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timed out" })),
 	)(controller.signal);
 	controller.abort();
+
 	await expect(Deferred.to.Promise(outcome)).resolves.toStrictEqual(Result.make.err("timed out"));
 });
 
@@ -837,6 +909,7 @@ test("retry: aborts during wait delay", async () => {
 
 	const policy = RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(100) });
 	const res = await pipe(failingTask, Task.Result.retry(policy))(controller.signal);
+
 	expect(res).toStrictEqual(Result.make.err("fail"));
 });
 
@@ -858,6 +931,7 @@ test("allSettled: preserves heterogeneous tuple types per element", async () => 
 
 	const settled = Task.Result.allSettled([t1, t2]);
 	const res = await settled();
+
 	expect(res).toStrictEqual([Result.make.ok(1), Result.make.err("ERR_2")]);
 });
 
@@ -874,6 +948,7 @@ test("chain: supports error union widening", async () => {
 	const step2 = (_n: number): Task.Result<"ERR_B", string> => Task.Result.make.err("ERR_B");
 
 	const res: Result<"ERR_A" | "ERR_B", string> = await pipe(step1, Task.Result.chain(step2))();
+
 	expect(res).toStrictEqual({ kind: "Err", error: "ERR_B" });
 });
 
@@ -883,6 +958,7 @@ test("chain: infers exact error union without collapsing to unknown", async () =
 
 	const taskRes = pipe(step1, Task.Result.chain(step2));
 	const res = await taskRes();
+
 	expect(res).toStrictEqual({ kind: "Err", error: "ERR_A" });
 });
 
@@ -896,6 +972,7 @@ test("timeout: infers exact error union without collapsing to unknown", async ()
 	);
 
 	const res = await taskRes();
+
 	expect(res.kind).toBe("Ok");
 });
 
@@ -922,6 +999,7 @@ test("make.ok: defaults error generic to never, allowing ternary error union inf
 	);
 
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.ok("42"));
 });
 
@@ -932,6 +1010,7 @@ test("tryCatch: lifts async operations into Task.Result", async () => {
 	});
 
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.ok({ id: 100 }));
 });
 
@@ -943,6 +1022,7 @@ test("recoverUnless: recovers from Err when not blocked", async () => {
 		Task.Result.recoverUnless((e) => e === "fatal", () => Task.Result.make.ok(99)),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.ok(99));
 });
 
@@ -952,6 +1032,7 @@ test("recoverUnless: preserves Err when blocked", async () => {
 		Task.Result.recoverUnless((e) => e === "fatal", () => Task.Result.make.ok(99)),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.err("fatal"));
 });
 
@@ -962,6 +1043,7 @@ test("retry: returns early when signal is already aborted before backoff wait", 
 
 	const task: Task.Result<string, number> = Task.Result.make.err("err");
 	const res = await pipe(task, Task.Result.retry(policy))(controller.signal);
+
 	expect(res).toStrictEqual(Result.make.err("err"));
 });
 
@@ -979,6 +1061,7 @@ test("retry: returns early when signal aborts during backoff wait delay", async 
 	};
 
 	const res = await pipe(task, Task.Result.retry(policy))(controller.signal);
+
 	expect(res).toStrictEqual(Result.make.err("err"));
 	expect(attempts).toBeLessThanOrEqual(2);
 });
@@ -1016,6 +1099,7 @@ test("ensure: leaves Ok untouched when predicate passes", async () => {
 		}),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.ok(42));
 	expect(called).toBe(false);
 });
@@ -1027,12 +1111,14 @@ test("ensure: narrows value type when given a type guard refinement", async () =
 		Task.Result.ensure((v): v is string => typeof v === "string", () => "NOT_STRING" as const),
 	);
 	const res = await narrowed();
+
 	expect(res).toStrictEqual(Result.make.ok("hello"));
 });
 
 test("ensure: converts Ok to Err when predicate fails", async () => {
 	const task = pipe(Task.Result.make.ok(5), Task.Result.ensure((n) => n > 10, (n) => `${n} is too small`));
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.err("5 is too small"));
 });
 
@@ -1046,6 +1132,7 @@ test("ensure: propagates existing Err without invoking predicate", async () => {
 		}, () => "should not be called"),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.err("original error"));
 	expect(predicateCalled).toBe(false);
 });
@@ -1062,6 +1149,7 @@ test("mapBoth: transforms Ok value and leaves Err branch untouched", async () =>
 		}, (n) => n * 2),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.ok(20));
 	expect(errCalled).toBe(false);
 });
@@ -1076,6 +1164,7 @@ test("mapBoth: transforms Err value and leaves Ok branch untouched", async () =>
 		}),
 	);
 	const res = await task();
+
 	expect(res).toStrictEqual(Result.make.err(new Error("network failure")));
 	expect(okCalled).toBe(false);
 });
@@ -1098,6 +1187,7 @@ test("timeout: aborts inner task signal when timeout fires", async () => {
 		task,
 		Task.Result.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(20), onTimeout: () => "timed_out" })),
 	)();
+
 	expect(res).toStrictEqual(Result.make.err("timed_out"));
 	expect(innerSignal?.aborted).toBe(true);
 });
@@ -1113,6 +1203,7 @@ test("timeout: returns the deadline error when abort completes the inner task", 
 		task,
 		Task.Result.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(1), onTimeout: () => "deadline" })),
 	)();
+
 	expect(result).toStrictEqual(Result.make.err("deadline"));
 });
 
@@ -1121,6 +1212,7 @@ test("retry: exits wait immediately if signal is already aborted", async () => {
 	controller.abort();
 	const policy = RetryPolicy.constant({ attempts: 3, delay: Duration.seconds(10) });
 	const result = await pipe(Task.Result.make.err("fail"), Task.Result.retry(policy))(controller.signal);
+
 	expect(result).toStrictEqual(Result.make.err("fail"));
 });
 
@@ -1173,8 +1265,11 @@ test("assign: safely handles __proto__ property without prototype pollution", as
 		Task.Result.make.ok({ a: 1 }),
 		Task.Result.assign("__proto__", () => Task.Result.make.ok({ polluted: true })),
 	)();
+
 	expect(Result.is.ok(res)).toBe(true);
+
 	const value = Result.getOrElse((): Record<string, unknown> => ({}))(res);
+
 	expect(Object.hasOwn(value, "__proto__")).toBe(true);
 	expect("polluted" in {}).toBe(false);
 });
@@ -1187,6 +1282,7 @@ test("from.Task: lifts infallible Task into Task.Result", async () => {
 	const plain = Task.make(42);
 	const lifted = Task.Result.from.Task(plain);
 	const result = await lifted();
+
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
 
@@ -1198,11 +1294,13 @@ test("all: runs tasks in parallel and returns Ok tuple", async () => {
 	const t1 = Task.Result.make.ok(1);
 	const t2 = Task.Result.make.ok("two");
 	const result = await Task.Result.all([t1, t2])();
+
 	expect(result).toStrictEqual(Result.make.ok([1, "two"]));
 });
 
 test("all: returns Ok([]) for empty input", async () => {
 	const result = await Task.Result.all([])();
+
 	expect(result).toStrictEqual(Result.make.ok([]));
 });
 
@@ -1212,6 +1310,7 @@ test("all: pre-aborted signal returns Aborted without starting work", async () =
 	let starts = 0;
 	const t = Task.Result.from.Task(Task.from.sync(() => ++starts));
 	const result = await Task.Result.all([t, t])(controller.signal);
+
 	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "stopped" }));
 	expect(starts).toBe(0);
 });
@@ -1225,7 +1324,9 @@ test("all: ignores a late task result after the caller aborts", async () => {
 	const task: Task.Result<never, number> = () => Deferred.from.Promise(pending);
 	const outcome = Task.Result.all([task])(controller.signal);
 	controller.abort("cancelled");
+
 	await expect(outcome).resolves.toStrictEqual(Result.make.err({ kind: "Aborted", reason: "cancelled" }));
+
 	finish(Result.make.ok(1));
 	await pending;
 	await Promise.resolve();
@@ -1243,6 +1344,7 @@ test("all: short-circuits on first error and cancels remaining tasks", async () 
 	};
 
 	const result = await Task.Result.all([fastErr, slow])(controller.signal);
+
 	expect(result).toStrictEqual(Result.make.err("boom"));
 	expect(cancelled).toBe(true);
 });
@@ -1265,6 +1367,7 @@ test("all: limits concurrency and preserves order", async () => {
 
 	const tasks = [makeTask(1), makeTask(2), makeTask(3), makeTask(4)];
 	const result = await Task.Result.all(tasks, { concurrency: 2 })();
+
 	expect(result).toStrictEqual(Result.make.ok([1, 2, 3, 4]));
 	expect(maxActive).toBe(2);
 });
@@ -1304,6 +1407,7 @@ test("all: settles with Aborted when caller signal aborts during execution", asy
 	const promise = Task.Result.all([slow])(controller.signal);
 	controller.abort("caller-cancelled");
 	const result = await promise;
+
 	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "caller-cancelled" }));
 	expect(cancelled).toBe(true);
 });
@@ -1319,6 +1423,7 @@ test("all: does not trigger abort listeners when all tasks succeed", async () =>
 	const taskB = Task.Result.make.ok(2);
 
 	const result = await Task.Result.all([taskA, taskB])();
+
 	expect(result).toStrictEqual(Result.make.ok([1, 2]));
 	expect(abortFired).toBe(false);
 });
@@ -1338,6 +1443,7 @@ test("any: settles with the first success and aborts the losers", async () => {
 	};
 
 	const result = await Task.Result.any([loser, winner])();
+
 	expect(result).toStrictEqual(Result.make.ok("fast"));
 	expect(loserCancelled).toBe(true);
 });
@@ -1353,6 +1459,7 @@ test("any: does not abort the winner's signal", async () => {
 	const loser = Task.Result.make.err("boom");
 
 	const result = await Task.Result.any([loser, winner])();
+
 	expect(result).toStrictEqual(Result.make.ok(1));
 	expect(winnerAborted).toBe(false);
 });
@@ -1368,10 +1475,13 @@ test("any: ignores a late loser settlement after a winner resolved", async () =>
 
 	const outcome = Task.Result.any([loser, Task.Result.make.ok(1)])();
 	const result = await outcome;
+
 	expect(result).toStrictEqual(Result.make.ok(1));
+
 	finishLoser(Result.make.err("late"));
 	await Promise.resolve();
 	await Promise.resolve();
+
 	expect(result).toStrictEqual(Result.make.ok(1));
 });
 
@@ -1380,8 +1490,11 @@ test("any: settles Err with the frozen error tuple in input order when every tas
 	const t2 = Task.Result.make.err("timeout");
 
 	const result = await Task.Result.any([t1, t2])();
+
 	expect(result).toStrictEqual(Result.make.err(["offline", "timeout"]));
+
 	const errors = Result.match({ ok: () => null, err: (error) => error })(result);
+
 	expect(Object.isFrozen(errors)).toBe(true);
 });
 
@@ -1391,6 +1504,7 @@ test("any: pre-aborted signal returns Aborted without starting work", async () =
 	let starts = 0;
 	const t = Task.Result.from.Task(Task.from.sync(() => ++starts));
 	const result = await Task.Result.any([t, t])(controller.signal);
+
 	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "stopped" }));
 	expect(starts).toBe(0);
 });
@@ -1408,12 +1522,14 @@ test("any: settles with Aborted when caller aborts during execution and cancels 
 	const promise = Task.Result.any([slow])(controller.signal);
 	controller.abort("caller-cancelled");
 	const result = await promise;
+
 	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "caller-cancelled" }));
 	expect(cancelled).toBe(true);
 });
 
 test("any: returns Err([]) for empty input", async () => {
 	const result = await Task.Result.any([])();
+
 	expect(result).toStrictEqual(Result.make.err([]));
 });
 
@@ -1429,6 +1545,7 @@ test("any: composes in a pipe after tryCatch", async () => {
 		Task.Result.map((value) => value.toUpperCase()),
 	);
 	const result = await hedge();
+
 	expect(result).toStrictEqual(Result.make.ok("BACKUP"));
 });
 
@@ -1449,6 +1566,7 @@ test("retry: settles with the last error when the policy budget is exhausted", a
 	});
 
 	const result = await Task.Result.retry(policy)(failing())();
+
 	expect(result).toStrictEqual(Result.make.err("offline"));
 	expect(attempts).toBe(1);
 });
@@ -1466,6 +1584,7 @@ test("retry: a larger budget lets every attempt run", async () => {
 	});
 
 	const result = await Task.Result.retry(policy)(failing())();
+
 	expect(result).toStrictEqual(Result.make.err("offline"));
 	expect(attempts).toBe(3);
 });
@@ -1483,6 +1602,7 @@ test("retry: the first attempt always runs even when the budget is spent", async
 	});
 
 	const result = await Task.Result.retry(policy)(failing())();
+
 	expect(result).toStrictEqual(Result.make.err("boom"));
 	expect(attempts).toBe(1);
 });
@@ -1501,6 +1621,7 @@ test("retry: onRetry is not fired on a phantom budget delay", async () => {
 	});
 
 	const result = await Task.Result.retry(policy)(failing)();
+
 	expect(result).toStrictEqual(Result.make.err("offline"));
 	expect(retryEvents).toBe(0);
 });
@@ -1535,6 +1656,7 @@ test("retry: clamps non-finite attempts to a single run", async () => {
 	});
 	const policy: RetryPolicy<"failed"> = { attempts: Number.NaN, getDelay: () => Duration.milliseconds(0) };
 	const result = await Task.Result.retry(policy)(task)();
+
 	expect(result).toStrictEqual(Result.make.err("failed"));
 	expect(calls).toBe(1);
 });
@@ -1548,6 +1670,7 @@ test("poll: returns the first value when the condition holds immediately", async
 		return Result.make.ok(42);
 	});
 	const result = await pipe(task, Task.Result.poll({ until: (n) => n === 42 }))();
+
 	expect(result).toStrictEqual(Result.make.ok(42));
 	expect(calls).toBe(1);
 });
@@ -1556,6 +1679,7 @@ test("poll: keeps polling until the condition holds", async () => {
 	let calls = 0;
 	const task = Task.from.sync(() => Result.make.ok(++calls));
 	const result = await pipe(task, Task.Result.poll({ until: (n) => n === 3 }))();
+
 	expect(result).toStrictEqual(Result.make.ok(3));
 	expect(calls).toBe(3);
 });
@@ -1564,6 +1688,7 @@ test("poll: returns the last value when attempts run out", async () => {
 	let calls = 0;
 	const task = Task.from.sync(() => Result.make.ok(++calls));
 	const result = await pipe(task, Task.Result.poll({ until: (n) => n > 100, attempts: 3 }))();
+
 	expect(result).toStrictEqual(Result.make.ok(3));
 	expect(calls).toBe(3);
 });
@@ -1575,6 +1700,7 @@ test("poll: stops at the first error without running again", async () => {
 		return calls < 2 ? Result.make.ok(calls) : Result.make.err("boom");
 	});
 	const result = await pipe(task, Task.Result.poll({ until: () => false }))();
+
 	expect(result).toStrictEqual(Result.make.err("boom"));
 	expect(calls).toBe(2);
 });
@@ -1584,6 +1710,7 @@ test("poll: waits the configured period between attempts", async () => {
 	const task = Task.from.sync(() => Result.make.ok(++calls));
 	const started = Date.now();
 	await pipe(task, Task.Result.poll({ until: (n) => n >= 2, every: Duration.milliseconds(25) }))();
+
 	expect(Date.now() - started).toBeGreaterThanOrEqual(20);
 	expect(calls).toBe(2);
 });
@@ -1599,6 +1726,7 @@ test("poll: stops when the signal aborts during a run", async () => {
 		return Result.make.ok(calls);
 	});
 	const result = await pipe(task, Task.Result.poll({ until: (n) => n > 100 }))(controller.signal);
+
 	expect(result).toStrictEqual(Result.make.ok(2));
 	expect(calls).toBe(2);
 });
@@ -1612,6 +1740,7 @@ test("poll: resolves with the last value when aborted during the wait", async ()
 	setTimeout(() => controller.abort(), 75);
 
 	const result = await polled(controller.signal);
+
 	expect(result).toStrictEqual(Result.make.ok(2));
 	expect(calls).toBe(2);
 });
@@ -1620,6 +1749,7 @@ test("poll: clamps attempts to at least one", async () => {
 	let calls = 0;
 	const task = Task.from.sync(() => Result.make.ok(++calls));
 	await pipe(task, Task.Result.poll({ until: (n) => n > 100, attempts: 0 }))();
+
 	expect(calls).toBe(1);
 });
 
@@ -1627,6 +1757,7 @@ test("poll: treats a fractional attempt limit as one attempt", async () => {
 	let calls = 0;
 	const task = Task.from.sync(() => Result.make.ok(++calls));
 	await pipe(task, Task.Result.poll({ until: (n) => n > 100, attempts: 2.5 }))();
+
 	expect(calls).toBe(1);
 });
 
@@ -1634,6 +1765,7 @@ test("poll: treats a non-finite attempt limit as one attempt", async () => {
 	let calls = 0;
 	const task = Task.from.sync(() => Result.make.ok(++calls));
 	await pipe(task, Task.Result.poll({ until: (n) => n > 100, attempts: Number.NaN }))();
+
 	expect(calls).toBe(1);
 });
 
@@ -1656,18 +1788,21 @@ const makePagedLoad = <A>(pages: readonly (readonly A[])[]) => {
 test("paginate: collects items across pages in order", async () => {
 	const { load, cursors } = makePagedLoad([[1, 2], [3], [4, 5]]);
 	const result = await Task.Result.paginate(load)();
+
 	expect(result).toStrictEqual(Result.make.ok([1, 2, 3, 4, 5]));
 	expect(cursors).toStrictEqual([undefined, 1, 2]);
 });
 
 test("paginate: stops when a page has no next cursor", async () => {
 	const { load, cursors } = makePagedLoad([[1]]);
+
 	await expect(Task.Result.paginate(load)()).resolves.toStrictEqual(Result.make.ok([1]));
 	expect(cursors).toStrictEqual([undefined]);
 });
 
 test("paginate: continues after an empty page", async () => {
 	const { load, cursors } = makePagedLoad([[], [1]]);
+
 	await expect(Task.Result.paginate(load)()).resolves.toStrictEqual(Result.make.ok([1]));
 	expect(cursors).toStrictEqual([undefined, 1]);
 });
@@ -1681,6 +1816,7 @@ test("paginate: returns the first error and stops", async () => {
 			: Task.from.sync(() => Result.make.err("failed"));
 	};
 	const result = await Task.Result.paginate(load)();
+
 	expect(result).toStrictEqual(Result.make.err("failed"));
 	expect(calls).toBe(2);
 });
@@ -1694,6 +1830,7 @@ test("paginate: does not start when the signal is already aborted", async () => 
 		return Task.from.sync(() => Result.make.ok({ items: [], next: 1 }));
 	};
 	const result = await Task.Result.paginate(load)(controller.signal);
+
 	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "stop" }));
 	expect(calls).toBe(0);
 });
@@ -1707,6 +1844,7 @@ test("paginate: settles with Aborted when the caller aborts between pages", asyn
 		return Task.from.sync(() => Result.make.ok({ items: [1], next: 1 }));
 	};
 	const result = await Task.Result.paginate(load)(controller.signal);
+
 	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "cancelled" }));
 	expect(calls).toBe(1);
 });
@@ -1719,10 +1857,12 @@ test("paginate: passes the caller signal to the loader", async () => {
 		return Deferred.from.Promise(Promise.resolve(Result.make.ok({ items: [] })));
 	};
 	await Task.Result.paginate(load)(controller.signal);
+
 	expect(received).toBe(controller.signal);
 });
 
 test("paginate: preserves falsy items", async () => {
 	const { load } = makePagedLoad<number | string | boolean>([[0, ""], [false]]);
+
 	await expect(Task.Result.paginate(load)()).resolves.toStrictEqual(Result.make.ok([0, "", false]));
 });

@@ -55,12 +55,14 @@ test("useResource: starts Loading on mount and settles Success with the acquired
 	const released: string[] = [];
 	const { resource, settle } = deferredResource(released);
 	const { result } = renderHook(() => useResource(resource));
+
 	expect(result.current.state.kind).toBe("Loading");
 
 	await act(async () => {
 		await settle(0, "lock-1");
 		await Promise.resolve();
 	});
+
 	expect(result.current.state.kind).toBe("Success");
 	expect(valueOf(result.current.state)).toBe("lock-1");
 	expect(released).toStrictEqual([]);
@@ -74,6 +76,7 @@ test("useResource: settles Failure with the acquisition error and releases nothi
 		await Promise.resolve();
 		await Promise.resolve();
 	});
+
 	expect(result.current.state.kind).toBe("Failure");
 	expect(
 		RemoteData.matchValue(result.current.state, {
@@ -96,6 +99,7 @@ test("useResource: unmount mid-acquisition releases the asset as soon as it sett
 		await settle(0, "late-lock");
 		await Promise.resolve();
 	});
+
 	expect(released).toStrictEqual(["late-lock"]);
 	expect(result.current.state.kind).toBe("Loading");
 });
@@ -108,9 +112,11 @@ test("useResource: releases on unmount after a successful acquisition", async ()
 		await settle(0, "lock-1");
 		await Promise.resolve();
 	});
+
 	expect(valueOf(result.current.state)).toBe("lock-1");
 
 	unmount();
+
 	expect(released).toStrictEqual(["lock-1"]);
 });
 
@@ -123,6 +129,7 @@ test("useResource: never re-acquires on re-render", async () => {
 		await Promise.resolve();
 	});
 	rerender();
+
 	expect(valueOf(result.current.state)).toBe("lock-1");
 });
 
@@ -146,6 +153,7 @@ test("useResource: StrictMode discards the aborted first mount and holds one ass
 		await settle(0, "discarded");
 		await Promise.resolve();
 	});
+
 	expect(released).toStrictEqual(["discarded"]);
 	expect(observed).toBe("Loading:");
 
@@ -153,9 +161,11 @@ test("useResource: StrictMode discards the aborted first mount and holds one ass
 		await settle(1, "held");
 		await Promise.resolve();
 	});
+
 	expect(observed).toBe("Success:held");
 	expect(released).toStrictEqual(["discarded"]);
 
 	unmount();
+
 	expect(released).toStrictEqual(["discarded", "held"]);
 });

@@ -24,6 +24,7 @@ test("map: satisfies composition law", () => {
 	fc.assert(fc.property(arbValidation, fc.integer(), fc.integer(), (v, a, b) => {
 		const f = (x: number) => x + a;
 		const g = (x: number) => x * b;
+
 		expect(Validation.map(f)(Validation.map(g)(v))).toStrictEqual(Validation.map((x: number) => f(g(x)))(v));
 	}));
 });
@@ -42,6 +43,7 @@ test("apply: satisfies applicative identity law", () => {
 	const id = (x: number) => x;
 	fc.assert(fc.property(arbValidation, (v) => {
 		const res = Validation.apply(v)(Validation.make.passed(id));
+
 		expect(res).toStrictEqual(v);
 	}));
 });
@@ -51,6 +53,7 @@ test("apply: satisfies applicative homomorphism law", () => {
 		const f = (n: number) => n + c;
 		const lhs = Validation.apply(Validation.make.passed(x))(Validation.make.passed(f));
 		const rhs = Validation.make.passed(f(x));
+
 		expect(lhs).toStrictEqual(rhs);
 	}));
 });
@@ -61,6 +64,7 @@ test("apply: satisfies applicative interchange law", () => {
 		const lhs = Validation.apply(Validation.make.passed(y))(u);
 		const evalY = (f: (n: number) => number) => f(y);
 		const rhs = Validation.apply(u)(Validation.make.passed(evalY));
+
 		expect(lhs).toStrictEqual(rhs);
 	}));
 });
@@ -69,6 +73,7 @@ test("apply: combines Valid function and Valid argument", () => {
 	fc.assert(fc.property(fc.integer(), fc.integer(), (n, delta) => {
 		const vf = Validation.make.passed((x: number) => x + delta);
 		const va = Validation.make.passed(n);
+
 		expect(Validation.apply(va)(vf)).toStrictEqual(Validation.make.passed(n + delta));
 	}));
 });
@@ -78,10 +83,13 @@ test("apply: accumulates errors from both Invalid sides", () => {
 		const vf = Validation.make.failed(e1);
 		const va = Validation.make.failed(e2);
 		const result = Validation.apply(va)(vf);
+
 		expect(Validation.is.failed(result)).toBe(true);
+
 		const errors = Validation.match({ passed: (): readonly unknown[] => [], failed: (errs): readonly unknown[] => errs })(
 			result,
 		);
+
 		expect(errors).toContain(e1);
 		expect(errors).toContain(e2);
 	}));
@@ -113,6 +121,7 @@ test("match: handles all variants without throwing", () => {
 			failed: (errors) => `invalid:${errors.join(",")}`,
 			passed: (x: number) => `valid:${x}`,
 		})(v);
+
 		expectTypeOf(result).toBeString();
 	}));
 });
@@ -156,8 +165,11 @@ test("from.Predicate: always-true gives Valid with original value", () => {
 test("from.Predicate: always-false gives Invalid via onFalse", () => {
 	fc.assert(fc.property(fc.integer(), (n) => {
 		const result = Validation.from.Predicate((_: number) => false, (x) => `bad:${x}`)(n);
+
 		expect(Validation.is.failed(result)).toBe(true);
+
 		const invalid = result as unknown as { errors: string[]; };
+
 		expect(invalid.errors[0]).toBe(`bad:${n}`);
 	}));
 });
@@ -177,8 +189,11 @@ test("struct: combines Valid instances into Valid record", () => {
 test("struct: accumulates errors when Invalid instances provided", () => {
 	fc.assert(fc.property(fc.string(), fc.string(), (e1, e2) => {
 		const result = Validation.struct({ a: Validation.make.failed(e1), b: Validation.make.failed(e2) });
+
 		expect(Validation.is.failed(result)).toBe(true);
+
 		const invalid = result as unknown as { errors: string[]; };
+
 		expect(invalid.errors).toHaveLength(2);
 	}));
 });

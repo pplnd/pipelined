@@ -9,12 +9,14 @@ import { Logged } from "../Logged.ts";
 
 test("make: creates Logged with default empty log", () => {
 	const result = Logged.make(42);
+
 	expect(result.value).toBe(42);
 	expect(result.log).toStrictEqual([]);
 });
 
 test("make: creates Logged with explicit log", () => {
 	const result = Logged.make(42, ["init"]);
+
 	expect(result.value).toBe(42);
 	expect(result.log).toStrictEqual(["init"]);
 });
@@ -34,18 +36,21 @@ test("make: preserves falsy values without corruption", () => {
 
 test("from.entry: creates Logged with one log entry and undefined value", () => {
 	const result = Logged.from.entry("step A");
+
 	expect(result.value).toBeUndefined();
 	expect(result.log).toStrictEqual(["step A"]);
 });
 
 test("from.entry: works with number entry", () => {
 	const result = Logged.from.entry(42);
+
 	expect(result.value).toBeUndefined();
 	expect(result.log).toStrictEqual([42]);
 });
 
 test("from.entry: works with object entry", () => {
 	const result = Logged.from.entry({ code: "AUTH", level: "info" });
+
 	expect(result.value).toBeUndefined();
 	expect(result.log).toStrictEqual([{ code: "AUTH", level: "info" }]);
 });
@@ -57,22 +62,26 @@ test("from.entry: works with object entry", () => {
 test("to.Pair: extracts value and log tuple", () => {
 	const input = Logged.make(10, ["a", "b"]);
 	const [value, log] = Logged.to.Pair(input);
+
 	expect(value).toBe(10);
 	expect(log).toStrictEqual(["a", "b"]);
 });
 
 test("to.Pair: returns empty log for value created via make", () => {
 	const [value, log] = Logged.to.Pair(Logged.make(99));
+
 	expect(value).toBe(99);
 	expect(log).toStrictEqual([]);
 });
 
 test("to.Pair: preserves falsy values", () => {
 	const [zeroVal, zeroLog] = Logged.to.Pair(Logged.make(0, ["zero"]));
+
 	expect(zeroVal).toBe(0);
 	expect(zeroLog).toStrictEqual(["zero"]);
 
 	const [falseVal, falseLog] = Logged.to.Pair(Logged.make(false));
+
 	expect(falseVal).toBe(false);
 	expect(falseLog).toStrictEqual([]);
 });
@@ -83,23 +92,27 @@ test("to.Pair: preserves falsy values", () => {
 
 test("map: transforms value", () => {
 	const result = pipe(Logged.make(5), Logged.map((n) => n * 2));
+
 	expect(result.value).toBe(10);
 });
 
 test("map: does not change log", () => {
 	const initial = Logged.make(5, ["existing"]);
 	const result = pipe(initial, Logged.map((n) => n + 1));
+
 	expect(result.value).toBe(6);
 	expect(result.log).toStrictEqual(["existing"]);
 });
 
 test("map: can change value type", () => {
 	const result = pipe(Logged.make(42), Logged.map((n) => `value: ${n}`));
+
 	expect(result.value).toBe("value: 42");
 });
 
 test("map: preserves falsy results", () => {
 	const result = pipe(Logged.make(10), Logged.map((n) => (n > 5 ? 0 : 1)));
+
 	expect(result.value).toBe(0);
 });
 
@@ -112,6 +125,7 @@ test("map: executes side effect callback", () => {
 			return n * 2;
 		}),
 	);
+
 	expect(called).toBe(true);
 });
 
@@ -122,6 +136,7 @@ test("map: executes side effect callback", () => {
 test("mapLog: transforms each log entry", () => {
 	const initial = Logged.make(100, ["first", "second"]);
 	const result = pipe(initial, Logged.mapLog((entry) => entry.toUpperCase()));
+
 	expect(result.value).toBe(100);
 	expect(result.log).toStrictEqual(["FIRST", "SECOND"]);
 });
@@ -129,6 +144,7 @@ test("mapLog: transforms each log entry", () => {
 test("mapLog: preserves value and empty logs", () => {
 	const initial = Logged.make(42);
 	const result = pipe(initial, Logged.mapLog((entry: string) => entry.toUpperCase()));
+
 	expect(result.value).toBe(42);
 	expect(result.log).toStrictEqual([]);
 });
@@ -136,6 +152,7 @@ test("mapLog: preserves value and empty logs", () => {
 test("mapLog: transforms log entry types", () => {
 	const initial = Logged.make("payload", [1, 2, 3]);
 	const result = pipe(initial, Logged.mapLog((n) => `item_${n}`));
+
 	expect(result.value).toBe("payload");
 	expect(result.log).toStrictEqual(["item_1", "item_2", "item_3"]);
 });
@@ -150,12 +167,14 @@ test("chain: sequences computations and concatenates logs", () => {
 		Logged.chain((n) => pipe(Logged.from.entry("first"), Logged.map(() => n + 1))),
 		Logged.chain((n) => pipe(Logged.from.entry("second"), Logged.map(() => n * 10))),
 	);
+
 	expect(result.value).toBe(20);
 	expect(result.log).toStrictEqual(["first", "second"]);
 });
 
 test("chain: passes value to next computation", () => {
 	const result = pipe(Logged.make(3), Logged.chain((n) => Logged.make(n * 7)));
+
 	expect(result.value).toBe(21);
 	expect(result.log).toStrictEqual([]);
 });
@@ -163,12 +182,14 @@ test("chain: passes value to next computation", () => {
 test("chain: accumulates logs from both sides without type casts", () => {
 	const first = Logged.make(5, ["first-log"]);
 	const result = pipe(first, Logged.chain((n) => Logged.make(n + 1, ["second-log"])));
+
 	expect(result.value).toBe(6);
 	expect(result.log).toStrictEqual(["first-log", "second-log"]);
 });
 
 test("chain: preserves empty log when both sides have empty logs", () => {
 	const result = pipe(Logged.make(1), Logged.chain((n) => Logged.make(n + 1)));
+
 	expect(result.value).toBe(2);
 	expect(result.log).toStrictEqual([]);
 });
@@ -179,6 +200,7 @@ test("chain: preserves falsy intermediate and return values", () => {
 		Logged.chain((n) => Logged.make(n === 0 ? "" : "not-zero", ["checked zero"])),
 		Logged.chain((s) => Logged.make(s.length > 0, ["checked length"])),
 	);
+
 	expect(result.value).toBe(false);
 	expect(result.log).toStrictEqual(["checked zero", "checked length"]);
 });
@@ -191,6 +213,7 @@ test("apply: applies wrapped function to wrapped value", () => {
 	const fn = Logged.make((n: number) => n * 3);
 	const arg = Logged.make(7);
 	const result = pipe(fn, Logged.apply(arg));
+
 	expect(result.value).toBe(21);
 });
 
@@ -198,6 +221,7 @@ test("apply: concatenates logs from function and argument", () => {
 	const fn = Logged.make((n: number) => n * 2, ["fn"]);
 	const arg = Logged.make(5, ["arg"]);
 	const result = pipe(fn, Logged.apply(arg));
+
 	expect(result.value).toBe(10);
 	expect(result.log).toStrictEqual(["fn", "arg"]);
 });
@@ -206,6 +230,7 @@ test("apply: works with falsy arguments", () => {
 	const fn = Logged.make((s: string) => s.length === 0, ["empty-checker"]);
 	const arg = Logged.make("", ["empty-string"]);
 	const result = pipe(fn, Logged.apply(arg));
+
 	expect(result.value).toBe(true);
 	expect(result.log).toStrictEqual(["empty-checker", "empty-string"]);
 });
@@ -223,6 +248,7 @@ test("tap: runs side effect without changing value or log", () => {
 			captured = n;
 		}),
 	);
+
 	expect(captured).toBe(42);
 	expect(result.value).toBe(42);
 	expect(result.log).toStrictEqual(["existing"]);
@@ -236,6 +262,7 @@ test("tap: executes side effect callback", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(true);
 });
 
@@ -248,6 +275,7 @@ test("tapLog: runs side effect on log array without changing value or log", () =
 			entryCount = logs.length;
 		}),
 	);
+
 	expect(entryCount).toBe(3);
 	expect(result.value).toBe("data");
 	expect(result.log).toStrictEqual(["a", "b", "c"]);
@@ -260,12 +288,14 @@ test("tapLog: runs side effect on log array without changing value or log", () =
 test("assignTo: wraps value in accumulator object", () => {
 	const result = pipe(Logged.make(2), Logged.assignTo("a"));
 	const [value, log] = Logged.to.Pair(result);
+
 	expect(value).toStrictEqual({ a: 2 });
 	expect(log).toStrictEqual([]);
 });
 
 test("assignTo: preserves falsy values", () => {
 	const result = pipe(Logged.make(0), Logged.assignTo("count"));
+
 	expect(result.value).toStrictEqual({ count: 0 });
 });
 
@@ -277,6 +307,7 @@ test("assign: accumulates values key-by-key in pipeline", () => {
 		Logged.assign("c", ({ a, b }) => pipe(Logged.from.entry("logged c"), Logged.map(() => a + b))),
 	);
 	const [value, log] = Logged.to.Pair(result);
+
 	expect(value).toStrictEqual({ a: 2, b: 6, c: 8 });
 	expect(log).toStrictEqual(["logged b", "logged c"]);
 });
@@ -288,6 +319,7 @@ test("assign: handles falsy field values", () => {
 		Logged.assign("zero", () => Logged.make(0, ["added zero"])),
 		Logged.assign("flag", () => Logged.make(false, ["added flag"])),
 	);
+
 	expect(result.value).toStrictEqual({ str: "init", zero: 0, flag: false });
 	expect(result.log).toStrictEqual(["added zero", "added flag"]);
 });
@@ -331,6 +363,7 @@ test("pipe: composes in pipeline with entry, map, and mapLog", () => {
 	);
 
 	const [value, log] = Logged.to.Pair(program);
+
 	expect(value).toBe("HELLO");
 	expect(log).toStrictEqual(['[LOG] validated: " hello "', '[LOG] processed: "hello"']);
 });
@@ -343,6 +376,7 @@ test("pipe: accumulates logs across multiple chain steps", () => {
 		Logged.make(0),
 	);
 	const [value, log] = Logged.to.Pair(program);
+
 	expect(value).toBe(3);
 	expect(log).toStrictEqual(["a", "b", "c"]);
 });

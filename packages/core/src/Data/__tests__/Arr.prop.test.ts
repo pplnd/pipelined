@@ -36,6 +36,7 @@ test("uniq: is idempotent", () => {
 test("uniq: contains no duplicate elements", () => {
 	fc.assert(fc.property(fc.array(fc.integer()), (xs) => {
 		const result = Arr.uniq(xs);
+
 		expect(result).toHaveLength(new Set(result).size);
 	}));
 });
@@ -47,6 +48,7 @@ test("uniq: contains no duplicate elements", () => {
 test("filter: all results satisfy predicate", () => {
 	fc.assert(fc.property(fc.array(fc.integer()), fc.integer(), (xs, threshold) => {
 		const p = (x: number) => x > threshold;
+
 		expect(Arr.filter(p)(xs).every(p)).toBe(true);
 	}));
 });
@@ -65,6 +67,7 @@ test("map: preserves composition", () => {
 	fc.assert(fc.property(fc.array(fc.integer()), fc.integer(), fc.integer(), (xs, a, b) => {
 		const f = (x: number) => x + a;
 		const g = (x: number) => x * b;
+
 		expect(Arr.map(f)(Arr.map(g)(xs))).toStrictEqual(Arr.map((x: number) => f(g(x)))(xs));
 	}));
 });
@@ -86,6 +89,7 @@ test("chunksOf: round-trips with flatten", () => {
 test("sortBy: is idempotent", () => {
 	fc.assert(fc.property(fc.array(fc.integer()), (xs) => {
 		const cmp = (a: number, b: number) => a - b;
+
 		expect(Arr.sortBy(cmp)(Arr.sortBy(cmp)(xs))).toStrictEqual(Arr.sortBy(cmp)(xs));
 	}));
 });
@@ -97,6 +101,7 @@ test("sortBy: is idempotent", () => {
 test("splitAt: round-trips to reconstruct array", () => {
 	fc.assert(fc.property(fc.array(fc.integer()), fc.integer(), (xs, n) => {
 		const [before, after] = Arr.splitAt(n)(xs);
+
 		expect([...before, ...after]).toStrictEqual(xs);
 	}));
 });
@@ -142,6 +147,7 @@ test("head: returns Some of first element for non-empty array", () => {
 test("every: implies some for non-empty array", () => {
 	fc.assert(fc.property(fc.array(fc.integer(), { minLength: 1 }), fc.integer(), (xs, threshold) => {
 		const p = (x: number) => x > threshold;
+
 		expect(!Arr.every(p)(xs) || Arr.some(p)(xs)).toBe(true);
 	}));
 });
@@ -153,6 +159,7 @@ test("every: implies some for non-empty array", () => {
 test("reduce: matches native reduce", () => {
 	fc.assert(fc.property(fc.array(fc.integer()), fc.integer(), (xs, init) => {
 		const f = (acc: number, a: number) => acc + a;
+
 		expect(Arr.reduce(init, f)(xs)).toBe(xs.reduce(f, init));
 	}));
 });
@@ -177,6 +184,7 @@ test("partition: preserves all elements across partitions", () => {
 		const [pass, fail] = Arr.partition(p)(xs);
 		const combined = [...pass, ...fail].toSorted((a, b) => a - b);
 		const original = [...xs].toSorted((a, b) => a - b);
+
 		expect(combined).toStrictEqual(original);
 	}));
 });

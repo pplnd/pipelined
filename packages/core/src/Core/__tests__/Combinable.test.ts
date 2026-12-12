@@ -108,16 +108,19 @@ test("array: has empty array as neutral element", () => {
 
 test("maybe: combines two Some values using inner Combinable", () => {
 	const result = Combinable.maybe(Combinable.sum).combine(Maybe.make.some(3))(Maybe.make.some(2));
+
 	expect(result).toStrictEqual(Maybe.make.some(5));
 });
 
 test("maybe: treats None as left neutral element", () => {
 	const result = Combinable.maybe(Combinable.sum).combine(Maybe.make.none())(Maybe.make.some(5));
+
 	expect(result).toStrictEqual(Maybe.make.some(5));
 });
 
 test("maybe: treats None as right neutral element", () => {
 	const result = Combinable.maybe(Combinable.sum).combine(Maybe.make.some(5))(Maybe.make.none());
+
 	expect(result).toStrictEqual(Maybe.make.some(5));
 });
 
@@ -143,6 +146,7 @@ test("combineAll: computes product of number array", () => {
 
 test("combineAll: returns empty element for empty array", () => {
 	const emptyNumbers: readonly number[] = [];
+
 	expect(pipe(emptyNumbers, Combinable.combineAll(Combinable.sum))).toBe(0);
 	expect(pipe(emptyNumbers, Combinable.combineAll(Combinable.product))).toBe(1);
 });
@@ -156,6 +160,7 @@ test("combineAll: works in pipe with Maybe values", () => {
 		[Maybe.make.some(1), Maybe.make.some(2), Maybe.make.some(3)],
 		Combinable.combineAll(Combinable.maybe(Combinable.sum)),
 	);
+
 	expect(result).toStrictEqual(Maybe.make.some(6));
 });
 
@@ -165,7 +170,9 @@ test("struct: combines record structures by field combinables", () => {
 	const Stats = Combinable.struct({ count: Combinable.sum, tags: Combinable.array<string>() });
 
 	expect(Stats.empty).toStrictEqual({ count: 0, tags: [] });
+
 	const res = Stats.combine({ count: 5, tags: ["b"] })({ count: 10, tags: ["a"] });
+
 	expect(res).toStrictEqual({ count: 15, tags: ["a", "b"] });
 });
 
@@ -174,6 +181,7 @@ test("struct: ignores prototype properties on fields definition", () => {
 	const fields = Object.create(proto);
 	fields.count = Combinable.sum;
 	const structCombinable = Combinable.struct(fields);
+
 	expect(structCombinable.empty).toStrictEqual({ count: 0 });
 	expect(structCombinable.combine({ count: 5 })({ count: 10 })).toStrictEqual({ count: 15 });
 });
@@ -190,6 +198,7 @@ test("combineAll: executes side effects during combination", () => {
 		},
 	};
 	pipe([1, 2], Combinable.combineAll(custom));
+
 	expect(called).toBe(true);
 });
 
@@ -203,5 +212,6 @@ test("combineAll: does not execute side effects on empty array", () => {
 		},
 	};
 	pipe([], Combinable.combineAll(custom));
+
 	expect(called).toBe(false);
 });

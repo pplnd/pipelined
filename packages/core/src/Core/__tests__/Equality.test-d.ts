@@ -9,25 +9,30 @@ test("primitive instances: infers exact Equality types", () => {
 	expectTypeOf(Equality.date).toEqualTypeOf<Equality<Date>>();
 
 	const arrEq = Equality.array(Equality.number);
+
 	expectTypeOf(arrEq).toEqualTypeOf<Equality<readonly number[]>>();
 });
 
 test("by and and: preserves and adapts equality types in pipelines", () => {
 	type User = { id: string; age: number; };
 	const byId = pipe(Equality.string, Equality.by((u: User) => u.id));
+
 	expectTypeOf(byId).toEqualTypeOf<Equality<User>>();
 
 	const byAge = pipe(Equality.number, Equality.by((u: User) => u.age));
 	const combined = pipe(byId, Equality.and(byAge));
+
 	expectTypeOf(combined).toEqualTypeOf<Equality<User>>();
 });
 
 test("struct and tuple: infers composite structured equality types", () => {
 	type Product = { id: string; price: number; inStock: boolean; };
 	const prodEq = Equality.struct<Product>({ id: Equality.string, price: Equality.number, inStock: Equality.boolean });
+
 	expectTypeOf(prodEq).toEqualTypeOf<Equality<Product>>();
 
 	const pairEq = Equality.tuple(Equality.string, Equality.number);
+
 	expectTypeOf(pairEq).toEqualTypeOf<Equality<[string, number]>>();
 });
 
@@ -38,6 +43,7 @@ test("struct: accepts interface-typed records", () => {
 	}
 
 	const productEq = Equality.struct<Product>({ id: Equality.string, price: Equality.number });
+
 	expectTypeOf(productEq).toEqualTypeOf<Equality<Product>>();
 });
 
@@ -57,5 +63,6 @@ test("and: accepts a subtype equality followed by a supertype equality", () => {
 	type Employee = Person & { readonly salary: number; };
 	const bySalary: Equality<Employee> = (a, b) => a.salary === b.salary;
 	const byName: Equality<Person> = (a, b) => a.name === b.name;
+
 	expectTypeOf(pipe(bySalary, Equality.and(byName))).toEqualTypeOf<Equality<Employee>>();
 });

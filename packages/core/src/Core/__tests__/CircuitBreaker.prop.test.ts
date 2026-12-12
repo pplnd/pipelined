@@ -39,8 +39,11 @@ test("property: failures reaching or exceeding threshold trip to Open state", as
 				}
 
 				const state = breaker.state();
+
 				expect(CircuitBreaker.is.open(state)).toBe(true);
+
 				assert(state.kind === "Open");
+
 				expect(state.lastError).toBe(`err_${failureThreshold - 1}`);
 			},
 		),
@@ -60,10 +63,12 @@ test("property: reset() idempotency returns state to Closed(0) from any state", 
 				}
 
 				breaker.reset();
+
 				expect(breaker.state()).toStrictEqual({ kind: "Closed", failures: 0 });
 
 				// Multiple resets are idempotent
 				breaker.reset();
+
 				expect(breaker.state()).toStrictEqual({ kind: "Closed", failures: 0 });
 			},
 		),

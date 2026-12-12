@@ -26,11 +26,13 @@ test("identity: returns undefined unchanged", () => {
 
 test("identity: returns object by same reference", () => {
 	const obj = { name: "Alice" };
+
 	expect(identity(obj)).toBe(obj);
 });
 
 test("identity: returns array by same reference", () => {
 	const arr = [1, 2, 3];
+
 	expect(identity(arr)).toBe(arr);
 });
 
@@ -38,23 +40,27 @@ test("identity: returns array by same reference", () => {
 
 test("constant: always returns the same value", () => {
 	const always42 = constant(42);
+
 	expect(always42()).toBe(42);
 	expect(always42()).toBe(42);
 });
 
 test("constant: always returns the same string", () => {
 	const alwaysHello = constant("hello");
+
 	expect(alwaysHello()).toBe("hello");
 });
 
 test("constant: returns same object reference", () => {
 	const obj = { name: "Alice" };
 	const alwaysObj = constant(obj);
+
 	expect(alwaysObj()).toBe(obj);
 });
 
 test("constant: fills arrays when used with map", () => {
 	const result = [1, 2, 3].map(constant("x"));
+
 	expect(result).toStrictEqual(["x", "x", "x"]);
 });
 
@@ -118,6 +124,7 @@ test("once: caches falsy results correctly", () => {
 		callCount++;
 		return 0;
 	});
+
 	expect(returnZero()).toBe(0);
 	expect(returnZero()).toBe(0);
 	expect(callCount).toBe(1);
@@ -127,6 +134,7 @@ test("once: caches falsy results correctly", () => {
 		callCount2++;
 		return false;
 	});
+
 	expect(returnFalse()).toBe(false);
 	expect(returnFalse()).toBe(false);
 	expect(callCount2).toBe(1);
@@ -136,6 +144,7 @@ test("once: caches falsy results correctly", () => {
 		callCount3++;
 		return null;
 	});
+
 	expect(returnNull()).toBeNull();
 	expect(returnNull()).toBeNull();
 	expect(callCount3).toBe(1);
@@ -146,11 +155,13 @@ test("once: caches falsy results correctly", () => {
 test("tuple: converts multi-argument function into tuple function", () => {
 	const add = (a: number, b: number) => a + b;
 	const addTuple = tuple(add);
+
 	expect(addTuple([2, 3])).toBe(5);
 });
 
 test("untuple: converts tuple function into multi-argument function", () => {
 	const addTuple = ([a, b]: readonly [number, number]) => a + b;
 	const add = untuple(addTuple);
+
 	expect(add(2, 3)).toBe(5);
 });

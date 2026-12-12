@@ -19,6 +19,7 @@ test("by and thenBy: preserves and adapts ordering types in pipelines", () => {
 	expectTypeOf(bySalary).toEqualTypeOf<Ordering<Employee>>();
 
 	const composite = pipe(byName, Ordering.thenBy(bySalary));
+
 	expectTypeOf(composite).toEqualTypeOf<Ordering<Employee>>();
 });
 
@@ -28,9 +29,11 @@ test("byFields and tuple: infers composite ordering types", () => {
 	const bySalary = pipe(Ordering.number, Ordering.by((e: Employee) => e.salary));
 
 	const byFields = Ordering.byFields([byName, bySalary]);
+
 	expectTypeOf(byFields).toEqualTypeOf<Ordering<Employee>>();
 
 	const tupleOrd = Ordering.tuple(Ordering.string, Ordering.number);
+
 	expectTypeOf(tupleOrd).toEqualTypeOf<Ordering<[string, number]>>();
 });
 
@@ -50,5 +53,6 @@ test("thenBy: accepts a subtype ordering followed by a supertype ordering", () =
 	type Employee = Person & { readonly salary: number; };
 	const bySalary: Ordering<Employee> = (a, b) => a.salary - b.salary;
 	const byName: Ordering<Person> = (a, b) => a.name.localeCompare(b.name);
+
 	expectTypeOf(pipe(bySalary, Ordering.thenBy(byName))).toEqualTypeOf<Ordering<Employee>>();
 });

@@ -16,6 +16,7 @@ const fromPromise = <A>(f: (signal?: AbortSignal) => Promise<A>): Task<A> => (si
 
 test("make: resolves to given value", async () => {
 	const result = await Task.make(42)();
+
 	expect(result).toBe(42);
 });
 
@@ -29,28 +30,35 @@ test("tryCatch: does not execute until called", async () => {
 		executed = true;
 		return Promise.resolve(1);
 	}, { onError: () => 0 });
+
 	expect(executed).toBe(false);
+
 	await task();
+
 	expect(executed).toBe(true);
 });
 
 test("tryCatch: traps rejections and resolves to fallback value", async () => {
 	const taskSuccess = Task.tryCatch(() => Promise.resolve(42), { onError: () => 0 });
 	const okVal = await taskSuccess();
+
 	expect(okVal).toBe(42);
 
 	const taskFail = Task.tryCatch(() => Promise.reject(new Error("network error")), { onError: () => 0 });
 	const fallbackVal = await taskFail();
+
 	expect(fallbackVal).toBe(0);
 });
 
 test("tryCatch: widens return type when fallback returns alternative sentinel type", async () => {
 	const taskSuccess = Task.tryCatch(() => Promise.resolve(42), { onError: () => "error" });
 	const okVal = await taskSuccess();
+
 	expect(okVal).toBe(42);
 
 	const taskFail = Task.tryCatch(() => Promise.reject(new Error("network error")), { onError: () => "error" });
 	const fallbackVal = await taskFail();
+
 	expect(fallbackVal).toBe("error");
 });
 
@@ -60,16 +68,19 @@ test("tryCatch: widens return type when fallback returns alternative sentinel ty
 
 test("map: transforms resolved value", async () => {
 	const result = await pipe(Task.make(5), Task.map((n: number) => n * 2))();
+
 	expect(result).toBe(10);
 });
 
 test("map: can change type", async () => {
 	const result = await pipe(Task.make(42), Task.map((n: number) => `num: ${n}`))();
+
 	expect(result).toBe("num: 42");
 });
 
 test("map: chains multiple transformations", async () => {
 	const result = await pipe(Task.make(2), Task.map((n: number) => n + 3), Task.map((n: number) => n * 10))();
+
 	expect(result).toBe(50);
 });
 
@@ -80,6 +91,7 @@ test("map: chains multiple transformations", async () => {
 test("chain: sequences async computations", async () => {
 	const double = (n: number): Task<number> => Task.make(n * 2);
 	const result = await pipe(Task.make(5), Task.chain(double))();
+
 	expect(result).toBe(10);
 });
 
@@ -87,6 +99,7 @@ test("chain: creates new Tasks based on previous result", async () => {
 	const fetchById = (id: number): Task<string> => Task.make(`item-${id}`);
 
 	const result = await pipe(Task.make(42), Task.chain(fetchById))();
+
 	expect(result).toBe("item-42");
 });
 
@@ -96,6 +109,7 @@ test("chain: composes multiple async steps", async () => {
 		Task.chain((n: number) => Task.make(n + 1)),
 		Task.chain((n: number) => Task.make(n * 10)),
 	)();
+
 	expect(result).toBe(20);
 });
 
@@ -106,6 +120,7 @@ test("chain: composes multiple async steps", async () => {
 test("apply: applies function to value", async () => {
 	const add = (a: number) => (b: number) => a + b;
 	const result = await pipe(Task.make(add), Task.apply(Task.make(5)), Task.apply(Task.make(3)))();
+
 	expect(result).toBe(8);
 });
 
@@ -128,6 +143,7 @@ test("apply: runs Tasks in parallel", async () => {
 test("apply: works with single-argument function", async () => {
 	const double = (n: number) => n * 2;
 	const result = await pipe(Task.make(double), Task.apply(Task.make(7)))();
+
 	expect(result).toBe(14);
 });
 
@@ -143,6 +159,7 @@ test("tap: executes side effect and returns original value", async () => {
 			sideEffect = n;
 		}),
 	)();
+
 	expect(sideEffect).toBe(5);
 	expect(result).toBe(5);
 });
@@ -155,6 +172,7 @@ test("tap: does not alter resolved value", async () => {
 		}),
 		Task.map((s: string) => s.toUpperCase()),
 	)();
+
 	expect(result).toBe("HELLO");
 });
 
@@ -164,11 +182,13 @@ test("tap: does not alter resolved value", async () => {
 
 test("all: runs multiple Tasks in parallel and collects results", async () => {
 	const result = await Task.all([Task.make(1), Task.make("two"), Task.make(true)] as const)();
+
 	expect(result).toStrictEqual([1, "two", true]);
 });
 
 test("all: returns empty array for empty input", async () => {
 	const result = await Task.all([] as const)();
+
 	expect(result).toStrictEqual([]);
 });
 
@@ -177,6 +197,7 @@ test("all: preserves order regardless of completion time", async () => {
 	const fast = fromPromise(() => new Promise<string>((resolve) => setTimeout(() => resolve("fast"), 10)));
 
 	const result = await Task.all([slow, fast] as const)();
+
 	expect(result).toStrictEqual(["slow", "fast"]);
 });
 
@@ -225,6 +246,7 @@ test("all: preserves order when concurrency option is provided", async () => {
 	const t3 = fromPromise(() => new Promise<string>((resolve) => setTimeout(() => resolve("medium"), 20)));
 
 	const result = await Task.all([t1, t2, t3] as const, { concurrency: 2 })();
+
 	expect(result).toStrictEqual(["slow", "fast", "medium"]);
 });
 
@@ -260,8 +282,10 @@ test("all: forwards abort signal to every task", async () => {
 	};
 	for (const options of [undefined, { concurrency: 1 }]) {
 		const result = await Task.all([task, task], options)(controller.signal);
+
 		expect(result).toStrictEqual([42, 42]);
 	}
+
 	expect(signals).toHaveLength(4);
 	expect(signals.every((s) => s?.aborted)).toBe(true);
 });
@@ -281,11 +305,13 @@ test("delay: delays execution of Task", async () => {
 
 test("delay: handles 0ms delay", async () => {
 	const result = await pipe(Task.make("instant"), Task.delay(Duration.milliseconds(0)))();
+
 	expect(result).toBe("instant");
 });
 
 test("delay: preserves value after delay", async () => {
 	const result = await pipe(Task.make(5), Task.delay(Duration.milliseconds(30)), Task.map((n: number) => n * 2))();
+
 	expect(result).toBe(10);
 });
 
@@ -300,6 +326,7 @@ test("pipe: composes well in a pipeline", async () => {
 		Task.chain((n: number) => Task.make(n + 1)),
 		Task.map((n: number) => `result: ${n}`),
 	)();
+
 	expect(result).toBe("result: 11");
 });
 
@@ -312,6 +339,7 @@ test("lazy: only executes when invoked", () => {
 			return _n;
 		}),
 	);
+
 	// Task not invoked yet
 	expect(executed).toBe(false);
 	// Clean up: don't actually invoke it
@@ -325,6 +353,7 @@ test("race: resolves with fastest Task", async () => {
 	const fast = fromPromise<string>(() => new Promise((r) => setTimeout(() => r("fast"), 10)));
 	const slow = fromPromise<string>(() => new Promise((r) => setTimeout(() => r("slow"), 100)));
 	const result = await Task.race([fast, slow])();
+
 	expect(result).toBe("fast");
 });
 
@@ -332,6 +361,7 @@ test("race: resolves immediately when resolved Task is included", async () => {
 	const immediate = Task.make("immediate");
 	const slow = fromPromise<string>(() => new Promise((r) => setTimeout(() => r("slow"), 100)));
 	const result = await Task.race([slow, immediate])();
+
 	expect(result).toBe("immediate");
 });
 
@@ -339,11 +369,13 @@ test("race: resolves with fastest Task across heterogeneous task types", async (
 	const numTask = fromPromise<number>(() => new Promise((r) => setTimeout(() => r(42), 20)));
 	const strTask = fromPromise<string>(() => new Promise((r) => setTimeout(() => r("fast"), 5)));
 	const result = await Task.race([numTask, strTask])();
+
 	expect(result).toBe("fast");
 });
 
 test("race: resolves to value with single Task", async () => {
 	const result = await Task.race([Task.make(42)])();
+
 	expect(result).toBe(42);
 });
 
@@ -353,15 +385,19 @@ test("race: starts all Tasks immediately in parallel", async () => {
 	const t2 = fromPromise<number>(() => new Promise((r) => setTimeout(() => r(2), 10)));
 	const result = await Task.race([t1, t2])();
 	const elapsed = Date.now() - start;
+
 	expect(result).toBe(2);
 	expect(elapsed).toBeLessThan(45); // would be ~50ms if sequential
 });
 
 test("race: returns Task that never resolves for empty array", () => {
 	const task = Task.race<number>([]);
+
 	expect(task).toBeTypeOf("function");
+
 	// Invoke to cover the never-resolving branch; it is intentionally not awaited.
 	const deferred = task();
+
 	expect(deferred).toBeDefined();
 });
 
@@ -381,6 +417,7 @@ test("race: aborts all subtasks when already-aborted outer signal is passed", as
 			});
 		});
 	const result = await Task.race([makeTask(1), makeTask(2)])(controller.signal);
+
 	expect([1, 2]).toContain(result);
 	expect(seen).toHaveLength(2);
 	expect(seen.every((s) => s.aborted)).toBe(true);
@@ -403,6 +440,7 @@ test("race: aborts remaining subtasks when outer signal aborts mid-flight", asyn
 	const running = Task.race([makeTask(1), makeTask(2)])(controller.signal);
 	setTimeout(() => controller.abort(), 10);
 	const result = await running;
+
 	expect([1, 2]).toContain(result);
 	expect(seen.every((s) => s.aborted)).toBe(true);
 });
@@ -416,6 +454,7 @@ test("timeout: returns Ok when task resolves before timeout", async () => {
 		Task.make(42),
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(100), onTimeout: () => "timed out" })),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
@@ -425,6 +464,7 @@ test("timeout: returns Err when task exceeds timeout", async () => {
 		slow,
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timed out" })),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Err", error: "timed out" });
 });
 
@@ -435,6 +475,7 @@ test("timeout: uses onTimeout return value as error", async () => {
 		slow,
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => error })),
 	)();
+
 	expect(result).toStrictEqual({ kind: "Err", error });
 });
 
@@ -449,6 +490,7 @@ test("timeout: returns the deadline error when abort completes the inner task", 
 		task,
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(1), onTimeout: () => "deadline" })),
 	)();
+
 	expect(result).toStrictEqual(Result.make.err("deadline"));
 });
 
@@ -463,12 +505,14 @@ test("repeat: runs task the given number of times", async () => {
 		return Promise.resolve(calls);
 	});
 	const result = await pipe(task, Task.repeat({ times: 3 }))();
+
 	expect(result).toStrictEqual([1, 2, 3]);
 	expect(calls).toBe(3);
 });
 
 test("repeat: runs once and returns single-element array when times is 1", async () => {
 	const result = await pipe(Task.make(42), Task.repeat({ times: 1 }))();
+
 	expect(result).toStrictEqual([42]);
 });
 
@@ -479,6 +523,7 @@ test("repeat: returns empty array without running when times is 0", async () => 
 		return Promise.resolve(42);
 	});
 	const result = await pipe(task, Task.repeat({ times: 0 }))();
+
 	expect(result).toStrictEqual([]);
 	expect(calls).toBe(0);
 });
@@ -487,6 +532,7 @@ test("repeat: collects results in order", async () => {
 	let n = 0;
 	const task = fromPromise(() => Promise.resolve(n++));
 	const result = await pipe(task, Task.repeat({ times: 4 }))();
+
 	expect(result).toStrictEqual([0, 1, 2, 3]);
 });
 
@@ -494,6 +540,7 @@ test("repeat: inserts delay between runs but not after last", async () => {
 	const start = Date.now();
 	await pipe(Task.make(1), Task.repeat({ times: 3, every: Duration.milliseconds(30) }))();
 	const elapsed = Date.now() - start;
+
 	// 3 runs = 2 delays = ~60ms; allow generous bounds
 	expect(elapsed).toBeGreaterThanOrEqual(50);
 	expect(elapsed).toBeLessThan(120);
@@ -510,6 +557,7 @@ test("poll: returns immediately when predicate holds on first run", async () => 
 		return Promise.resolve(42);
 	});
 	const result = await pipe(task, Task.poll({ until: (n) => n === 42 }))();
+
 	expect(result).toBe(42);
 	expect(calls).toBe(1);
 });
@@ -521,6 +569,7 @@ test("poll: keeps running until predicate holds", async () => {
 		return Promise.resolve(calls);
 	});
 	const result = await pipe(task, Task.poll({ until: (n) => n === 3 }))();
+
 	expect(result).toBe(3);
 	expect(calls).toBe(3);
 });
@@ -530,6 +579,7 @@ test("poll: returns value that satisfied predicate", async () => {
 	let i = 0;
 	const task = fromPromise(() => Promise.resolve(values[i++]));
 	const result = await pipe(task, Task.poll({ until: (s) => s === "stop" }))();
+
 	expect(result).toBe("stop");
 });
 
@@ -542,6 +592,7 @@ test("poll: inserts a wait between runs", async () => {
 	const start = Date.now();
 	await pipe(task, Task.poll({ until: (n) => n === 3, every: Duration.milliseconds(30) }))();
 	const elapsed = Date.now() - start;
+
 	// 3 runs = 2 delays = ~60ms
 	expect(elapsed).toBeGreaterThanOrEqual(50);
 	expect(elapsed).toBeLessThan(120);
@@ -551,6 +602,7 @@ test("poll: stops after attempts even if predicate never holds", async () => {
 	let count = 0;
 	const task = Task.from.sync(() => ++count);
 	const result = await pipe(task, Task.poll({ until: (n) => n > 100, attempts: 3 }))();
+
 	expect(result).toBe(3);
 	expect(count).toBe(3);
 });
@@ -564,6 +616,7 @@ test("poll: stops when signal aborts during a run", async () => {
 		return Promise.resolve(count);
 	});
 	const result = await pipe(task, Task.poll({ until: (n) => n > 100 }))(controller.signal);
+
 	expect(result).toBe(2);
 	expect(count).toBe(2);
 });
@@ -580,6 +633,7 @@ test("from: receives AbortSignal from call site", async () => {
 		return Promise.resolve(1);
 	});
 	await task(controller.signal);
+
 	expect(receivedSignal).toBe(controller.signal);
 });
 
@@ -590,6 +644,7 @@ test("from: receives undefined when called without signal", async () => {
 		return Promise.resolve(1);
 	});
 	await task();
+
 	expect(receivedSignal).toBeUndefined();
 });
 
@@ -601,6 +656,7 @@ test("map: threads signal to inner task", async () => {
 		return Promise.resolve(1);
 	});
 	await pipe(base, Task.map((n: number) => n * 2))(controller.signal);
+
 	expect(receivedSignal).toBe(controller.signal);
 });
 
@@ -617,6 +673,7 @@ test("chain: threads signal to both tasks", async () => {
 			return Promise.resolve(n + 1);
 		});
 	await pipe(t1, Task.chain(t2))(controller.signal);
+
 	expect(signals).toStrictEqual([controller.signal, controller.signal]);
 });
 
@@ -634,6 +691,7 @@ test("timeout: aborts inner task when deadline fires", async () => {
 		slow,
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timed out" })),
 	)();
+
 	expect(innerSignal?.aborted).toBe(true);
 });
 
@@ -652,6 +710,7 @@ test("timeout: wires outer signal to inner task", async () => {
 	// Abort via the outer signal before the deadline
 	outerController.abort();
 	await running;
+
 	expect(innerSignal?.aborted).toBe(true);
 });
 
@@ -661,6 +720,7 @@ test("timeout: wires outer signal to inner task", async () => {
 
 test("abortable: returns a task and an abort function", () => {
 	const { task, abort } = Task.abortable(() => Promise.resolve(42));
+
 	expect(task).toBeTypeOf("function");
 	expect(abort).toBeTypeOf("function");
 });
@@ -672,14 +732,18 @@ test("abortable: cleans up the outer listener if the factory throws synchronousl
 		innerSignal = signal;
 		throw new Error("factory failed");
 	});
+
 	expect(() => task(controller.signal)).toThrow("factory failed");
+
 	controller.abort();
+
 	expect(innerSignal?.aborted).toBe(false);
 });
 
 test("abortable: resolves normally when not aborted", async () => {
 	const { task } = Task.abortable(() => Promise.resolve(42));
 	const result = await task();
+
 	expect(result).toBe(42);
 });
 
@@ -690,6 +754,7 @@ test("abortable: passes controller signal to factory", async () => {
 		return Promise.resolve(1);
 	});
 	await task();
+
 	expect(receivedSignal).toBeInstanceOf(AbortSignal);
 });
 
@@ -702,6 +767,7 @@ test("abortable: abort cancels signal passed to factory", async () => {
 	});
 	task(); // start but don't await
 	abort();
+
 	expect(capturedSignal?.aborted).toBe(true);
 });
 
@@ -715,6 +781,7 @@ test("abortable: wires outer signal to internal controller", async () => {
 	});
 	task(outerController.signal); // start but don't await
 	outerController.abort();
+
 	expect(capturedSignal?.aborted).toBe(true);
 });
 
@@ -727,6 +794,7 @@ test("abortable: aborts inner controller immediately when outer signal is alread
 		return Promise.resolve(1);
 	});
 	task(outerController.signal);
+
 	expect(capturedSignal?.aborted).toBe(true);
 });
 
@@ -746,6 +814,7 @@ test("abortable: abort cancels current call but next call starts fresh", async (
 
 	// Second call should work normally
 	const second = await task();
+
 	expect(second).toBe(2);
 });
 
@@ -796,6 +865,7 @@ test("abortable: re-entrant restart inside an abort listener keeps the newest ca
 	if (thirdDeferred === undefined) { throw new Error("expected a re-entrant task"); }
 
 	abort();
+
 	expect(signals[1].aborted).toBe(true);
 
 	await first;
@@ -816,6 +886,7 @@ test("timeout: removes outer signal listener after normal completion", async () 
 	)(outerController.signal);
 	// Task completed before the deadline — listener should have been removed
 	outerController.abort();
+
 	expect(innerSignal?.aborted).toBe(false);
 });
 
@@ -827,6 +898,7 @@ test("timeout: keeps the deadline after external cancellation when the task igno
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timed out" })),
 	)(controller.signal);
 	controller.abort();
+
 	await expect(Deferred.to.Promise(outcome)).resolves.toStrictEqual({ kind: "Err", error: "timed out" });
 });
 
@@ -840,24 +912,30 @@ test("from.sync: does not call f until task is called", async () => {
 		called = true;
 		return 42;
 	});
+
 	expect(called).toBe(false);
+
 	await t();
+
 	expect(called).toBe(true);
 });
 
 test("from.sync: resolves to return value of f", async () => {
 	const t = Task.from.sync(() => "hello");
+
 	await expect(t()).resolves.toBe("hello");
 });
 
 test("from.sync: composes with map in pipeline", async () => {
 	const result = await pipe(Task.from.sync(() => 5), Task.map((n) => n * 2))();
+
 	expect(result).toBe(10);
 });
 
 test("from.sync: re-evaluates f on each call", async () => {
 	let count = 0;
 	const t = Task.from.sync(() => ++count);
+
 	await expect(t()).resolves.toBe(1);
 	await expect(t()).resolves.toBe(2);
 });
@@ -869,6 +947,7 @@ test("from.sync: re-evaluates f on each call", async () => {
 test("run: executes task and resolves with value", async () => {
 	const task: Task<number> = () => Deferred.from.Promise(Promise.resolve(42));
 	const result = await pipe(task, Task.run());
+
 	expect(result).toBe(42);
 });
 
@@ -880,12 +959,14 @@ test("run: passes signal to task", async () => {
 		return Deferred.from.Promise(Promise.resolve());
 	};
 	await pipe(task, Task.run(controller.signal));
+
 	expect(receivedSignal).toBe(controller.signal);
 });
 
 test("run: works without signal", async () => {
 	const task: Task<string> = () => Deferred.from.Promise(Promise.resolve("ok"));
 	const result = await pipe(task, Task.run());
+
 	expect(result).toBe("ok");
 });
 
@@ -921,6 +1002,7 @@ test("repeat: resolves early with accumulated results if aborted", async () => {
 	setTimeout(() => controller.abort(), 75);
 
 	const result = await repeated(controller.signal);
+
 	expect(result).toStrictEqual([1, 2]);
 });
 
@@ -937,6 +1019,7 @@ test("poll: resolves early with last value if aborted", async () => {
 	setTimeout(() => controller.abort(), 75);
 
 	const result = await repeated(controller.signal);
+
 	expect(result).toBe(2);
 });
 
@@ -945,6 +1028,7 @@ test("delay: resolves immediately when signal is already aborted", async () => {
 	controller.abort();
 	const start = Date.now();
 	const result = await pipe(Task.make(42), Task.delay(Duration.milliseconds(500)))(controller.signal);
+
 	expect(result).toBe(42);
 	expect(Date.now() - start).toBeLessThan(100);
 });
@@ -961,6 +1045,7 @@ test("timeout: aborts inner task when outer signal is already aborted", async ()
 		task,
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(500), onTimeout: () => "timed out" })),
 	)(controller.signal);
+
 	expect(innerSignal?.aborted).toBe(true);
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
@@ -972,6 +1057,7 @@ test("timeout: aborts inner task when outer signal is already aborted", async ()
 test("tryCatch: accepts a Deferred (Thenable) directly", async () => {
 	const task = Task.tryCatch(() => Deferred.from.Promise(Promise.resolve(99)), { onError: () => 0 });
 	const res = await task();
+
 	expect(res).toBe(99);
 });
 
@@ -981,6 +1067,7 @@ test("all: preserves tuple element types for heterogeneous task literals", async
 
 	const combined = Task.all([tNum, tStr]);
 	const result = await combined();
+
 	expect(result).toStrictEqual([42, "hello"]);
 });
 
@@ -988,6 +1075,7 @@ test("all: preserves tuple element types for heterogeneous task literals", async
 
 test("assignTo: wraps value in accumulator object", async () => {
 	const result = await pipe(Task.make(2), Task.assignTo("a"))();
+
 	expect(result).toStrictEqual({ a: 2 });
 });
 
@@ -1000,6 +1088,7 @@ test("assign: accumulates values key-by-key in pipeline", async () => {
 		Task.assign("b", ({ a }) => Task.make(a * 3)),
 		Task.assign("c", ({ a, b }) => Task.make(a + b)),
 	)();
+
 	expect(result).toStrictEqual({ a: 2, b: 6, c: 8 });
 });
 
@@ -1028,6 +1117,7 @@ test("withProgress: calls progress callback with 0 and 1", async () => {
 	const task = pipe(Task.make(42), Task.withProgress((ratio) => progress.push(ratio)));
 
 	const res = await task();
+
 	expect(res).toBe(42);
 	expect(progress).toStrictEqual([0, 1]);
 });
@@ -1038,7 +1128,9 @@ test("withLabel: attaches read-only label property to task function", async () =
 	const task = pipe(Task.make(100), Task.withLabel("myCustomTask"));
 
 	expect(task.label).toBe("myCustomTask");
+
 	const res = await task();
+
 	expect(res).toBe(100);
 });
 
@@ -1049,18 +1141,21 @@ test("withLabel: attaches read-only label property to task function", async () =
 test("Result: is structurally equivalent to Task<Result<E, A>>", async () => {
 	const okTask = Task.Result.make.ok(42);
 	const res = await okTask();
+
 	expect(res).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
 test("Maybe: is structurally equivalent to Task<Maybe<A>>", async () => {
 	const someTask = Task.Maybe.make.some("hello");
 	const res = await someTask();
+
 	expect(res).toStrictEqual({ kind: "Some", value: "hello" });
 });
 
 test("Validation: is structurally equivalent to Task<Validation<E, A>>", async () => {
 	const passedTask = Task.Validation.make.passed(true);
 	const res = await passedTask();
+
 	expect(res).toStrictEqual({ kind: "Passed", value: true });
 });
 
@@ -1072,6 +1167,7 @@ test("withProgress: preserves generic type inference in curried pipeline", async
 	const progress: number[] = [];
 	const task = pipe(Task.make(42), Task.withProgress((ratio) => progress.push(ratio)));
 	const result = await task();
+
 	expect(result).toBe(42);
 	expect(progress).toStrictEqual([0, 1]);
 });
@@ -1091,6 +1187,7 @@ test("all: forwards signal to queued tasks even when abort happens during execut
 		}),
 	];
 	const result = await Task.all(tasks, { concurrency: 1 })(controller.signal);
+
 	expect(executedCount).toBe(2);
 	expect(result).toStrictEqual([1, 2]);
 });
@@ -1099,6 +1196,7 @@ test("repeat: exits wait immediately if signal is already aborted", async () => 
 	const controller = new AbortController();
 	controller.abort();
 	const result = await pipe(Task.make(1), Task.repeat({ times: 3, every: Duration.seconds(10) }))(controller.signal);
+
 	expect(result).toStrictEqual([]);
 });
 
@@ -1108,11 +1206,13 @@ test("poll: exits wait immediately if signal is already aborted", async () => {
 	const result = await pipe(Task.make(1), Task.poll({ until: (n) => n === 10, every: Duration.seconds(10) }))(
 		controller.signal,
 	);
+
 	expect(result).toBe(1);
 });
 
 test("assign: safely handles __proto__ property without prototype pollution", async () => {
 	const res = await pipe(Task.make({ a: 1 }), Task.assign("__proto__", () => Task.make({ polluted: true })))();
+
 	expect(Object.hasOwn(res, "__proto__")).toBe(true);
 	expect("polluted" in {}).toBe(false);
 });
@@ -1133,12 +1233,14 @@ test("repeat: clamps non-finite times (NaN) to empty array and truncates positiv
 	});
 
 	const nanResult = await pipe(nanTask, Task.repeat({ times: Number.NaN }))(controller.signal);
+
 	expect(nanCalls).toBe(0);
 	expect(nanResult).toStrictEqual([]);
 
 	let floatCalls = 0;
 	const floatTask = fromPromise(() => Promise.resolve(++floatCalls));
 	const floatResult = await pipe(floatTask, Task.repeat({ times: 2.5 }))();
+
 	expect(floatCalls).toBe(2);
 	expect(floatResult).toStrictEqual([1, 2]);
 });
@@ -1147,12 +1249,14 @@ test("poll: treats any value that is not a positive integer as one attempt", asy
 	let nanCalls = 0;
 	const nanTask = fromPromise(() => Promise.resolve(++nanCalls));
 	const nanResult = await pipe(nanTask, Task.poll({ until: (n) => n >= 5, attempts: Number.NaN }))();
+
 	expect(nanCalls).toBe(1);
 	expect(nanResult).toBe(1);
 
 	let floatCalls = 0;
 	const floatTask = fromPromise(() => Promise.resolve(++floatCalls));
 	const floatResult = await pipe(floatTask, Task.poll({ until: () => false, attempts: 2.7 }))();
+
 	expect(floatCalls).toBe(1);
 	expect(floatResult).toBe(1);
 });
@@ -1166,14 +1270,17 @@ test("abortable: removes outerSignal listener on completion and clears finished 
 	});
 
 	const value = await task(outerController.signal);
+
 	expect(value).toBe(42);
 	expect(capturedSignal?.aborted).toBe(false);
 
 	// Aborting after completion should not abort the already-settled inner signal
 	abort();
+
 	expect(capturedSignal?.aborted).toBe(false);
 
 	outerController.abort();
+
 	expect(capturedSignal?.aborted).toBe(false);
 });
 
@@ -1239,6 +1346,7 @@ test("abortable: superseding call removes the previous outer listener", async ()
 	await expect(first).resolves.toBe(-1);
 
 	outerController.abort();
+
 	await expect(second).resolves.toBe(-1);
 
 	// Both the fired once-listener and the completion cleanup leave no listeners behind.

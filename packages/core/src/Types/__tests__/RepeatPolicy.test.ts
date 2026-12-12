@@ -4,6 +4,7 @@ import { RepeatPolicy } from "../RepeatPolicy.ts";
 
 test("spacing: repeats exactly `every` after each settled attempt", () => {
 	const policy = RepeatPolicy.spacing({ every: Duration.milliseconds(100) });
+
 	expect(Duration.to.milliseconds(policy.getDelay({ tick: 1, elapsed: Duration.milliseconds(3) }))).toBe(100);
 	expect(Duration.to.milliseconds(policy.getDelay({ tick: 2, elapsed: Duration.milliseconds(7) }))).toBe(100);
 });
@@ -12,6 +13,7 @@ test("spacing: jitter spreads delays across the upper half of `every`", () => {
 	const policy = RepeatPolicy.spacing({ every: Duration.milliseconds(100), jitter: true });
 	for (let i = 0; i < 20; i++) {
 		const ms = Duration.to.milliseconds(policy.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) }));
+
 		expect(ms).toBeGreaterThanOrEqual(50);
 		expect(ms).toBeLessThan(100);
 	}
@@ -19,6 +21,7 @@ test("spacing: jitter spreads delays across the upper half of `every`", () => {
 
 test("cadence: aligns the next attempt to the next grid multiple", () => {
 	const policy = RepeatPolicy.cadence({ every: Duration.milliseconds(10) });
+
 	expect(Duration.to.milliseconds(policy.getDelay({ tick: 1, elapsed: Duration.milliseconds(3) }))).toBe(7);
 	expect(Duration.to.milliseconds(policy.getDelay({ tick: 2, elapsed: Duration.milliseconds(12) }))).toBe(8);
 	expect(Duration.to.milliseconds(policy.getDelay({ tick: 3, elapsed: Duration.milliseconds(25) }))).toBe(5);
@@ -26,6 +29,7 @@ test("cadence: aligns the next attempt to the next grid multiple", () => {
 
 test("cadence: a settle landing on the grid fires once immediately", () => {
 	const policy = RepeatPolicy.cadence({ every: Duration.milliseconds(10) });
+
 	expect(Duration.to.milliseconds(policy.getDelay({ tick: 2, elapsed: Duration.milliseconds(20) }))).toBe(0);
 });
 
@@ -33,6 +37,7 @@ test("cadence: jitter offsets the grid within one period", () => {
 	const policy = RepeatPolicy.cadence({ every: Duration.milliseconds(100), jitter: true });
 	for (let i = 0; i < 20; i++) {
 		const ms = Duration.to.milliseconds(policy.getDelay({ tick: 1, elapsed: Duration.milliseconds(40) }));
+
 		expect(ms).toBeGreaterThanOrEqual(0);
 		expect(ms).toBeLessThan(100);
 	}
@@ -40,14 +45,20 @@ test("cadence: jitter offsets the grid within one period", () => {
 
 test("spacing: a non-positive every returns a non-positive delay, scheduling no repeat", () => {
 	const zero = RepeatPolicy.spacing({ every: Duration.milliseconds(0) });
+
 	expect(Duration.to.milliseconds(zero.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) }))).toBe(0);
+
 	const negative = RepeatPolicy.spacing({ every: Duration.milliseconds(-50) });
+
 	expect(Duration.to.milliseconds(negative.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) }))).toBe(0);
 });
 
 test("cadence: a non-positive every returns a non-positive delay, scheduling no repeat", () => {
 	const zero = RepeatPolicy.cadence({ every: Duration.milliseconds(0) });
+
 	expect(Duration.to.milliseconds(zero.getDelay({ tick: 1, elapsed: Duration.milliseconds(25) }))).toBe(0);
+
 	const negative = RepeatPolicy.cadence({ every: Duration.milliseconds(-10) });
+
 	expect(Duration.to.milliseconds(negative.getDelay({ tick: 1, elapsed: Duration.milliseconds(25) }))).toBe(0);
 });

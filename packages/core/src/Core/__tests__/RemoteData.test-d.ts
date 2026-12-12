@@ -8,16 +8,20 @@ import { Result } from "../Result.ts";
 
 test("make: infers precise variant types for all lifecycle states", () => {
 	const notAsked = RemoteData.make.notAsked();
+
 	expectTypeOf(notAsked).toEqualTypeOf<RemoteData.NotAsked>();
 
 	const loading = RemoteData.make.loading();
+
 	expectTypeOf(loading).toEqualTypeOf<RemoteData.Loading>();
 
 	const failure = RemoteData.make.failure("network error");
+
 	expectTypeOf(failure).toEqualTypeOf<RemoteData.Failure<"network error">>();
 	expectTypeOf(failure.error).toEqualTypeOf<"network error">();
 
 	const success = RemoteData.make.success(42);
+
 	expectTypeOf(success).toEqualTypeOf<RemoteData.Success<number>>();
 	expectTypeOf(success.value).toEqualTypeOf<number>();
 });
@@ -50,9 +54,11 @@ test("map & mapError: propagates channels and transforms target channel", () => 
 		: RemoteData.make.failure("err");
 
 	const mapped = pipe(naturalUnion, RemoteData.map((n) => n.toString()));
+
 	expectTypeOf(mapped).toEqualTypeOf<RemoteData<string, string>>();
 
 	const mappedErr = pipe(naturalUnion, RemoteData.mapError((s) => s.length));
+
 	expectTypeOf(mappedErr).toEqualTypeOf<RemoteData<number, number>>();
 });
 
@@ -65,6 +71,7 @@ test("chain: unifies error channels across computations", () => {
 		naturalUnion,
 		RemoteData.chain((n) => (n > 0 ? RemoteData.make.success(n.toString()) : RemoteData.make.failure(false))),
 	);
+
 	expectTypeOf(chained).toEqualTypeOf<RemoteData<string | false, string>>();
 });
 
@@ -78,6 +85,7 @@ test("apply: applies wrapped function and combines error channels", () => {
 		: RemoteData.make.failure(404);
 
 	const applied = pipe(rdFn, RemoteData.apply(rdVal));
+
 	expectTypeOf(applied).toEqualTypeOf<RemoteData<string | number, string>>();
 });
 
@@ -95,6 +103,7 @@ test("match: produces unified return type across all four branches", () => {
 			success: (val) => `val: ${val}`,
 		}),
 	);
+
 	expectTypeOf(matched).toEqualTypeOf<string>();
 });
 
@@ -104,9 +113,11 @@ test("getOrElse: widens return type with fallback default thunk", () => {
 		: RemoteData.make.failure("err");
 
 	const valSame = pipe(naturalUnion, RemoteData.getOrElse(() => 0));
+
 	expectTypeOf(valSame).toEqualTypeOf<number>();
 
 	const valWider = pipe(naturalUnion, RemoteData.getOrElse((): null => null));
+
 	expectTypeOf(valWider).toEqualTypeOf<number | null>();
 });
 
@@ -116,9 +127,11 @@ test("tap & tapError: preserves full RemoteData type and channels", () => {
 		: RemoteData.make.failure("err");
 
 	const tapped = pipe(naturalUnion, RemoteData.tap((_n) => {}));
+
 	expectTypeOf(tapped).toEqualTypeOf<RemoteData<string, number>>();
 
 	const tappedErr = pipe(naturalUnion, RemoteData.tapError((_e) => {}));
+
 	expectTypeOf(tappedErr).toEqualTypeOf<RemoteData<string, number>>();
 });
 
@@ -128,9 +141,11 @@ test("recover: infallible recovery does not collapse error channel to unknown", 
 		: RemoteData.make.failure("err");
 
 	const recoveredInfallible = pipe(naturalUnion, RemoteData.recover((_err) => RemoteData.make.success("fallback")));
+
 	expectTypeOf(recoveredInfallible).toEqualTypeOf<RemoteData<never, number | string>>();
 
 	const recoveredFallible = pipe(naturalUnion, RemoteData.recover((_err) => RemoteData.make.failure("custom_error")));
+
 	expectTypeOf(recoveredFallible).toEqualTypeOf<RemoteData<"custom_error", number>>();
 });
 
@@ -142,9 +157,11 @@ test("filter: refines success value and unifies error channels", () => {
 	const isString = (val: unknown): val is string => typeof val === "string";
 
 	const refined = pipe(naturalUnion, RemoteData.filter(isString, () => 400));
+
 	expectTypeOf(refined).toEqualTypeOf<RemoteData<string | 400, string>>();
 
 	const filteredBool = pipe(naturalUnion, RemoteData.filter((val) => Boolean(val), () => false));
+
 	expectTypeOf(filteredBool).toEqualTypeOf<RemoteData<string | false, unknown>>();
 });
 
@@ -154,9 +171,11 @@ test("converters: to.Maybe, to.Result, from.Result, from.Maybe", () => {
 		: RemoteData.make.failure("err");
 
 	const asMaybe = pipe(naturalUnion, RemoteData.to.Maybe);
+
 	expectTypeOf(asMaybe).toEqualTypeOf<Maybe<number>>();
 
 	const asResult = pipe(naturalUnion, RemoteData.to.Result(() => 503));
+
 	expectTypeOf(asResult).toEqualTypeOf<Result<string | 503, number>>();
 });
 
@@ -202,11 +221,13 @@ test("converters: absent single-variant channels stay never", () => {
 
 test("from.OpState: carries the manager error and value channels", () => {
 	const state = null as unknown as Op.State<string, number>;
+
 	expectTypeOf(RemoteData.from.OpState(state)).toEqualTypeOf<RemoteData<string, number>>();
 });
 
 test("from.OpState: maps a settled outcome to the corresponding UI state", () => {
 	const state = null as unknown as Op.Outcome<string, number>;
+
 	expectTypeOf(pipe(state, RemoteData.from.OpState)).toEqualTypeOf<RemoteData<string, number>>();
 });
 
@@ -217,6 +238,7 @@ test("from.OpState: rejects a value that is not an Op state", () => {
 
 test("struct: infers field values and error union from constructors", () => {
 	const combined = RemoteData.struct({ name: RemoteData.make.success("Alice"), age: RemoteData.make.success(30) });
+
 	expectTypeOf(combined).toEqualTypeOf<RemoteData<never, { name: string; age: number; }>>();
 });
 
@@ -228,6 +250,7 @@ test("struct: unions field errors across a heterogeneous record", () => {
 	const dashboard: Dashboard = constTruthyBool()
 		? { user: RemoteData.make.success({ id: "u_1" }), alerts: RemoteData.make.success(["cpu"]) }
 		: { user: RemoteData.make.failure("unauthorized"), alerts: RemoteData.make.failure("alerts down") };
+
 	expectTypeOf(RemoteData.struct(dashboard)).toEqualTypeOf<
 		RemoteData<
 			"unauthorized" | "alerts down",
@@ -238,6 +261,7 @@ test("struct: unions field errors across a heterogeneous record", () => {
 
 test("apply: a Failure argument keeps the wrapped function assignable in direct curried calls", () => {
 	const double = (n: number) => n * 2;
+
 	expectTypeOf(RemoteData.apply(RemoteData.make.failure("bad"))(RemoteData.make.success(double))).toEqualTypeOf<
 		RemoteData<"bad", number>
 	>();
@@ -249,6 +273,7 @@ test("struct: accepts interface-typed records of containers", () => {
 		alerts: RemoteData<string, number>;
 	}
 	const dashboard: Dashboard = { user: RemoteData.make.success({ id: "u_1" }), alerts: RemoteData.make.success(2) };
+
 	expectTypeOf(RemoteData.struct(dashboard)).toEqualTypeOf<
 		RemoteData<string, { user: { id: string; }; alerts: number; }>
 	>();
@@ -266,13 +291,16 @@ test("matchValue: keeps handler payload channels typed", () => {
 		loading: () => "loading",
 		failure: (error) => {
 			expectTypeOf(error).toEqualTypeOf<ApiError>();
+
 			return `status: ${error.status}`;
 		},
 		success: (value) => {
 			expectTypeOf(value).toEqualTypeOf<Profile>();
+
 			return `user: ${value.id}`;
 		},
 	});
+
 	expectTypeOf(out).toEqualTypeOf<string>();
 });
 
@@ -285,6 +313,7 @@ test("matchValue: collapses same-type handler returns", () => {
 		failure: (error) => `status: ${error}`,
 		success: (value) => `user: ${value}`,
 	});
+
 	expectTypeOf(label).toEqualTypeOf<string>();
 });
 
@@ -304,6 +333,7 @@ test("match: pipe form unifies disjoint handler returns when one return is annot
 			success: (value) => value,
 		}),
 	);
+
 	expectTypeOf(out).toEqualTypeOf<Profile | ApiError | null>();
 });
 
@@ -320,6 +350,7 @@ test("matchValue: widens unrelated handler returns to their union", () => {
 		failure: (error) => error,
 		success: (value) => value,
 	});
+
 	expectTypeOf(out).toEqualTypeOf<Profile | ApiError | null>();
 });
 
@@ -335,6 +366,7 @@ test("match: curried pipe form infers payload channels from the piped data", () 
 			success: (value) => `user: ${value}`,
 		}),
 	);
+
 	expectTypeOf(label).toEqualTypeOf<string>();
 });
 

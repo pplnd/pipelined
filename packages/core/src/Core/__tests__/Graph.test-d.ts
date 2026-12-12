@@ -28,6 +28,7 @@ test("node: infers standalone root node types", () => {
 test("node: a standalone node has no run input", () => {
 	Graph.node("version", ({ ctx }) => {
 		expectTypeOf(ctx.input).toEqualTypeOf<void>();
+
 		return Task.Result.make.ok(1);
 	});
 });
@@ -35,6 +36,7 @@ test("node: a standalone node has no run input", () => {
 test("run: infallible nodes still expose cancellation", () => {
 	const node = Graph.node("count", () => Task.Result.make.ok(1));
 	const task = Graph.run()(Graph.make(node));
+
 	expectTypeOf(task).toEqualTypeOf<Deferred<Result<Aborted, number>>>();
 });
 
@@ -52,6 +54,7 @@ test("node: infers contextual dependency outputs and accumulates error unions", 
 
 	const permissions = Graph.node("permissions", { user }, ({ deps }) => {
 		expectTypeOf(deps.user).toEqualTypeOf<{ id: string; roleId: string; }>();
+
 		return constTruthyBool() ? Task.Result.make.ok(["read", "write"]) : Task.Result.make.err("e_perm" as const);
 	});
 
@@ -61,6 +64,7 @@ test("node: infers contextual dependency outputs and accumulates error unions", 
 		expectTypeOf(deps.user).toEqualTypeOf<{ id: string; roleId: string; }>();
 		expectTypeOf(deps.config).toEqualTypeOf<{ region: string; }>();
 		expectTypeOf(deps.permissions).toEqualTypeOf<string[]>();
+
 		return Task.Result.timeout(
 			TimeoutPolicy.after({ duration: Duration.seconds(5), onTimeout: () => "e_timeout" as const }),
 		)(Task.Result.make.ok({ count: deps.permissions.length }));
@@ -84,12 +88,15 @@ test("make & run: compiles and preserves error and output channels", () => {
 	);
 
 	const graph = Graph.make(perms);
+
 	expectTypeOf(graph).toEqualTypeOf<Graph<"e_perm" | "e_user", string[]>>();
 
 	const task = Graph.run()(graph);
+
 	expectTypeOf(task).toEqualTypeOf<Deferred<Result<"e_perm" | "e_user" | Aborted, string[]>>>();
 
 	const taskWithConcurrency = Graph.run()(Graph.make(perms, { concurrency: 2 }));
+
 	expectTypeOf(taskWithConcurrency).toEqualTypeOf<Deferred<Result<"e_perm" | "e_user" | Aborted, string[]>>>();
 
 	const retryingNode = Graph.node(
@@ -106,6 +113,7 @@ test("make & run: compiles and preserves error and output channels", () => {
 				},
 			}))(constTruthyBool() ? Task.Result.make.ok("success") : Task.Result.make.err("e_retry" as const)),
 	);
+
 	expectTypeOf(retryingNode).toEqualTypeOf<Graph.Node<"with-retry", "e_retry", string>>();
 
 	// @ts-expect-error — target must be a Graph.Node
@@ -124,11 +132,14 @@ test("make and run: infer input through dependencies and retain dynamic input co
 	const report = Graph.node("report", { customer }, ({ ctx: { input }, deps }) => {
 		expectTypeOf(input).toEqualTypeOf<ReportInput>();
 		expectTypeOf(deps.customer).toEqualTypeOf<{ name: string; }>();
+
 		return Task.Result.make.ok(`${deps.customer.name}:${input.customerId}`);
 	});
 	const graph = Graph.make(report);
+
 	expectTypeOf(graph).toEqualTypeOf<Graph<never, string, ReportInput>>();
 	expectTypeOf(Graph.run({ customerId: "a" })(graph)).toEqualTypeOf<Deferred<Result<Aborted, string>>>();
+
 	// @ts-expect-error A required graph input cannot be omitted.
 	Graph.run()(graph);
 	// @ts-expect-error The input must contain customerId.
@@ -159,6 +170,7 @@ test("make: combines input requirements from independent nodes", () => {
 	const version = Graph.node("version", () => Task.Result.make.ok(1));
 	const target = Graph.node("report", { customer, locale, version }, ({ ctx: { input }, deps }) => {
 		expectTypeOf(input).toEqualTypeOf<{ id: string; } & { locale: string; }>();
+
 		return Task.Result.make.ok(`${deps.customer}:${deps.locale}:${deps.version}`);
 	});
 	const graph = Graph.make(target);
@@ -179,11 +191,14 @@ test("node: infers dependency outputs when the node adds an input requirement", 
 		{ customer },
 		({ ctx: { input }, deps: { customer: customerData } }) => {
 			expectTypeOf(customerData).toEqualTypeOf<{ name: string; }>();
+
 			return Task.Result.make.ok(`${customerData.name}:${input.locale}`);
 		},
 	);
 	const graph = Graph.make(report);
+
 	expectTypeOf(Graph.run({ customerId: "1", locale: "en" })(graph)).toEqualTypeOf<Deferred<Result<Aborted, string>>>();
+
 	// @ts-expect-error The report needs the locale as well as customerId.
 	Graph.run({ customerId: "1" })(graph);
 });
@@ -206,11 +221,14 @@ test("nodeFactory: shares input while retaining typed dependency and output infe
 			expectTypeOf(data).toEqualTypeOf<{ name: string; }>();
 			expectTypeOf(id).toEqualTypeOf<string>();
 			expectTypeOf(number).toEqualTypeOf<number>();
+
 			return Task.Result.make.ok(`${data.name}:${input.locale}:${number}`);
 		},
 	);
 	const graph = Graph.make(report);
+
 	expectTypeOf(Graph.run({ id: "a", locale: "en" })(graph)).toEqualTypeOf<Deferred<Result<Aborted, string>>>();
+
 	Graph.make(customer);
 	// @ts-expect-error A run must provide the full factory input.
 	Graph.run({ id: "a" })(graph);
@@ -228,6 +246,7 @@ test("nodeFactory: infers task-level retry and timeout error channels", () => {
 	const node = Graph.nodeFactory<Input>();
 	const source = node("source", ({ ctx }) => {
 		expectTypeOf(ctx.input).toEqualTypeOf<Input>();
+
 		return Task.Result.timeout(
 			TimeoutPolicy.after({ duration: Duration.seconds(1), onTimeout: (): "timeout" => "timeout" }),
 		)(
@@ -237,6 +256,7 @@ test("nodeFactory: infers task-level retry and timeout error channels", () => {
 		);
 	});
 	const report = node("report", { source }, ({ ctx, deps }) => Task.Result.make.ok(`${ctx.input.path}:${deps.source}`));
+
 	expectTypeOf(source.id).toEqualTypeOf<"source">();
 	expectTypeOf<Graph.ErrorOf<typeof source>>().toEqualTypeOf<"timeout">();
 	expectTypeOf(Graph.run({ path: "report" })(Graph.make(report))).toEqualTypeOf<
@@ -267,5 +287,6 @@ test("DepsErrors: an empty dependency map contributes no error channel", () => {
 	expectTypeOf<Graph.DepsErrors<{}>>().toEqualTypeOf<never>();
 
 	const root = Graph.node("root", {}, () => Task.Result.make.ok(1));
+
 	expectTypeOf(root).toEqualTypeOf<Graph.Node<"root", never, number>>();
 });

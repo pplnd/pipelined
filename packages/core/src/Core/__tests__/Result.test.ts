@@ -11,6 +11,7 @@ import { Validation } from "../Validation.ts";
 
 test("make.ok: wraps a value in Ok", () => {
 	const result = Result.make.ok(42);
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
@@ -32,6 +33,7 @@ test("make.err: creates an Err with the given error", () => {
 
 test("make.err: works with complex error types", () => {
 	const err = Result.make.err({ code: 404, message: "Not Found" });
+
 	expect(err).toStrictEqual({ kind: "Err", error: { code: 404, message: "Not Found" } });
 });
 
@@ -61,11 +63,13 @@ test("is.err: returns false for Ok", () => {
 
 test("tryCatch: returns Ok when function succeeds", () => {
 	const result = Result.tryCatch(() => JSON.parse('{"a":1}'), { onError: (e) => `Parse error: ${e}` });
+
 	expect(result).toStrictEqual({ kind: "Ok", value: { a: 1 } });
 });
 
 test("tryCatch: returns Err when function throws", () => {
 	const result = Result.tryCatch(() => JSON.parse("invalid json!!!"), { onError: () => "Parse error" });
+
 	expect(result).toStrictEqual({ kind: "Err", error: "Parse error" });
 });
 
@@ -73,6 +77,7 @@ test("tryCatch: passes the thrown error to onError", () => {
 	const result = Result.tryCatch(() => {
 		throw new Error("boom");
 	}, { onError: (e) => (e instanceof Error ? e.message : String(e)) });
+
 	expect(result).toStrictEqual({ kind: "Err", error: "boom" });
 });
 
@@ -82,11 +87,13 @@ test("tryCatch: passes the thrown error to onError", () => {
 
 test("map: transforms Ok value", () => {
 	const result = pipe(Result.make.ok(5), Result.map((n: number) => n * 2));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 10 });
 });
 
 test("map: passes through Err unchanged", () => {
 	const result = pipe(Result.make.err("error"), Result.map((n: number) => n * 2));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "error" });
 });
 
@@ -99,12 +106,14 @@ test("map: does not invoke transform on Err", () => {
 			return 0;
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Err", error: "error" });
 });
 
 test("map: can change the value type", () => {
 	const result = pipe(Result.make.ok(42), Result.map((n: number) => `num: ${n}`));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "num: 42" });
 });
 
@@ -114,11 +123,13 @@ test("map: can change the value type", () => {
 
 test("mapError: transforms Err value", () => {
 	const result = pipe(Result.make.err("oops"), Result.mapError((e: string) => e.toUpperCase()));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "OOPS" });
 });
 
 test("mapError: passes through Ok unchanged", () => {
 	const result = pipe(Result.make.ok(5), Result.mapError((e: string) => e.toUpperCase()));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
 
@@ -130,6 +141,7 @@ test("mapError: does not invoke transform on Ok", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
@@ -142,6 +154,7 @@ test("chain: applies function when Ok", () => {
 	const validatePositive = (n: number) => n > 0 ? Result.make.ok(n) : Result.make.err("Must be positive");
 
 	const result = pipe(Result.make.ok(5), Result.chain(validatePositive));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
 
@@ -149,6 +162,7 @@ test("chain: returns Err when function returns Err", () => {
 	const validatePositive = (n: number) => n > 0 ? Result.make.ok(n) : Result.make.err("Must be positive");
 
 	const result = pipe(Result.make.ok(-1), Result.chain(validatePositive));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "Must be positive" });
 });
 
@@ -161,6 +175,7 @@ test("chain: propagates Err without calling function", () => {
 			return Result.make.ok(_n);
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
@@ -169,6 +184,7 @@ test("chain: supports error union widening", () => {
 	const step2 = (_n: number): Result<"ERR_B", string> => Result.make.err("ERR_B");
 
 	const res: Result<"ERR_A" | "ERR_B", string> = pipe(step1, Result.chain(step2));
+
 	expect(res).toStrictEqual({ kind: "Err", error: "ERR_B" });
 });
 
@@ -197,6 +213,7 @@ test("match: calls ok handler for Ok", () => {
 		Result.make.ok(5),
 		Result.match({ ok: (n: number) => `got ${n}`, err: (e: string) => `failed: ${e}` }),
 	);
+
 	expect(result).toBe("got 5");
 });
 
@@ -205,20 +222,24 @@ test("match: calls err handler for Err", () => {
 		Result.make.err("bad"),
 		Result.match({ ok: (n: number) => `got ${n}`, err: (e: string) => `failed: ${e}` }),
 	);
+
 	expect(result).toBe("failed: bad");
 });
 
 test("match: is data-last (returns a function first)", () => {
 	const handler = Result.match({ ok: (n) => `val: ${n}`, err: (e) => `err: ${e}` });
+
 	expect(handler(Result.make.ok(3))).toBe("val: 3");
 	expect(handler(Result.make.err("x"))).toBe("err: x");
 });
 
 test("match: operates on un-narrowed union type without CFA narrowing", () => {
 	const naturalOk: Result<string, number> = constTruthyBool() ? Result.make.ok(42) : Result.make.err("e");
+
 	expect(pipe(naturalOk, Result.match({ ok: (n) => `ok:${n}`, err: (e) => `err:${e}` }))).toBe("ok:42");
 
 	const naturalErr: Result<string, number> = constFalseBool() ? Result.make.ok(42) : Result.make.err("e");
+
 	expect(pipe(naturalErr, Result.match({ ok: (n) => `ok:${n}`, err: (e) => `err:${e}` }))).toBe("err:e");
 });
 
@@ -243,15 +264,18 @@ test("matchValue: isolates side effects to the matching branch", () => {
 		},
 		err: (e) => e.length,
 	});
+
 	expect(outcome).toBe(5);
 	expect(okCalled).toBe(false);
 });
 
 test("matchValue: operates on un-narrowed union type without CFA narrowing", () => {
 	const naturalOk: Result<string, number> = constTruthyBool() ? Result.make.ok(42) : Result.make.err("e");
+
 	expect(Result.matchValue(naturalOk, { ok: (n) => `ok:${n}`, err: (e) => `err:${e}` })).toBe("ok:42");
 
 	const naturalErr: Result<string, number> = constFalseBool() ? Result.make.ok(42) : Result.make.err("e");
+
 	expect(Result.matchValue(naturalErr, { ok: (n) => `ok:${n}`, err: (e) => `err:${e}` })).toBe("err:e");
 });
 
@@ -261,6 +285,7 @@ test("matchValue: operates on un-narrowed union type without CFA narrowing", () 
 
 test("getOrElse: returns value for Ok", () => {
 	const result = pipe(Result.make.ok(5), Result.getOrElse(() => 0));
+
 	expect(result).toBe(5);
 });
 
@@ -273,22 +298,26 @@ test("getOrElse: does not invoke fallback on Ok", () => {
 			return 0;
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toBe(5);
 });
 
 test("getOrElse: returns default for Err", () => {
 	const result = pipe(Result.make.err("error"), Result.getOrElse(() => 0));
+
 	expect(result).toBe(0);
 });
 
 test("getOrElse: widens return type to A | B when default is a different type", () => {
 	const result = pipe(Result.make.err("error"), Result.getOrElse(() => null));
+
 	expect(result).toBeNull();
 });
 
 test("getOrElse: returns Ok value typed as A | B when Ok", () => {
 	const result = pipe(Result.make.ok(5), Result.getOrElse(() => null));
+
 	expect(result).toBe(5);
 });
 
@@ -304,6 +333,7 @@ test("tap: executes side effect on Ok and returns original", () => {
 			sideEffect = n;
 		}),
 	);
+
 	expect(sideEffect).toBe(5);
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
@@ -316,6 +346,7 @@ test("tap: does not execute side effect on Err", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Err", error: "error" });
 });
@@ -333,27 +364,32 @@ test("recover: returns original Ok without calling fallback", () => {
 			return Result.make.ok(99);
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
 
 test("recover: provides fallback for Err", () => {
 	const result = pipe(Result.make.err("error"), Result.recover((_e) => Result.make.ok(99)));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 99 });
 });
 
 test("recover: widens to Result<E, A | B> when fallback returns a different type", () => {
 	const result = pipe(Result.make.err("error"), Result.recover((_e) => Result.make.ok("recovered")));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "recovered" });
 });
 
 test("recover: preserves Ok typed as Result<E, A | B>", () => {
 	const result = pipe(Result.make.ok(5), Result.recover((_e) => Result.make.ok("recovered")));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 5 });
 });
 
 test("recover: passes the error to the fallback", () => {
 	const result = pipe(Result.make.err("original error"), Result.recover((e) => Result.make.ok(`handled: ${e}`)));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "handled: original error" });
 });
 
@@ -366,16 +402,19 @@ test("recoverUnless: recovers when predicate returns false", () => {
 		Result.make.err<string>("recoverable"),
 		Result.recoverUnless((e) => e === "fatal", () => Result.make.ok(42)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
 test("recoverUnless: does not recover when predicate returns true", () => {
 	const result = pipe(Result.make.err("fatal"), Result.recoverUnless((e) => e === "fatal", () => Result.make.ok(42)));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "fatal" });
 });
 
 test("recoverUnless: passes through Ok unchanged", () => {
 	const result = pipe(Result.make.ok(10), Result.recoverUnless((e) => e === "fatal", () => Result.make.ok(42)));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 10 });
 });
 
@@ -384,12 +423,14 @@ test("recoverUnless: widens to Result<E, A | B> when fallback returns a differen
 		Result.make.err<string>("recoverable"),
 		Result.recoverUnless((e) => e === "fatal", () => Result.make.ok("recovered")),
 	);
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "recovered" });
 });
 
 test("recoverUnless: works with object errors", () => {
 	const err = new Error("recoverable");
 	const result = pipe(Result.make.err(err), Result.recoverUnless((e) => e.message === "fatal", () => Result.make.ok(0)));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 0 });
 });
 
@@ -402,6 +443,7 @@ test("recoverUnless: does not invoke fallback on Ok", () => {
 			return Result.make.ok(99);
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
@@ -415,6 +457,7 @@ test("recoverUnless: does not invoke fallback when isBlocked returns true", () =
 			return Result.make.ok(99);
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Result.make.err("fatal"));
 });
@@ -422,10 +465,12 @@ test("recoverUnless: does not invoke fallback when isBlocked returns true", () =
 test("recoverUnless: operates on un-narrowed union type without CFA narrowing", () => {
 	const naturalOk: Result<string, number> = constTruthyBool() ? Result.make.ok(42) : Result.make.err("err");
 	const resOk = pipe(naturalOk, Result.recoverUnless((e) => e === "fatal", () => Result.make.ok(99)));
+
 	expect(resOk).toStrictEqual(Result.make.ok(42));
 
 	const naturalErr: Result<string, number> = constFalseBool() ? Result.make.ok(42) : Result.make.err("recoverable");
 	const resErr = pipe(naturalErr, Result.recoverUnless((e) => e === "fatal", () => Result.make.ok(99)));
+
 	expect(resErr).toStrictEqual(Result.make.ok(99));
 });
 
@@ -436,21 +481,25 @@ test("recoverUnless: operates on un-narrowed union type without CFA narrowing", 
 test("apply: applies Ok function to Ok value", () => {
 	const add = (a: number) => (b: number) => a + b;
 	const result = pipe(Result.make.ok(add), Result.apply(Result.make.ok(5)), Result.apply(Result.make.ok(3)));
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 8 });
 });
 
 test("apply: returns Err when function is Err", () => {
 	const result = pipe(Result.make.err("fn error"), Result.apply(Result.make.ok(5)));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "fn error" });
 });
 
 test("apply: returns Err when value is Err", () => {
 	const result = pipe(Result.make.ok<(n: number) => number>((n) => n * 2), Result.apply(Result.make.err("val error")));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "val error" });
 });
 
 test("apply: returns first Err when both are Err", () => {
 	const result = pipe(Result.make.err("fn error"), Result.apply(Result.make.err("val error")));
+
 	expect(result).toStrictEqual({ kind: "Err", error: "fn error" });
 });
 
@@ -458,17 +507,20 @@ test("apply: widens error types from function and argument", () => {
 	const fnResult = constTruthyBool() ? Result.make.ok((n: number) => String(n)) : Result.make.err("ERR_FN" as const);
 	const argResult = constTruthyBool() ? Result.make.ok(123) : Result.make.err("ERR_ARG" as const);
 	const result = pipe(fnResult, Result.apply(argResult));
+
 	expect(result).toStrictEqual(Result.make.ok("123"));
 });
 
 test("recover: widens error types when fallback can fail with different error", () => {
 	const initial = constTruthyBool() ? Result.make.ok(42) : Result.make.err("INIT_ERR" as const);
 	const result = pipe(initial, Result.recover((_e): Result<"FALLBACK_ERR", number> => Result.make.err("FALLBACK_ERR")));
+
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
 
 test("assignTo: returns Err when given Err", () => {
 	const result = pipe(Result.make.err("err"), Result.assignTo("key"));
+
 	expect(result).toStrictEqual(Result.make.err("err"));
 });
 
@@ -478,11 +530,13 @@ test("assignTo: returns Err when given Err", () => {
 
 test("to.Maybe: converts Ok to Some", () => {
 	const result = Result.to.Maybe(Result.make.ok(42));
+
 	expect(result).toStrictEqual({ kind: "Some", value: 42 });
 });
 
 test("to.Maybe: converts Err to None", () => {
 	const result = Result.to.Maybe(Result.make.err("oops"));
+
 	expect(result).toStrictEqual({ kind: "None" });
 });
 
@@ -499,6 +553,7 @@ test("pipe: composes well in pipeline", () => {
 		Result.chain((n: number) => n > 10 ? Result.make.ok(n) : (Result.make.err("Too small"))),
 		Result.getOrElse(() => 0),
 	);
+
 	expect(result).toBe(15);
 });
 
@@ -506,6 +561,7 @@ test("pipe: short-circuits on Err", () => {
 	const divide = (a: number, b: number) => b === 0 ? Result.make.err("Division by zero") : Result.make.ok(a / b);
 
 	const result = pipe(divide(10, 0), Result.map((n: number) => n * 3), Result.getOrElse(() => -1));
+
 	expect(result).toBe(-1);
 });
 
@@ -521,6 +577,7 @@ test("tapError: calls side effect with error value on Err", () => {
 			captured = e;
 		}),
 	);
+
 	expect(captured).toBe("oops");
 });
 
@@ -532,16 +589,19 @@ test("tapError: does not call side effect on Ok", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
 test("tapError: returns original Err unchanged", () => {
 	const r = Result.make.err("oops");
+
 	expect(pipe(r, Result.tapError(() => {}))).toStrictEqual(r);
 });
 
 test("tapError: returns original Ok unchanged", () => {
 	const r = Result.make.ok(42);
+
 	expect(pipe(r, Result.tapError(() => {}))).toStrictEqual(r);
 });
 
@@ -567,6 +627,7 @@ test("from.Predicate: returns Err for boundary value", () => {
 
 test("from.Predicate: works with string predicates", () => {
 	const nonEmpty = Result.from.Predicate((s: string) => s.length > 0, () => "empty string");
+
 	expect(pipe("hi", nonEmpty)).toStrictEqual(Result.make.ok("hi"));
 	expect(pipe("", nonEmpty)).toStrictEqual(Result.make.err("empty string"));
 });
@@ -577,6 +638,7 @@ test("from.Predicate: composes in pipe with chain", () => {
 		Result.from.Predicate((n: number) => n >= 0, (n) => `${n} is negative`),
 		Result.map((n) => n * 2),
 	);
+
 	expect(result).toStrictEqual(Result.make.err("-5 is negative"));
 });
 
@@ -589,6 +651,7 @@ test("from.Predicate: does not invoke onFalse callback when predicate passes", (
 			return "fail";
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(res).toStrictEqual(Result.make.ok(42));
 });
@@ -601,10 +664,12 @@ test("map: type-safe return type on mapped function output", () => {
 	const r = constTruthyBool() ? Result.make.ok(42) : Result.make.err("oops");
 	const double = Result.map((n: number) => String(n));
 	const mapped = double(r);
+
 	expect(mapped).toStrictEqual(Result.make.ok("42"));
 
 	const pure = Result.make.ok(42);
 	const pureMapped = double(pure);
+
 	expect(pureMapped).toStrictEqual(Result.make.ok("42"));
 });
 
@@ -612,10 +677,12 @@ test("mapError: type-safe return type on mapped error output", () => {
 	const r = constTruthyBool() ? Result.make.ok(42) : Result.make.err("oops");
 	const formatErr = Result.mapError((e: string) => e.length);
 	const mapped = formatErr(r);
+
 	expect(mapped).toStrictEqual(Result.make.ok(42));
 
 	const pureErr = Result.make.err("oops");
 	const pureMapped = formatErr(pureErr);
+
 	expect(pureMapped).toStrictEqual(Result.make.err(4));
 });
 
@@ -626,11 +693,13 @@ test("tap: type-safe return type on tap partial application", () => {
 		sideEffectCalled = true;
 	});
 	const res = logVal(r);
+
 	expect(sideEffectCalled).toBe(true);
 	expect(res).toStrictEqual(Result.make.ok(42));
 
 	const pure = Result.make.ok(42);
 	const resPure = logVal(pure);
+
 	expect(resPure).toStrictEqual(pure);
 });
 
@@ -641,11 +710,13 @@ test("tapError: type-safe return type on tapError partial application", () => {
 		sideEffectCalled = true;
 	});
 	const res = logErr(r);
+
 	expect(sideEffectCalled).toBe(false);
 	expect(res).toStrictEqual(Result.make.ok(42));
 
 	const pureErr = Result.make.err("oops");
 	const resPureErr = logErr(pureErr);
+
 	expect(sideEffectCalled).toBe(true);
 	expect(resPureErr).toStrictEqual(pureErr);
 });
@@ -655,9 +726,11 @@ test("from.Predicate: narrows type when passed a type guard refinement", () => {
 	const lifted = Result.from.Predicate(isString, () => "not a string");
 
 	const resOk = lifted("hello");
+
 	expect(resOk).toStrictEqual(Result.make.ok("hello"));
 
 	const resErr = lifted(123);
+
 	expect(resErr).toStrictEqual(Result.make.err("not a string"));
 });
 
@@ -674,6 +747,7 @@ test("getOrElse: type-safe widening to union", () => {
 	const r = constTruthyBool() ? Result.make.ok(42) : Result.make.err("e");
 	const fn = Result.getOrElse<null>((): null => null);
 	const result = fn(r);
+
 	expect(result).toBe(42);
 });
 
@@ -681,16 +755,19 @@ test("getOrElse: type-safe widening to union", () => {
 
 test("from.nullable: returns Ok for non-null values", () => {
 	const result = Result.from.nullable(() => "is null")(42);
+
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
 
 test("from.nullable: returns Err for null", () => {
 	const result = Result.from.nullable(() => "is null")(null);
+
 	expect(result).toStrictEqual(Result.make.err("is null"));
 });
 
 test("from.nullable: returns Err for undefined", () => {
 	const result = Result.from.nullable(() => "is null")(undefined);
+
 	expect(result).toStrictEqual(Result.make.err("is null"));
 });
 
@@ -698,7 +775,9 @@ test("from.nullable: preserves falsy values without conflating with null/undefin
 	expect(Result.from.nullable(() => "err")(0)).toStrictEqual(Result.make.ok(0));
 	expect(Result.from.nullable(() => "err")(false)).toStrictEqual(Result.make.ok(false));
 	expect(Result.from.nullable(() => "err")("")).toStrictEqual(Result.make.ok(""));
+
 	const nanRes = Result.from.nullable(() => "err")(Number.NaN);
+
 	expect(Result.is.ok(nanRes)).toBe(true);
 	expect(Number.isNaN(Result.getOrElse(() => 0)(nanRes))).toBe(true);
 });
@@ -709,6 +788,7 @@ test("from.nullable: does not invoke onNull callback for non-nullish values", ()
 		called = true;
 		return "err";
 	})(42);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
@@ -717,6 +797,7 @@ test("from.nullable: does not invoke onNull callback for non-nullish values", ()
 
 test("from.Maybe: returns Ok for Some", () => {
 	const result = Result.from.Maybe(() => "is none")(Maybe.make.some(42));
+
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
 
@@ -726,12 +807,14 @@ test("from.Maybe: does not invoke onNone callback for Some", () => {
 		called = true;
 		return "err";
 	})(Maybe.make.some(42));
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Result.make.ok(42));
 });
 
 test("from.Maybe: returns Err for None", () => {
 	const result = Result.from.Maybe(() => "is none")(Maybe.make.none());
+
 	expect(result).toStrictEqual(Result.make.err("is none"));
 });
 
@@ -739,6 +822,7 @@ test("from.Maybe: returns Err for None", () => {
 
 test("assignTo: wraps a value in an accumulator object", () => {
 	const result = pipe(Result.make.ok(2), Result.assignTo("a"));
+
 	expect(result).toStrictEqual(Result.make.ok({ a: 2 }));
 });
 
@@ -751,6 +835,7 @@ test("assign: accumulates values key-by-key in a pipeline", () => {
 		Result.assign("b", ({ a }) => Result.make.ok(a * 3)),
 		Result.assign("c", ({ a, b }) => Result.make.ok(a + b)),
 	);
+
 	expect(result).toStrictEqual(Result.make.ok({ a: 2, b: 6, c: 8 }));
 });
 
@@ -765,6 +850,7 @@ test("assign: short-circuits on Err", () => {
 			return Result.make.ok(b);
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Result.make.err("fail"));
 });
@@ -773,6 +859,7 @@ test("assign: short-circuits on Err", () => {
 
 test("struct: combines a record of Ok values into a single Ok record", () => {
 	const res = Result.struct({ a: Result.make.ok(1), b: Result.make.ok("hello") });
+
 	expect(res).toStrictEqual(Result.make.ok({ a: 1, b: "hello" }));
 });
 
@@ -782,6 +869,7 @@ test("struct: short-circuits on the first Err encountered", () => {
 		b: Result.make.err("first fail"),
 		c: Result.make.err("second fail"),
 	});
+
 	expect(res).toStrictEqual(Result.make.err("first fail"));
 });
 
@@ -796,6 +884,7 @@ test("struct: composes in a pipe pipeline", () => {
 			})
 		),
 	);
+
 	expect(res).toStrictEqual(Result.make.ok({ name: "Alice", valid: "Alice" }));
 });
 
@@ -804,20 +893,24 @@ test("struct: ignores inherited prototype properties", () => {
 	const fields = Object.create(proto);
 	fields.a = Result.make.ok(1);
 	const res = Result.struct(fields);
+
 	expect(res).toStrictEqual(Result.make.ok({ a: 1 }));
 });
 
 test("struct: returns ok({}) when given an empty object", () => {
 	const res = Result.struct({});
+
 	expect(res).toStrictEqual(Result.make.ok({}));
 });
 
 test("struct: copies symbol-keyed fields and short-circuits on a symbol-keyed Err", () => {
 	const token = Symbol("token");
 	const res = Result.struct({ value: Result.make.ok(42), [token]: Result.make.ok("extra") });
+
 	expect(res).toStrictEqual(Result.make.ok({ value: 42, [token]: "extra" }));
 
 	const failing = Result.struct({ value: Result.make.ok(42), [token]: Result.make.err("boom" as const) });
+
 	expect(failing).toStrictEqual(Result.make.err("boom"));
 });
 
@@ -825,16 +918,19 @@ test("struct: copies symbol-keyed fields and short-circuits on a symbol-keyed Er
 
 test("sequence.Maybe: swaps Ok(Some) to Some(Ok)", () => {
 	const res = Result.sequence.Maybe(Result.make.ok(Maybe.make.some(42)));
+
 	expect(res).toStrictEqual(Maybe.make.some(Result.make.ok(42)));
 });
 
 test("sequence.Maybe: swaps Ok(None) to None", () => {
 	const res = Result.sequence.Maybe(Result.make.ok(Maybe.make.none()));
+
 	expect(res).toStrictEqual(Maybe.make.none());
 });
 
 test("sequence.Maybe: swaps Err(e) to Some(Err(e))", () => {
 	const res = Result.sequence.Maybe(Result.make.err("error"));
+
 	expect(res).toStrictEqual(Maybe.make.some(Result.make.err("error")));
 });
 
@@ -842,6 +938,7 @@ test("sequence.Maybe: swaps Err(e) to Some(Err(e))", () => {
 
 test("from.Validation: converts Passed to Ok", () => {
 	const res = Result.from.Validation((errs: readonly string[]) => errs.join(", "))(Validation.make.passed(42));
+
 	expect(res).toStrictEqual(Result.make.ok(42));
 });
 
@@ -851,6 +948,7 @@ test("from.Validation: does not invoke combineErrors on Passed", () => {
 		called = true;
 		return "combined";
 	})(Validation.make.passed(42));
+
 	expect(called).toBe(false);
 	expect(res).toStrictEqual(Result.make.ok(42));
 });
@@ -859,16 +957,19 @@ test("from.Validation: converts Failed to Err using combineErrors", () => {
 	const res = Result.from.Validation((errs: readonly string[]) => errs.join("; "))(
 		Validation.make.failedAll(["err1", "err2"]),
 	);
+
 	expect(res).toStrictEqual(Result.make.err("err1; err2"));
 });
 
 test("to.Validation: converts Ok to Passed", () => {
 	const res = Result.to.Validation(Result.make.ok(42));
+
 	expect(res).toStrictEqual(Validation.make.passed(42));
 });
 
 test("to.Validation: converts Err to Failed with array error", () => {
 	const res = Result.to.Validation(Result.make.err("oops"));
+
 	expect(res).toStrictEqual(Validation.make.failed("oops"));
 });
 
@@ -876,11 +977,13 @@ test("to.Validation: converts Err to Failed with array error", () => {
 
 test("ensure: preserves Ok when predicate passes", () => {
 	const res = pipe(Result.make.ok(42), Result.ensure((n) => n > 0, (n) => `Must be positive: ${n}`));
+
 	expect(res).toStrictEqual(Result.make.ok(42));
 });
 
 test("ensure: converts Ok to Err when predicate fails", () => {
 	const res = pipe(Result.make.ok(-5), Result.ensure((n) => n > 0, (n) => `Must be positive: ${n}`));
+
 	expect(res).toStrictEqual(Result.make.err("Must be positive: -5"));
 });
 
@@ -889,6 +992,7 @@ test("ensure: passes through Err unchanged", () => {
 		Result.make.err("initial_error"),
 		Result.ensure((n: number) => n > 0, (n) => `Must be positive: ${n}`),
 	);
+
 	expect(res).toStrictEqual(Result.make.err("initial_error"));
 });
 
@@ -905,6 +1009,7 @@ test("ensure: does not invoke predicate or onFail on Err", () => {
 			return "failed";
 		}),
 	);
+
 	expect(predicateCalled).toBe(false);
 	expect(onFailCalled).toBe(false);
 	expect(res).toStrictEqual(Result.make.err("initial_error"));
@@ -919,6 +1024,7 @@ test("ensure: does not invoke onFail on Ok when predicate returns true", () => {
 			return "failed";
 		}),
 	);
+
 	expect(onFailCalled).toBe(false);
 	expect(res).toStrictEqual(Result.make.ok(42));
 });
@@ -927,11 +1033,13 @@ test("ensure: does not invoke onFail on Ok when predicate returns true", () => {
 
 test("mapBoth: applies onOk to Ok values", () => {
 	const res = pipe(Result.make.ok(5), Result.mapBoth((e) => `Err: ${e}`, (n) => n * 2));
+
 	expect(res).toStrictEqual(Result.make.ok(10));
 });
 
 test("mapBoth: applies onErr to Err values", () => {
 	const res = pipe(Result.make.err("oops"), Result.mapBoth((e) => `Err: ${e}`, (n: number) => n * 2));
+
 	expect(res).toStrictEqual(Result.make.err("Err: oops"));
 });
 
@@ -944,6 +1052,7 @@ test("mapBoth: does not invoke onErr on Ok", () => {
 			return "err";
 		}, (n) => n * 2),
 	);
+
 	expect(onErrCalled).toBe(false);
 	expect(res).toStrictEqual(Result.make.ok(10));
 });
@@ -957,6 +1066,7 @@ test("mapBoth: does not invoke onOk on Err", () => {
 			return 0;
 		}),
 	);
+
 	expect(onOkCalled).toBe(false);
 	expect(res).toStrictEqual(Result.make.err("mapped: error"));
 });
@@ -964,10 +1074,12 @@ test("mapBoth: does not invoke onOk on Err", () => {
 test("mapBoth: operates on un-narrowed union type without CFA narrowing", () => {
 	const naturalOk: Result<string, number> = constTruthyBool() ? Result.make.ok(42) : Result.make.err("err");
 	const resOk = pipe(naturalOk, Result.mapBoth((e) => `mapped:${e}`, (n) => n * 2));
+
 	expect(resOk).toStrictEqual(Result.make.ok(84));
 
 	const naturalErr: Result<string, number> = constFalseBool() ? Result.make.ok(42) : Result.make.err("err");
 	const resErr = pipe(naturalErr, Result.mapBoth((e) => `mapped:${e}`, (n) => n * 2));
+
 	expect(resErr).toStrictEqual(Result.make.err("mapped:err"));
 });
 
@@ -975,21 +1087,31 @@ test("mapBoth: operates on un-narrowed union type without CFA narrowing", () => 
 
 test("assign: safely handles __proto__ property without prototype pollution", () => {
 	const res = pipe(Result.make.ok({ a: 1 }), Result.assign("__proto__", () => Result.make.ok({ polluted: true })));
+
 	expect(Result.is.ok(res)).toBe(true);
+
 	const emptyFallback: Record<string, unknown> = {};
 	const value = Result.getOrElse(() => emptyFallback)(res);
+
 	expect(Object.hasOwn(value, "__proto__")).toBe(true);
+
 	const target: Record<string, unknown> = {};
+
 	expect(target.polluted).toBeUndefined();
 });
 
 test("assignTo: safely handles __proto__ property without prototype pollution", () => {
 	const res = pipe(Result.make.ok(42), Result.assignTo("__proto__"));
+
 	expect(Result.is.ok(res)).toBe(true);
+
 	const emptyFallback: Record<string, unknown> = {};
 	const value = Result.getOrElse(() => emptyFallback)(res);
+
 	expect(Object.hasOwn(value, "__proto__")).toBe(true);
+
 	const target: Record<string, unknown> = {};
+
 	expect(target["__proto__"]).toBe(Object.prototype);
 });
 
@@ -998,11 +1120,13 @@ test("assign: operates on un-narrowed union type without CFA narrowing", () => {
 		? Result.make.ok({ a: 1 })
 		: Result.make.err("err");
 	const resOk = pipe(naturalOk, Result.assign("b", ({ a }) => Result.make.ok(a + 1)));
+
 	expect(resOk).toStrictEqual(Result.make.ok({ a: 1, b: 2 }));
 
 	const naturalErr: Result<string, { a: number; }> = constFalseBool()
 		? Result.make.ok({ a: 1 })
 		: Result.make.err("err");
 	const resErr = pipe(naturalErr, Result.assign("b", ({ a }) => Result.make.ok(a + 1)));
+
 	expect(resErr).toStrictEqual(Result.make.err("err"));
 });

@@ -106,6 +106,7 @@ test("memoize: treats NaN and non-positive maxSize as uncached", () => {
 	}, { maxSize: NaN });
 	nanCached(1);
 	nanCached(1);
+
 	expect(nanCalls).toBe(2);
 
 	let zeroCalls = 0;
@@ -115,6 +116,7 @@ test("memoize: treats NaN and non-positive maxSize as uncached", () => {
 	}, { maxSize: 0 });
 	zeroCached(1);
 	zeroCached(1);
+
 	expect(zeroCalls).toBe(2);
 
 	let negativeCalls = 0;
@@ -124,6 +126,7 @@ test("memoize: treats NaN and non-positive maxSize as uncached", () => {
 	}, { maxSize: -1 });
 	negativeCached(1);
 	negativeCached(1);
+
 	expect(negativeCalls).toBe(2);
 });
 
@@ -136,8 +139,11 @@ test("memoize: floors fractional maxSize and treats Infinity as unbounded", () =
 
 	fractional(1);
 	fractional(2);
+
 	expect(fractionalCalls).toBe(2);
+
 	fractional(2);
+
 	expect(fractionalCalls).toBe(2);
 
 	let infiniteCalls = 0;
@@ -149,6 +155,7 @@ test("memoize: floors fractional maxSize and treats Infinity as unbounded", () =
 	unbounded(1);
 	unbounded(2);
 	unbounded(1);
+
 	expect(infiniteCalls).toBe(2);
 });
 
@@ -161,9 +168,11 @@ test("memoize: defaults to using argument directly as cache key", () => {
 
 	fn(1);
 	fn(1);
+
 	expect(callCount).toBe(1);
 
 	fn(2);
+
 	expect(callCount).toBe(2);
 });
 
@@ -213,6 +222,7 @@ test("memoizeWeak: caches results by object reference identity", () => {
 	});
 
 	const obj1 = { value: 5 };
+
 	expect(process(obj1)).toBe(10);
 	expect(callCount).toBe(1);
 
@@ -243,6 +253,7 @@ test("memoizeWeak: caches results keyed by array reference", () => {
 	});
 
 	const arr = [1, 2, 3];
+
 	expect(sumArray(arr)).toBe(6);
 	expect(sumArray(arr)).toBe(6);
 	expect(callCount).toBe(1);
@@ -259,10 +270,13 @@ test("memoizeWeak: caches results keyed by function reference", () => {
 	const fn2 = () => {};
 
 	describe(fn1);
+
 	describe(fn1);
+
 	expect(callCount).toBe(1);
 
 	describe(fn2);
+
 	expect(callCount).toBe(2);
 });
 
@@ -289,9 +303,12 @@ test("memoize: a late rejection does not evict a newer entry for the same key", 
 	}, { maxSize: 1 });
 
 	void load("a").catch(() => undefined);
+
 	await expect(load("b")).resolves.toBe("ok:b");
 	await expect(load("a")).resolves.toBe("ok:a");
+
 	await new Promise((resolve) => setTimeout(resolve, 30));
+
 	await expect(load("a")).resolves.toBe("ok:a");
 	expect(calls).toBe(3);
 });

@@ -9,17 +9,20 @@ import { when } from "../when.ts";
 
 test("flow: wraps single function", () => {
 	const double = flow((n: number) => n * 2);
+
 	expect(double(5)).toBe(10);
 });
 
 test("flow: executes two functions left-to-right", () => {
 	const addOneThenDouble = flow((n: number) => n + 1, (n: number) => n * 2);
+
 	// 5 + 1 = 6, 6 * 2 = 12
 	expect(addOneThenDouble(5)).toBe(12);
 });
 
 test("flow: executes three functions left-to-right", () => {
 	const fn = flow((n: number) => n + 1, (n: number) => n * 2, (n: number) => `Result: ${n}`);
+
 	expect(fn(5)).toBe("Result: 12");
 });
 
@@ -39,6 +42,7 @@ test("flow: executes functions in left-to-right order", () => {
 	};
 
 	flow(a, b, c)("");
+
 	expect(log).toStrictEqual(["a", "b", "c"]);
 });
 
@@ -56,11 +60,13 @@ test("flow: allows reusability of created function", () => {
 
 test("flow: supports multi-argument first function", () => {
 	const add = flow((a: number, b: number) => a + b, (sum: number) => sum * 10);
+
 	expect(add(3, 4)).toBe(70);
 });
 
 test("flow: supports multi-argument first function with three arguments", () => {
 	const fn = flow((a: number, b: number, c: number) => a + b + c, (sum: number) => `Sum: ${sum}`);
+
 	expect(fn(1, 2, 3)).toBe("Sum: 6");
 });
 
@@ -82,11 +88,13 @@ test("flow: can be passed to higher-order functions", () => {
 	const transform = flow((n: number) => n * 2, (n: number) => n + 1);
 
 	const results = [1, 2, 3].map(transform);
+
 	expect(results).toStrictEqual([3, 5, 7]);
 });
 
 test("flow: transforms types across steps", () => {
 	const fn = flow((n: number) => String(n), (s: string) => s.length, (len: number) => len > 1);
+
 	expect(fn(5)).toBe(false);
 	expect(fn(10)).toBe(true);
 });
@@ -137,6 +145,7 @@ test("when: runs onTrue if predicate is met", () => {
 		called = true;
 		return n * 2;
 	});
+
 	expect(run(6)).toBe(12);
 	expect(called).toBe(true);
 });
@@ -147,6 +156,7 @@ test("when: returns value unchanged if predicate is not met", () => {
 		called = true;
 		return n * 2;
 	});
+
 	expect(run(4)).toBe(4);
 	expect(called).toBe(false);
 });
@@ -159,6 +169,7 @@ test("unless: runs onFalse if predicate is not met", () => {
 		called = true;
 		return n * 2;
 	});
+
 	expect(run(4)).toBe(8);
 	expect(called).toBe(true);
 });
@@ -169,6 +180,7 @@ test("unless: returns value unchanged if predicate is met", () => {
 		called = true;
 		return n * 2;
 	});
+
 	expect(run(6)).toBe(6);
 	expect(called).toBe(false);
 });
@@ -181,6 +193,7 @@ test("struct: builds structured object from inputs", () => {
 		str: (n) => `value is ${n}`,
 		isEven: (n) => n % 2 === 0,
 	});
+
 	expect(run(5)).toStrictEqual({ double: 10, str: "value is 5", isEven: false });
 });
 
@@ -200,12 +213,14 @@ test("flowAsync: awaits synchronous and asynchronous steps", async () => {
 		(n: number) => Promise.resolve(`result: ${n}`),
 	);
 	const res = await run(5);
+
 	expect(res).toBe("result: 11");
 });
 
 test("flowAsync: supports input promise", async () => {
 	const run = flowAsync((n: number) => Promise.resolve(n * 2));
 	const res = await run(Promise.resolve(5));
+
 	expect(res).toBe(10);
 });
 
@@ -213,6 +228,7 @@ test("flowAsync: supports input promise", async () => {
 
 test("flow: integrates with other composition combinators", () => {
 	const run = flow((n: number) => n + 1, when((n) => n > 5, (n) => n * 2), (n) => `Final: ${n}`);
+
 	expect(run(5)).toBe("Final: 12");
 	expect(run(3)).toBe("Final: 4");
 });
@@ -224,5 +240,6 @@ test("flowAsync: resolves Deferred values and functions returning Deferred", asy
 		(n: number) => Deferred.from.Promise(Promise.resolve(`result: ${n}`)),
 	);
 	const res = await run(Deferred.from.Promise(Promise.resolve(5)));
+
 	expect(res).toBe("result: 11");
 });

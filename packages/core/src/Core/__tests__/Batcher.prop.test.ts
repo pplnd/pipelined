@@ -78,6 +78,7 @@ test("property: outcomes correspond strictly to dictionary presence vs absence",
 					const k = lookupKeys[i];
 					const outcome = outcomes[i];
 					const expected = available.has(k) ? Batcher.Outcome.make.ok(available.get(k)!) : Batcher.Outcome.make.missing(k);
+
 					expect(outcome).toStrictEqual(expected);
 				}
 			},
@@ -106,10 +107,12 @@ test("property: loadMany preserves exact input order and discrete per-key outcom
 				const outcomes = await batcher.loadMany(keys);
 
 				expect(outcomes).toHaveLength(keys.length);
+
 				for (let i = 0; i < keys.length; i++) {
 					const k = keys[i];
 					const outcome = outcomes[i];
 					const expected = available.has(k) ? Batcher.Outcome.make.ok(`val_${k}`) : Batcher.Outcome.make.missing(k);
+
 					expect(outcome).toStrictEqual(expected);
 				}
 			},
@@ -135,6 +138,7 @@ test("property: non-integer or non-positive maxBatchSize clamps to single-key ch
 				await Promise.all(keys.map((k) => batcher.load(k)));
 
 				expect(chunks).toHaveLength(keys.length);
+
 				for (const chunk of chunks) {
 					expect(chunk).toHaveLength(1);
 				}
@@ -156,11 +160,13 @@ test("property: Outcome.map satisfies functor identity and composition laws", as
 	await fc.assert(fc.property(outcomeGen, (outcome) => {
 		// Identity law: map(id) === id
 		const identityMapped = Batcher.Outcome.map((x: string) => x)(outcome);
+
 		expect(identityMapped).toStrictEqual(outcome);
 
 		// Composition law: map(g . f) === map(g) . map(f)
 		const composedDirect = Batcher.Outcome.map((x: string) => g(f(x)))(outcome);
 		const composedChained = Batcher.Outcome.map(g)(Batcher.Outcome.map(f)(outcome));
+
 		expect(composedChained).toStrictEqual(composedDirect);
 	}));
 });

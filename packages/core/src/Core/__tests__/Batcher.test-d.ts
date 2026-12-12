@@ -40,15 +40,19 @@ test("make: infers Batcher instance types correctly", () => {
 	expectTypeOf(batcher).toEqualTypeOf<Batcher<Key, never, User>>();
 
 	const loadDeferred = batcher.load("u_1");
+
 	expectTypeOf(loadDeferred).toEqualTypeOf<Deferred<Batcher.Outcome<never, User, Key>>>();
 
 	const loadManyDeferred = batcher.loadMany(["u_1", "u_2"]);
+
 	expectTypeOf(loadManyDeferred).toEqualTypeOf<Deferred<readonly Batcher.Outcome<never, User, Key>[]>>();
 
 	const loadWithSignal = batcher.load("u_1", new AbortController().signal);
+
 	expectTypeOf(loadWithSignal).toEqualTypeOf<Deferred<Batcher.Outcome<Aborted, User, Key>>>();
 
 	const flushDeferred = batcher.flush();
+
 	expectTypeOf(flushDeferred).toEqualTypeOf<Deferred<void>>();
 
 	// @ts-expect-error — fetch is required
@@ -128,14 +132,17 @@ test("Outcome.to: converters preserve types and widening", () => {
 
 	// to.Result
 	const asResult = pipe(outcome, Batcher.Outcome.to.Result((key): CustomMissing => ({ kind: "NotFound", key })));
+
 	expectTypeOf(asResult).toEqualTypeOf<Result<CustomErr | CustomMissing, string>>();
 
 	// to.Maybe
 	const asMaybe = pipe(outcome, Batcher.Outcome.to.Maybe);
+
 	expectTypeOf(asMaybe).toEqualTypeOf<Maybe<string>>();
 
 	// to.nullable
 	const asNullable = pipe(outcome, Batcher.Outcome.to.nullable);
+
 	expectTypeOf(asNullable).toEqualTypeOf<string | null>();
 });
 
@@ -149,15 +156,19 @@ test("Outcome.map, mapError, and getOrElse: combinator type transformations", ()
 		: Batcher.Outcome.make.err(customErr);
 
 	const mapped = pipe(outcome, Batcher.Outcome.map((n) => `num:${n}`));
+
 	expectTypeOf(mapped).toEqualTypeOf<Batcher.Outcome<CustomErr, string, string>>();
 
 	const mappedErr = pipe(outcome, Batcher.Outcome.mapError((e) => ({ code: e.status })));
+
 	expectTypeOf(mappedErr).toEqualTypeOf<Batcher.Outcome<{ code: 500; }, number, string>>();
 
 	const unwrapped = pipe(outcome, Batcher.Outcome.getOrElse(() => 0));
+
 	expectTypeOf(unwrapped).toEqualTypeOf<number>();
 
 	const widened = pipe(outcome, Batcher.Outcome.getOrElse(() => null));
+
 	expectTypeOf(widened).toEqualTypeOf<number | null>();
 });
 
@@ -171,17 +182,21 @@ test("Outcome.matchValue: infers value, key, and error channels", () => {
 	const unified = Batcher.Outcome.matchValue(outcome, {
 		ok: (value) => {
 			expectTypeOf(value).toEqualTypeOf<number>();
+
 			return `ok:${value}`;
 		},
 		missing: (key) => {
 			expectTypeOf(key).toEqualTypeOf<string>();
+
 			return `missing:${key}`;
 		},
 		err: (error) => {
 			expectTypeOf(error).toEqualTypeOf<"ERR_A">();
+
 			return `err:${error}`;
 		},
 	});
+
 	expectTypeOf(unified).toEqualTypeOf<string>();
 });
 
@@ -197,6 +212,7 @@ test("Outcome.matchValue: unifies distinct handler returns into one type", () =>
 		missing: (key) => key.length,
 		err: (error) => error.length,
 	});
+
 	expectTypeOf(code).toEqualTypeOf<number>();
 });
 
@@ -215,6 +231,7 @@ test("Outcome.match: pipe form unifies disjoint handler returns when one handler
 			err: (error) => error,
 		}),
 	);
+
 	expectTypeOf(payload).toEqualTypeOf<number | string | "ERR_A">();
 });
 
@@ -237,5 +254,6 @@ test("Outcome.matchValue: auto-unifies disjoint handler returns into their union
 		: Batcher.Outcome.make.err("ERR_A");
 
 	const out = Batcher.Outcome.matchValue(outcome, { ok: (v) => v, missing: (k) => k, err: (e) => e });
+
 	expectTypeOf(out).toEqualTypeOf<number | string | "ERR_A">();
 });

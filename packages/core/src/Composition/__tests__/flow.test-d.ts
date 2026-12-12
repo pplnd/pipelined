@@ -25,6 +25,7 @@ describe("flow and flowAsync type-level tests", () => {
 
 		// Multi-argument first function
 		const multi = flow((a: number, b: string) => a + b.length, inc);
+
 		expectTypeOf(multi).toEqualTypeOf<(a: number, b: string) => number>();
 	});
 
@@ -65,6 +66,7 @@ describe("flow and flowAsync type-level tests", () => {
 
 	it("narrows when and unless through refinement predicates", () => {
 		const isString = (value: string | number | boolean): value is string => typeof value === "string";
+
 		expectTypeOf(when(isString, (value) => value.length)).toEqualTypeOf<
 			(value: string | number | boolean) => number | boolean
 		>();

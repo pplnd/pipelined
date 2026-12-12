@@ -7,12 +7,14 @@ import { Deferred } from "../Deferred.ts";
 test("from.Promise: resolves to the value of Promise", async () => {
 	const d = Deferred.from.Promise(Promise.resolve(42));
 	const result = await d;
+
 	expect(result).toBe(42);
 });
 
 test("from.Promise: resolves asynchronously", async () => {
 	const d = Deferred.from.Promise(new Promise<string>((resolve) => setTimeout(() => resolve("done"), 10)));
 	const result = await d;
+
 	expect(result).toBe("done");
 });
 
@@ -25,6 +27,7 @@ test("then: calls callback with resolved value", async () => {
 		captured = v;
 	});
 	await d;
+
 	expect(captured).toBe(99);
 });
 
@@ -37,6 +40,7 @@ test("then: executes side-effect callback when resolved", async () => {
 		called = true;
 	});
 	await d;
+
 	expect(called).toBe(true);
 });
 
@@ -50,7 +54,9 @@ test("then: does not execute side-effect callback before resolution", () => {
 	d.then(() => {
 		called = true;
 	});
+
 	expect(called).toBe(false);
+
 	resolveFn(42);
 });
 
@@ -58,6 +64,7 @@ test("then: does not execute side-effect callback before resolution", () => {
 
 test("thenable: can be awaited in async function", async () => {
 	const result = await Deferred.from.Promise(Promise.resolve("hello"));
+
 	expect(result).toBe("hello");
 });
 
@@ -66,12 +73,14 @@ test("thenable: can be awaited in async function", async () => {
 test("to.Promise: resolves to Deferred value", async () => {
 	const d = Deferred.from.Promise(Promise.resolve(42));
 	const result = await Deferred.to.Promise(d);
+
 	expect(result).toBe(42);
 });
 
 test("to.Promise: round-trips with from.Promise", async () => {
 	const original = Promise.resolve("roundtrip");
 	const result = await Deferred.to.Promise(Deferred.from.Promise(original));
+
 	expect(result).toBe("roundtrip");
 });
 
@@ -81,6 +90,7 @@ test("all: combines multiple Deferreds into tuple", async () => {
 	const d1 = Deferred.from.Promise(Promise.resolve(1));
 	const d2 = Deferred.from.Promise(Promise.resolve("a"));
 	const result = await Deferred.all([d1, d2]);
+
 	expect(result).toStrictEqual([1, "a"]);
 });
 
@@ -88,6 +98,7 @@ test("race: resolves with first settled Deferred", async () => {
 	const d1 = Deferred.from.Promise(new Promise<number>((r) => setTimeout(() => r(1), 50)));
 	const d2 = Deferred.from.Promise(new Promise<number>((r) => setTimeout(() => r(2), 5)));
 	const result = await Deferred.race([d1, d2]);
+
 	expect(result).toBe(2);
 });
 
@@ -95,6 +106,7 @@ test("race: resolves with first settled Deferred", async () => {
 
 test("pipe: composes from.Promise and to.Promise", async () => {
 	const result = await pipe(Promise.resolve(42), Deferred.from.Promise, Deferred.to.Promise);
+
 	expect(result).toBe(42);
 });
 
@@ -104,6 +116,7 @@ test("all: composes in pipe chain", async () => {
 		Deferred.all,
 		Deferred.to.Promise,
 	);
+
 	expect(result).toStrictEqual(["a", "b"]);
 });
 
@@ -111,6 +124,7 @@ test("all: composes in pipe chain", async () => {
 
 test("map: transforms the resolved value", async () => {
 	const result = await pipe(Deferred.from.Promise(Promise.resolve(5)), Deferred.map((n: number) => n * 3));
+
 	expect(result).toBe(15);
 });
 
@@ -129,8 +143,10 @@ test("map: does not run the transform before the Deferred resolves", async () =>
 	);
 
 	expect(called).toBe(false);
+
 	release(1);
 	const transformed = await mapped;
+
 	expect(transformed).toBe(2);
 	expect(called).toBe(true);
 });
@@ -142,6 +158,7 @@ test("chain: sequences a Deferred-returning step", async () => {
 		Deferred.from.Promise(Promise.resolve("user_1")),
 		Deferred.chain((id: string) => Deferred.from.Promise(Promise.resolve(`orders:${id}`))),
 	);
+
 	expect(result).toBe("orders:user_1");
 });
 
@@ -160,8 +177,10 @@ test("chain: does not start the next Deferred until the first resolves", async (
 	);
 
 	expect(started).toBe(false);
+
 	release(3);
 	const value = await chained;
+
 	expect(value).toBe(6);
 });
 
@@ -175,6 +194,7 @@ test("tap: observes the value and passes it through unchanged", async () => {
 			seen = n;
 		}),
 	);
+
 	expect(seen).toBe(7);
 	expect(result).toBe(7);
 });
@@ -187,6 +207,7 @@ test("tap: composes with map in a single pipeline", async () => {
 		Deferred.map((n: number) => n * 10),
 		Deferred.tap(() => order.push("after-map")),
 	);
+
 	expect(order).toStrictEqual(["tap", "after-map"]);
 	expect(result).toBe(20);
 });

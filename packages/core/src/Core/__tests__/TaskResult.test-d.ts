@@ -15,12 +15,14 @@ test("timeout: preserves domain and timeout error types", () => {
 		source,
 		Task.Result.timeout(TimeoutPolicy.after({ duration: Duration.seconds(1), onTimeout: () => "deadline" as const })),
 	);
+
 	expectTypeOf(timed).toEqualTypeOf<Task.Result<"source" | "deadline", number>>();
 });
 
 test("from.Task: lifts infallible Task into Task.Result with never error", () => {
 	const plain = Task.make(42);
 	const lifted = Task.Result.from.Task(plain);
+
 	expectTypeOf(lifted).toEqualTypeOf<Task.Result<never, number>>();
 });
 
@@ -29,14 +31,17 @@ test("all: infers heterogeneous error unions and tuple value types", () => {
 	const t2: Task.Result<"err", string> = Task.Result.make.err("err");
 
 	const allTask = Task.Result.all([t1, t2]);
+
 	expectTypeOf(allTask).toEqualTypeOf<Task.Result<"err" | Aborted, [number, string]>>();
 });
 
 test("make: infers precise variant types for Ok and Err tasks", () => {
 	const okTask = Task.Result.make.ok(42);
+
 	expectTypeOf(okTask).toEqualTypeOf<Task.Result<never, number>>();
 
 	const errTask = Task.Result.make.err("failed");
+
 	expectTypeOf(errTask).toEqualTypeOf<Task.Result<"failed", never>>();
 });
 
@@ -46,9 +51,11 @@ test("map / mapError: preserves natural union and propagates channel types", () 
 		: Task.Result.make.err("err");
 
 	const mapped = pipe(naturalUnion, Task.Result.map((n) => n.toString()));
+
 	expectTypeOf(mapped).toEqualTypeOf<Task.Result<string, string>>();
 
 	const mappedErr = pipe(naturalUnion, Task.Result.mapError((err) => err.length));
+
 	expectTypeOf(mappedErr).toEqualTypeOf<Task.Result<number, number>>();
 });
 
@@ -61,6 +68,7 @@ test("chain: unifies error channels across asynchronous pipelines", () => {
 		naturalUnion,
 		Task.Result.chain((n) => (n > 0 ? Task.Result.make.ok(n.toString()) : Task.Result.make.err("ERR_B" as const))),
 	);
+
 	expectTypeOf(chained).toEqualTypeOf<Task.Result<"ERR_A" | "ERR_B", string>>();
 });
 
@@ -70,9 +78,11 @@ test("tap & tapError: preserve channel types through side effects", () => {
 		: Task.Result.make.err("ERR");
 
 	const tapped = pipe(naturalUnion, Task.Result.tap((_n) => {}));
+
 	expectTypeOf(tapped).toEqualTypeOf<Task.Result<"ERR", number>>();
 
 	const tappedErr = pipe(naturalUnion, Task.Result.tapError((_e) => {}));
+
 	expectTypeOf(tappedErr).toEqualTypeOf<Task.Result<"ERR", number>>();
 });
 
@@ -85,9 +95,11 @@ test("apply: widens error types across independent parallel evaluations", async 
 		: Task.Result.make.err("ERR_ARG");
 
 	const applied = pipe(fnResult, Task.Result.apply(argResult));
+
 	expectTypeOf(applied).toEqualTypeOf<Task.Result<"ERR_FN" | "ERR_ARG", string>>();
 
 	const res = await applied();
+
 	expectTypeOf(res).toEqualTypeOf<Result<"ERR_FN" | "ERR_ARG", string>>();
 });
 
@@ -98,6 +110,7 @@ test("struct: preserves heterogeneous error unions and object shapes", () => {
 		: Task.Result.make.err("ERR_B");
 
 	const structured = Task.Result.struct({ a: taskA, b: taskB });
+
 	expectTypeOf(structured).toEqualTypeOf<Task.Result<"ERR_A" | "ERR_B", { a: number; b: string; }>>();
 });
 
@@ -112,6 +125,7 @@ test("assign & assignTo: accumulates pipeline object record correctly", () => {
 			({ a }) => a > 0 ? Task.Result.make.ok(a.toString()) : Task.Result.make.err("ERR_B" as const),
 		),
 	);
+
 	expectTypeOf(bound).toEqualTypeOf<Task.Result<"ERR_A" | "ERR_B", { a: number; } & { b: string; }>>();
 	expectTypeOf(bound).toMatchTypeOf<Task.Result<"ERR_A" | "ERR_B", { a: number; b: string; }>>();
 });
@@ -123,6 +137,7 @@ test("ensure: narrows type when passed a type guard refinement", () => {
 		: Task.Result.make.err("ERR_INIT");
 
 	const ensured = pipe(input, Task.Result.ensure(isString, () => "NOT_STRING" as const));
+
 	expectTypeOf(ensured).toEqualTypeOf<Task.Result<"ERR_INIT" | "NOT_STRING", string>>();
 });
 
@@ -142,6 +157,7 @@ test("retry: preserves error and value channels with optional onRetry and when",
 		: Task.Result.make.err("MY_ERR");
 
 	const retried = pipe(task, Task.Result.retry(policy));
+
 	expectTypeOf(retried).toEqualTypeOf<Task.Result<"MY_ERR", number>>();
 });
 
@@ -175,12 +191,14 @@ test("timeout: preserves literal timeout errors", () => {
 		Task.Result.make.ok(1),
 		Task.Result.timeout(TimeoutPolicy.after({ duration: Duration.seconds(1), onTimeout: () => "timeout" })),
 	);
+
 	expectTypeOf(task).toEqualTypeOf<Task.Result<"timeout", number>>();
 });
 
 test("recover: infallible fallback clears the error channel", () => {
 	const task: Task.Result<"err", number> = constTruthyBool() ? Task.Result.make.ok(1) : Task.Result.make.err("err");
 	const recovered = pipe(task, Task.Result.recover(() => Task.Result.make.ok("fallback")));
+
 	expectTypeOf(recovered).toEqualTypeOf<Task.Result<never, number | string>>();
 });
 
@@ -193,10 +211,12 @@ test("poll: preserves both channels and types the predicate with the success val
 		Task.Result.poll({
 			until: (value) => {
 				expectTypeOf(value).toEqualTypeOf<number>();
+
 				return value > 0;
 			},
 		}),
 	);
+
 	expectTypeOf(polled).toEqualTypeOf<Task.Result<"offline", number>>();
 });
 
@@ -208,6 +228,7 @@ test("paginate: infers item and cursor channels and adds Aborted", () => {
 		Task.Result.make.ok({ items: [], next: cursor });
 
 	const paged = Task.Result.paginate(loadPage);
+
 	expectTypeOf(paged).toEqualTypeOf<Task.Result<"offline" | Aborted, readonly Issue[]>>();
 });
 
@@ -225,12 +246,14 @@ test("retry: an annotated policy sees the task's exact error union", () => {
 		getDelay: () => Duration.milliseconds(10),
 		when: (error) => {
 			expectTypeOf(error).toEqualTypeOf<LoadError>();
+
 			return error === "offline";
 		},
 	};
 	const task = Task.Result.tryCatch(() => Promise.resolve("data"), {
 		onError: () => (constTruthyBool() ? "offline" : "timeout"),
 	});
+
 	expectTypeOf(Task.Result.retry(policy)(task)).toBeFunction();
 });
 
@@ -239,6 +262,7 @@ test("retry: a policy typed narrower than the task's union is rejected", () => {
 	const task = Task.Result.tryCatch(() => Promise.resolve("data"), {
 		onError: () => (constTruthyBool() ? "offline" : "timeout"),
 	});
+
 	// @ts-expect-error the policy must cover the task's whole error union
 	expectTypeOf(Task.Result.retry(narrowPolicy)(task)).toBeFunction();
 });
@@ -252,6 +276,7 @@ test("any: infers the per-position error tuple and the union of value channels",
 		: Task.Result.make.err("timeout");
 
 	const hedged = Task.Result.any([t1, t2]);
+
 	expectTypeOf(hedged).toEqualTypeOf<Task.Result<readonly ["offline", "timeout"] | Aborted, number | string>>();
 });
 
@@ -270,6 +295,7 @@ test("poll: accepts combinator-built Predicate values", () => {
 		: Task.Result.make.err("offline");
 	const ready: Predicate<number> = (value) => value > 0;
 	const polled = pipe(task, Task.Result.poll({ until: ready }));
+
 	expectTypeOf(polled).toEqualTypeOf<Task.Result<"offline", number>>();
 });
 
@@ -279,13 +305,16 @@ test("matchValue: infers payload channels from the task", () => {
 	const unified = Task.Result.matchValue(task, {
 		ok: (value) => {
 			expectTypeOf(value).toEqualTypeOf<number>();
+
 			return `ok:${value}`;
 		},
 		err: (error) => {
 			expectTypeOf(error).toEqualTypeOf<"ERR_A">();
+
 			return `err:${error}`;
 		},
 	});
+
 	expectTypeOf(unified).toEqualTypeOf<Task<string>>();
 });
 
@@ -293,6 +322,7 @@ test("matchValue: unifies distinct handler returns into one type", () => {
 	const task = constTruthyBool() ? Task.Result.make.ok(42) : Task.Result.make.err("ERR_A");
 
 	const code = Task.Result.matchValue(task, { ok: (value) => value, err: (error) => error.length });
+
 	expectTypeOf(code).toEqualTypeOf<Task<number>>();
 });
 
@@ -300,6 +330,7 @@ test("match: pipe form unifies disjoint handler returns when one handler annotat
 	const task: Task.Result<"ERR_A", number> = constTruthyBool() ? Task.Result.make.ok(42) : Task.Result.make.err("ERR_A");
 
 	const payload = pipe(task, Task.Result.match({ ok: (value): number | "ERR_A" => value, err: (error) => error }));
+
 	expectTypeOf(payload).toEqualTypeOf<Task<number | "ERR_A">>();
 });
 
@@ -307,6 +338,7 @@ test("match: curried pipe form unifies handler returns into one type", () => {
 	const task: Task.Result<"ERR_A", number> = constTruthyBool() ? Task.Result.make.ok(42) : Task.Result.make.err("ERR_A");
 
 	const piped = pipe(task, Task.Result.match({ ok: (v) => `ok:${v}`, err: (e) => `err:${e}` }));
+
 	expectTypeOf(piped).toEqualTypeOf<Task<string>>();
 });
 
@@ -321,5 +353,6 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 	const task = constTruthyBool() ? Task.Result.make.ok(42) : Task.Result.make.err("ERR_A");
 
 	const out = Task.Result.matchValue(task, { ok: (v) => v, err: (e) => e });
+
 	expectTypeOf(out).toEqualTypeOf<Task<number | "ERR_A">>();
 });

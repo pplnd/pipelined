@@ -14,6 +14,7 @@ const minMax = fc.tuple(fc.integer({ min: -1000, max: 1000 }), fc.integer({ min:
 test("clamp: keeps result within range", () => {
 	fc.assert(fc.property(fc.integer(), minMax, (n, [min, max]) => {
 		const result = Num.clamp(min, max)(n);
+
 		expect(result >= min && result <= max).toBe(true);
 	}));
 });
@@ -21,6 +22,7 @@ test("clamp: keeps result within range", () => {
 test("clamp: satisfies idempotence", () => {
 	fc.assert(fc.property(fc.integer(), minMax, (n, [min, max]) => {
 		const clamped = Num.clamp(min, max)(n);
+
 		expect(Num.clamp(min, max)(clamped)).toBe(clamped);
 	}));
 });
@@ -28,6 +30,7 @@ test("clamp: satisfies idempotence", () => {
 test("clamp: behaves as identity when already in range", () => {
 	fc.assert(fc.property(minMax, ([min, max]) => {
 		const [n] = fc.sample(fc.integer({ min, max }), 1);
+
 		expect(Num.clamp(min, max)(n)).toBe(n);
 	}));
 });
@@ -83,6 +86,7 @@ test("multiply: acts as inverse of divide", () => {
 test("range: produces length equal to difference plus one", () => {
 	fc.assert(fc.property(fc.integer({ min: -500, max: 500 }), fc.integer({ min: 0, max: 1000 }), (from, delta) => {
 		const to = from + delta;
+
 		expect(Num.range(from, to)).toHaveLength(delta + 1);
 	}));
 });
@@ -90,6 +94,7 @@ test("range: produces length equal to difference plus one", () => {
 test("range: keeps every value within bounds", () => {
 	fc.assert(fc.property(fc.integer({ min: -500, max: 500 }), fc.integer({ min: 0, max: 1000 }), (from, delta) => {
 		const to = from + delta;
+
 		expect(Num.range(from, to).every((v) => v >= from && v <= to)).toBe(true);
 	}));
 });

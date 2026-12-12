@@ -25,6 +25,7 @@ test("map: satisfies composition law", () => {
 	fc.assert(fc.property(arbMaybe, fc.integer(), fc.integer(), (m, a, b) => {
 		const f = (x: number) => x + a;
 		const g = (x: number) => x * b;
+
 		expect(Maybe.map(f)(Maybe.map(g)(m))).toStrictEqual(Maybe.map((x: number) => f(g(x)))(m));
 	}));
 });
@@ -42,6 +43,7 @@ test("map: short-circuits on None", () => {
 test("chain: satisfies left identity", () => {
 	fc.assert(fc.property(fc.integer(), (a) => {
 		const f = (x: number): Maybe<string> => (x > 0 ? Maybe.make.some(String(x)) : Maybe.make.none());
+
 		expect(Maybe.chain(f)(Maybe.make.some(a))).toStrictEqual(f(a));
 	}));
 });
@@ -56,6 +58,7 @@ test("chain: satisfies associativity", () => {
 	fc.assert(fc.property(arbMaybe, fc.integer(), (m, threshold) => {
 		const f = (x: number): Maybe<number> => (x > 0 ? Maybe.make.some(x * 2) : Maybe.make.none());
 		const g = (x: number): Maybe<number> => (x > threshold ? Maybe.make.some(x + 1) : Maybe.make.none());
+
 		expect(Maybe.chain(f)(Maybe.chain(g)(m))).toStrictEqual(Maybe.chain((x: number) => Maybe.chain(f)(g(x)))(m));
 	}));
 });
@@ -89,7 +92,9 @@ test("getOrElse: returns fallback on None", () => {
 test("match: handles all variants without throwing", () => {
 	fc.assert(fc.property(arbMaybe, (m) => {
 		const result = Maybe.match({ none: () => "none", some: (x: number) => `some:${x}` })(m);
+
 		expectTypeOf(result).toBeString();
+
 		expect(result).toBeTypeOf("string");
 	}));
 });
@@ -107,6 +112,7 @@ test("apply: satisfies identity law", () => {
 test("apply: satisfies homomorphism", () => {
 	fc.assert(fc.property(fc.integer(), fc.integer(), (a, b) => {
 		const f = (x: number) => x + b;
+
 		expect(pipe(Maybe.make.some(f), Maybe.apply(Maybe.make.some(a)))).toStrictEqual(Maybe.make.some(f(a)));
 	}));
 });
@@ -114,6 +120,7 @@ test("apply: satisfies homomorphism", () => {
 test("apply: short-circuits if either function or arg is None", () => {
 	fc.assert(fc.property(fc.integer(), (a) => {
 		const f = (x: number) => x * 2;
+
 		expect(pipe(Maybe.make.some(f), Maybe.apply(Maybe.make.none()))).toStrictEqual(Maybe.make.none());
 		expect(pipe(Maybe.make.none(), Maybe.apply(Maybe.make.some(a)))).toStrictEqual(Maybe.make.none());
 	}));

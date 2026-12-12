@@ -122,6 +122,7 @@ test("andLazy: evaluates computation when input is true", () => {
 			return true;
 		}),
 	);
+
 	expect(result).toBe(true);
 	expect(called).toBe(true);
 });
@@ -135,6 +136,7 @@ test("andLazy: short-circuits when input is false", () => {
 			return true;
 		}),
 	);
+
 	expect(result).toBe(false);
 	expect(called).toBe(false);
 });
@@ -152,6 +154,7 @@ test("orLazy: short-circuits when input is true", () => {
 			return false;
 		}),
 	);
+
 	expect(result).toBe(true);
 	expect(called).toBe(false);
 });
@@ -165,6 +168,7 @@ test("orLazy: evaluates computation when input is false", () => {
 			return true;
 		}),
 	);
+
 	expect(result).toBe(true);
 	expect(called).toBe(true);
 });
@@ -213,6 +217,7 @@ test("match: evaluates true branch on true", () => {
 			},
 		}),
 	);
+
 	expect(result).toBe("yes");
 	expect(falseCalled).toBe(false);
 });
@@ -229,6 +234,7 @@ test("match: evaluates false branch on false", () => {
 			false: () => "no",
 		}),
 	);
+
 	expect(result).toBe("no");
 	expect(trueCalled).toBe(false);
 });
@@ -286,6 +292,7 @@ test("to.Maybe: converts true to Some and evaluates value lazily", () => {
 			return 42;
 		}),
 	);
+
 	expect(result).toStrictEqual(Maybe.make.some(42));
 	expect(called).toBe(true);
 });
@@ -299,6 +306,7 @@ test("to.Maybe: converts false to None without calling onTrue", () => {
 			return 42;
 		}),
 	);
+
 	expect(result).toStrictEqual(Maybe.make.none());
 	expect(called).toBe(false);
 });
@@ -312,6 +320,7 @@ test("to.Result: converts true to Ok and does not evaluate onErr", () => {
 			return "error";
 		}, () => "success"),
 	);
+
 	expect(result).toStrictEqual(Result.make.ok("success"));
 	expect(errCalled).toBe(false);
 });
@@ -325,6 +334,7 @@ test("to.Result: converts false to Err and does not evaluate onOk", () => {
 			return "success";
 		}),
 	);
+
 	expect(result).toStrictEqual(Result.make.err("error"));
 	expect(okCalled).toBe(false);
 });
@@ -349,9 +359,11 @@ test("pipe: composes cleanly in pipeline workflows", () => {
 	const user: User = { isActive: true, isVerified: true, isBanned: false, token: "tok_123" };
 
 	const canAccess = pipe(user.isActive, Bool.and(user.isVerified), Bool.and(Bool.not(user.isBanned)));
+
 	expect(canAccess).toBe(true);
 
 	const authToken = pipe(canAccess, Bool.to.Result(() => "User is not eligible for token", () => user.token));
+
 	expect(authToken).toStrictEqual(Result.make.ok("tok_123"));
 
 	expectTypeOf(canAccess).toEqualTypeOf<boolean>();

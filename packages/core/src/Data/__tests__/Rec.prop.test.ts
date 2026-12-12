@@ -18,6 +18,7 @@ test("map: satisfies composition functor law", () => {
 	fc.assert(fc.property(dict, fc.integer(), fc.integer(), (obj, a, b) => {
 		const f = (x: number) => x + a;
 		const g = (x: number) => x * b;
+
 		expect(Rec.map(f)(Rec.map(g)(obj))).toStrictEqual(Rec.map((x: number) => f(g(x)))(obj));
 	}));
 });
@@ -89,6 +90,7 @@ test("pick: retains only picked keys", () => {
 		const result = (Rec.pick as (...keys: string[]) => (data: Record<string, number>) => Record<string, number>)(...ks)(
 			obj,
 		);
+
 		expect(Object.keys(result).every((k) => ks.includes(k))).toBe(true);
 	}));
 });
@@ -98,6 +100,7 @@ test("omit: excludes omitted keys", () => {
 		const result = (Rec.omit as (...keys: string[]) => (data: Record<string, number>) => Record<string, number>)(...ks)(
 			obj,
 		);
+
 		expect(Object.keys(result).every((k) => !ks.includes(k))).toBe(true);
 	}));
 });
@@ -110,6 +113,7 @@ test("merge: contains all keys from both records", () => {
 	fc.assert(fc.property(dict, dict, (obj, other) => {
 		const result = Rec.merge(other)(obj);
 		const allKeys = new Set([...Object.keys(obj), ...Object.keys(other)]);
+
 		expect(new Set(Object.keys(result))).toStrictEqual(allKeys);
 	}));
 });

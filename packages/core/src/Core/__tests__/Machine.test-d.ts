@@ -36,15 +36,18 @@ test("state: constructs states that assign cleanly to constrained unions with ze
 	// Positive bounds: assign directly to union variants without type assertions
 	const _state1: AuthState = loggedOut;
 	const _state2: AuthState = authenticating;
+
 	expectTypeOf(_state1).toBeObject();
 	expectTypeOf(_state2).toBeObject();
 
 	// @ts-expect-error — cannot assign state with incorrect payload type
 	const _badPayload: AuthState = Machine.state("authenticating", { email: 123 });
+
 	expectTypeOf(_badPayload).toBeObject();
 
 	// @ts-expect-error — cannot assign unknown state kind to domain union
 	const _unknownKind: AuthState = Machine.state("nonexistent");
+
 	expectTypeOf(_unknownKind).toBeObject();
 });
 
@@ -141,6 +144,7 @@ test("match: data-first form infers heterogeneous branch returns", () => {
 		authenticated: (s) => s.value.token,
 		failed: (s) => s.value.error,
 	});
+
 	expectTypeOf(result).toEqualTypeOf<string | null>();
 });
 
@@ -162,7 +166,9 @@ test("transition & actor: validate event types and enforce strict payloads", () 
 	expectTypeOf(actor[Symbol.toStringTag]).toEqualTypeOf<string | undefined>();
 
 	const actorWithOpts = Machine.interpret(machine, { initial: Machine.state("loggedOut"), id: "auth-actor" });
+
 	expectTypeOf(actorWithOpts.id).toEqualTypeOf<string | undefined>();
+
 	// @ts-expect-error — callback errors are handled by callbacks, not an actor option
 	Machine.interpret(machine, { initial: Machine.state("loggedOut"), onError: () => {} });
 
@@ -220,6 +226,7 @@ test("to.reducer: produces an uncurried reducer typed for React", () => {
 	expectTypeOf(reducer).toEqualTypeOf<(state: AuthState, event: Machine.EventMessage<AuthEvents>) => AuthState>();
 
 	const next = reducer(getAuthState(), { kind: "LOGOUT" });
+
 	expectTypeOf(next).toEqualTypeOf<AuthState>();
 
 	// @ts-expect-error — unlisted event rejected in reducer
@@ -250,8 +257,10 @@ test("interpret: accepts shared subset EventBus, superset EventBus, and Machine.
 	expectTypeOf(Machine.interpret(machine, { initial: Machine.state("loggedOut"), bus: supersetBus })).toEqualTypeOf<
 		Machine.Actor<AuthState, AuthEvents>
 	>();
+
 	const incompatibleBus = EventBus.make<{ SUBMIT: { email: number; }; }>();
 	const unrelatedBus = EventBus.make<{ OTHER: void; }>();
+
 	// @ts-expect-error — shared events must have compatible payloads
 	expectTypeOf(Machine.interpret(machine, { initial: Machine.state("loggedOut"), bus: incompatibleBus })).toBeObject();
 	// @ts-expect-error — a bus must share an event with the machine
@@ -261,12 +270,14 @@ test("interpret: accepts shared subset EventBus, superset EventBus, and Machine.
 		initial: Machine.state("loggedOut"),
 		id: "auth-actor",
 	};
+
 	expectTypeOf(Machine.interpret(machine, { ...options, initial: Machine.state("loggedOut") })).toEqualTypeOf<
 		Machine.Actor<AuthState, AuthEvents>
 	>();
 
 	type OptionalPayloadEvents = { RESET: { readonly reason?: string; } | undefined; };
 	const optionalMsg: Machine.EventMessage<OptionalPayloadEvents> = { kind: "RESET" };
+
 	expectTypeOf(optionalMsg).toMatchTypeOf<Machine.EventMessage<OptionalPayloadEvents>>();
 });
 
@@ -313,6 +324,7 @@ test("blocks: the composed pipe typechecks and the send surface widens", () => {
 	const composed = pipe(paymentBase, withPayment, withCheckout);
 	const actor = Machine.interpret(composed, { initial: Machine.state("selecting") });
 	const next = actor.send({ kind: "CARD_INSERTED", value: undefined });
+
 	expectTypeOf(next.kind).toEqualTypeOf<"selecting" | "halted" | "paying" | "fault" | "checkout">();
 });
 
@@ -327,7 +339,9 @@ test("blocks: sending an event no step provides is rejected", () => {
 	const composed = pipe(paymentBase, withPayment, withCheckout);
 	const actor = Machine.interpret(composed, { initial: Machine.state("selecting") });
 	const next = actor.send({ kind: "CARD_INSERTED", value: undefined });
+
 	expectTypeOf(next.kind).toEqualTypeOf<"selecting" | "halted" | "paying" | "fault" | "checkout">();
+
 	// @ts-expect-error an event no step provides is not in the send surface
 	actor.send({ kind: "REFUND", value: undefined });
 });
@@ -342,11 +356,13 @@ test("blocks: fragment handler payloads are typed from the declared events", () 
 				PAYMENT_APPROVED: (state, payload) => {
 					expectTypeOf(payload.session).toEqualTypeOf<string>();
 					expectTypeOf(state.kind).toEqualTypeOf<"paying">();
+
 					return Machine.state("paying", { session: payload.session });
 				},
 			},
 		},
 	});
+
 	expectTypeOf(fragment).toEqualTypeOf<
 		Machine.Fragment<
 			Machine.State<"paying", { readonly session: string; }>,
@@ -370,6 +386,7 @@ test("blocks: fragment payloads are checked against the declared events", () => 
 			},
 		},
 	});
+
 	expectTypeOf(fragment).toEqualTypeOf<
 		Machine.Fragment<
 			Machine.State<"paying", { readonly session: string; }>,

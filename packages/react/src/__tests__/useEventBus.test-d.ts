@@ -17,6 +17,7 @@ test("useEventBus: handler payloads are typed exactly per key", () => {
 
 test("useEventBus: rejects invalid keys and mismatched payload handlers", () => {
 	expectTypeOf(useEventBus(bus, "itemAdded", () => {})).toEqualTypeOf<void>();
+
 	// @ts-expect-error an unknown event kind is rejected
 	useEventBus(bus, "itemRemoved", () => {});
 	// @ts-expect-error the handler must accept the key's payload type

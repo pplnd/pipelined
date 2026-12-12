@@ -13,9 +13,11 @@ test("built-in instances: infers exact Combinable types", () => {
 
 test("array and maybe: infers lifted combinable types", () => {
 	const arrComb = Combinable.array<number>();
+
 	expectTypeOf(arrComb).toEqualTypeOf<Combinable<readonly number[]>>();
 
 	const maybeComb = Combinable.maybe(Combinable.sum);
+
 	expectTypeOf(maybeComb).toEqualTypeOf<Combinable<Maybe<number>>>();
 });
 
@@ -25,6 +27,7 @@ test("combineAll and struct: preserves and infers accumulated output types", () 
 
 	type Stats = { count: number; total: number; };
 	const statsComb = Combinable.struct<Stats>({ count: Combinable.sum, total: Combinable.sum });
+
 	expectTypeOf(statsComb).toEqualTypeOf<Combinable<Stats>>();
 });
 
@@ -35,6 +38,7 @@ test("struct: accepts interface-typed records", () => {
 	}
 
 	const statsComb = Combinable.struct<Stats>({ count: Combinable.sum, total: Combinable.sum });
+
 	expectTypeOf(statsComb).toEqualTypeOf<Combinable<Stats>>();
 });
 

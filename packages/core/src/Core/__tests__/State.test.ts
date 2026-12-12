@@ -9,12 +9,14 @@ import { State } from "../State.ts";
 
 test("make: produces the given value and leaves state unchanged", () => {
 	const [value, state] = State.run(10)(State.make(42));
+
 	expect(value).toBe(42);
 	expect(state).toBe(10);
 });
 
 test("make: works with string state", () => {
 	const [value, state] = State.run("s")(State.make("hello"));
+
 	expect(value).toBe("hello");
 	expect(state).toBe("s");
 });
@@ -25,12 +27,14 @@ test("make: works with string state", () => {
 
 test("get: produces the current state as the value", () => {
 	const [value, state] = State.run(99)(State.get());
+
 	expect(value).toBe(99);
 	expect(state).toBe(99);
 });
 
 test("get: does not modify the state", () => {
 	const [, finalState] = State.run(7)(State.get());
+
 	expect(finalState).toBe(7);
 });
 
@@ -40,11 +44,13 @@ test("get: does not modify the state", () => {
 
 test("put: replaces the state", () => {
 	const [, state] = State.run(0)(State.put(99));
+
 	expect(state).toBe(99);
 });
 
 test("put: produces undefined as the value", () => {
 	const [value] = State.run(0)(State.put(99));
+
 	expect(value).toBeUndefined();
 });
 
@@ -54,17 +60,20 @@ test("put: produces undefined as the value", () => {
 
 test("modify: applies a function to the state", () => {
 	const [, state] = State.run(5)(State.modify((n) => n + 1));
+
 	expect(state).toBe(6);
 });
 
 test("modify: produces undefined as the value", () => {
 	const [value] = State.run(5)(State.modify((n) => n + 1));
+
 	expect(value).toBeUndefined();
 });
 
 test("modify: does not affect the value branch", () => {
 	const program = pipe(State.modify<number>((n) => n * 2), State.chain(() => State.get<number>()));
 	const [value, state] = State.run(3)(program);
+
 	expect(value).toBe(6);
 	expect(state).toBe(6);
 });
@@ -75,17 +84,20 @@ test("modify: does not affect the value branch", () => {
 
 test("map: transforms the produced value", () => {
 	const [value] = State.run(10)(pipe(State.get<number>(), State.map((n) => n * 2)));
+
 	expect(value).toBe(20);
 });
 
 test("map: does not change the state", () => {
 	const [, state] = State.run(10)(pipe(State.get<number>(), State.map((n) => n * 2)));
+
 	expect(state).toBe(10);
 });
 
 test("map: chains multiple transformations", () => {
 	const program = pipe(State.make<number, number>(3), State.map((n) => n + 1), State.map((n) => n * 10));
 	const [value] = State.run(0)(program);
+
 	expect(value).toBe(40);
 });
 
@@ -100,6 +112,7 @@ test("chain: sequences two computations, threading state", () => {
 		State.chain(() => State.get<number>()),
 	);
 	const [value, state] = State.run(0)(program);
+
 	expect(value).toBe(6);
 	expect(state).toBe(6);
 });
@@ -107,6 +120,7 @@ test("chain: sequences two computations, threading state", () => {
 test("chain: passes the value from one step to the next", () => {
 	const program = pipe(State.make<number, number>(10), State.chain((n) => State.make(n * 2)));
 	const [value] = State.run(0)(program);
+
 	expect(value).toBe(20);
 });
 
@@ -121,6 +135,7 @@ test("chain: builds a stack via modify and get", () => {
 	);
 	const initialStack: string[] = [];
 	const [value] = State.run(initialStack)(program);
+
 	expect(value).toStrictEqual(["a", "b", "c"]);
 });
 
@@ -132,6 +147,7 @@ test("apply: applies a wrapped function to a wrapped value", () => {
 	const double = (n: number) => n * 2;
 	const program = pipe(State.make<number, (n: number) => number>(double), State.apply(State.make(7)));
 	const [value] = State.run(0)(program);
+
 	expect(value).toBe(14);
 });
 
@@ -142,6 +158,7 @@ test("apply: threads state through function then argument", () => {
 	);
 	// state = 3 → reads 30, adds 1 → value = 31
 	const [value, state] = State.run(3)(program);
+
 	expect(value).toBe(31);
 	expect(state).toBe(3);
 });
@@ -159,6 +176,7 @@ test("tap: runs a side effect without changing value or state", () => {
 		}),
 	);
 	const [value, state] = State.run(42)(program);
+
 	expect(captured).toBe(42);
 	expect(value).toBe(42);
 	expect(state).toBe(42);
@@ -170,17 +188,20 @@ test("tap: runs a side effect without changing value or state", () => {
 
 test("run: returns [value, finalState]", () => {
 	const [value, state] = State.run(0)(State.put(99));
+
 	expect(value).toBeUndefined();
 	expect(state).toBe(99);
 });
 
 test("evaluate: returns only the produced value", () => {
 	const result = State.evaluate(5)(pipe(State.get<number>(), State.map((n) => n * 3)));
+
 	expect(result).toBe(15);
 });
 
 test("execute: returns only the final state", () => {
 	const result = State.execute(5)(State.modify((n: number) => n + 10));
+
 	expect(result).toBe(15);
 });
 
@@ -202,6 +223,7 @@ test("pipe: composes state updates in sequence", () => {
 
 	const initialCart: Cart = { items: [], total: 0 };
 	const total = State.evaluate(initialCart)(program);
+
 	expect(total).toBe(4);
 });
 
@@ -210,6 +232,7 @@ test("pipe: composes state updates in sequence", () => {
 test("assignTo: wraps a value in an accumulator object", () => {
 	const result = pipe(State.make<number, number>(2), State.assignTo("a"));
 	const [value, state] = State.run(99)(result);
+
 	expect(value).toStrictEqual({ a: 2 });
 	expect(state).toBe(99);
 });
@@ -224,6 +247,7 @@ test("assign: accumulates values key-by-key in a pipeline", () => {
 		State.assign("c", ({ a, b }) => State.make(a + b)),
 	);
 	const [value, state] = State.run(99)(result);
+
 	expect(value).toStrictEqual({ a: 2, b: 6, c: 8 });
 	expect(state).toBe(99);
 });
@@ -237,6 +261,7 @@ test("focus: focuses a state computation on a sub-state via Lens", () => {
 
 	const program = pipe(increment, State.focus(countLens));
 	const [value, nextState] = State.run<AppState>({ count: 10, name: "test" })(program);
+
 	expect(value).toBeUndefined();
 	expect(nextState).toStrictEqual({ count: 11, name: "test" });
 });
@@ -251,8 +276,11 @@ test("tap: executes side effect callback when run", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
+
 	State.run(0)(program);
+
 	expect(called).toBe(true);
 });
 
@@ -262,8 +290,11 @@ test("modify: executes state transformation function when run", () => {
 		called = true;
 		return s + 1;
 	});
+
 	expect(called).toBe(false);
+
 	State.run(0)(program);
+
 	expect(called).toBe(true);
 });
 
@@ -272,10 +303,12 @@ test("modify: executes state transformation function when run", () => {
 test("modify: preserves boolean false across state operations", () => {
 	const toggle = State.modify<boolean>((b) => !b);
 	const [val1, st1] = State.run(false)(toggle);
+
 	expect(val1).toBeUndefined();
 	expect(st1).toBe(true);
 
 	const [val2, st2] = State.run(false)(pipe(State.get<boolean>(), State.map((b) => (b ? "yes" : "no"))));
+
 	expect(val2).toBe("no");
 	expect(st2).toBe(false);
 });
@@ -283,12 +316,14 @@ test("modify: preserves boolean false across state operations", () => {
 test("modify: preserves empty string across state operations", () => {
 	const append = (char: string): State<string, undefined> => State.modify((s) => s + char);
 	const [val, st] = State.run("")(pipe(append("a"), State.chain(() => State.get<string>())));
+
 	expect(val).toBe("a");
 	expect(st).toBe("a");
 });
 
 test("run: preserves zero and negative zero across state operations", () => {
 	const [val, st] = State.run(0)(pipe(State.get<number>(), State.map((n) => n === 0)));
+
 	expect(val).toBe(true);
 	expect(st).toBe(0);
 });

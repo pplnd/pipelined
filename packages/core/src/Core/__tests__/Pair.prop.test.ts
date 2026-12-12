@@ -30,6 +30,7 @@ test("swap: is an involution", () => {
 test("swap: exchanges first and second elements", () => {
 	fc.assert(fc.property(fc.string(), fc.integer(), (a, b) => {
 		const swapped = Pair.swap(Pair.make(a, b));
+
 		expect(Pair.first(swapped)).toBe(b);
 		expect(Pair.second(swapped)).toBe(a);
 	}));
@@ -46,6 +47,7 @@ test("mapFirst: satisfies identity law", () => {
 test("mapFirst: does not affect second element", () => {
 	fc.assert(fc.property(arbPair, fc.string(), (p, suffix) => {
 		const result = Pair.mapFirst((s: string) => s + suffix)(p);
+
 		expect(Pair.second(result)).toBe(Pair.second(p));
 	}));
 });
@@ -59,6 +61,7 @@ test("mapSecond: satisfies identity law", () => {
 test("mapSecond: does not affect first element", () => {
 	fc.assert(fc.property(arbPair, fc.integer(), (p, delta) => {
 		const result = Pair.mapSecond((n: number) => n + delta)(p);
+
 		expect(Pair.first(result)).toBe(Pair.first(p));
 	}));
 });
@@ -76,6 +79,7 @@ test("tap: returns identical reference", () => {
 test("merge: combines both elements", () => {
 	fc.assert(fc.property(fc.string(), fc.integer(), (a, b) => {
 		const result = Pair.merge((s: string, n: number) => `${s}:${n}`)(Pair.make(a, b));
+
 		expect(result).toBe(`${a}:${b}`);
 	}));
 });

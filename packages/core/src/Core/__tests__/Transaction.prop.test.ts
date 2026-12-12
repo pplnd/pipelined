@@ -40,9 +40,11 @@ test("rollback: executes in strict LIFO order for any failure index", async () =
 			);
 
 			const expectedForward = Array.from({ length: failIndex + 1 }, (_, i) => i);
+
 			expect(executedForward).toStrictEqual(expectedForward);
 
 			const expectedUndo = Array.from({ length: failIndex }, (_, i) => failIndex - 1 - i);
+
 			expect(executedUndo).toStrictEqual(expectedUndo);
 		}),
 		{ numRuns: 50 },
@@ -127,6 +129,7 @@ test("rollback: best-effort drain guarantees every completed undo runs despite i
 			expect(undosAttempted).toHaveLength(failIndex);
 
 			const expectedUndos = Array.from({ length: failIndex }, (_, i) => failIndex - 1 - i);
+
 			expect(undosAttempted).toStrictEqual(expectedUndos);
 		}),
 		{ numRuns: 30 },

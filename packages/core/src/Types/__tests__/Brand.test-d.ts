@@ -10,13 +10,16 @@ describe("Brand type-level tests", () => {
 		const toProductId = Brand.wrap<"ProductId", string>();
 
 		const userId = toUserId("usr_123");
+
 		expectTypeOf(userId).toEqualTypeOf<UserId>();
 
 		const productId = toProductId("prod_456");
+
 		expectTypeOf(productId).toEqualTypeOf<ProductId>();
 
 		// Branded value can be passed where underlying type is expected
 		const rawString: string = userId;
+
 		expectTypeOf(rawString).toEqualTypeOf<string>();
 
 		// Unwrap recovers underlying type

@@ -25,12 +25,15 @@ test("findFirst & findLast: narrows type with type guard", () => {
 	const isCircle = (s: Shape): s is { kind: "circle"; radius: number; } => s.kind === "circle";
 
 	const foundFirst = pipe(shapes, Arr.findFirst(isCircle));
+
 	expectTypeOf(foundFirst).toEqualTypeOf<Maybe<{ kind: "circle"; radius: number; }>>();
 
 	const foundLast = pipe(shapes, Arr.findLast(isCircle));
+
 	expectTypeOf(foundLast).toEqualTypeOf<Maybe<{ kind: "circle"; radius: number; }>>();
 
 	const foundBool = pipe(shapes, Arr.findFirst((s) => s.kind.length > 0));
+
 	expectTypeOf(foundBool).toEqualTypeOf<Maybe<Shape>>();
 });
 
@@ -41,9 +44,11 @@ test("filter: narrows array type with refinement guard", () => {
 	const isNumber = (x: Mixed): x is number => typeof x === "number";
 
 	const filtered = pipe(items, Arr.filter(isNumber));
+
 	expectTypeOf(filtered).toEqualTypeOf<readonly number[]>();
 
 	const filteredBool = pipe(items, Arr.filter((x) => Boolean(x)));
+
 	expectTypeOf(filteredBool).toEqualTypeOf<readonly Mixed[]>();
 });
 
@@ -54,6 +59,7 @@ test("partition: separates array by refinement into positive and excluded branch
 	const isNumber = (x: Mixed): x is number => typeof x === "number";
 
 	const [numbers, strings] = pipe(items, Arr.partition(isNumber));
+
 	expectTypeOf(numbers).toEqualTypeOf<readonly number[]>();
 	expectTypeOf(strings).toEqualTypeOf<readonly string[]>();
 });
@@ -62,9 +68,11 @@ test("map & filterMap: transforms arrays", () => {
 	const items = [1, 2, 3];
 
 	const mapped = pipe(items, Arr.map((n) => n.toString()));
+
 	expectTypeOf(mapped).toEqualTypeOf<readonly string[]>();
 
 	const filterMapped = pipe(items, Arr.filterMap((n) => (n > 1 ? Maybe.make.some(n.toString()) : Maybe.make.none())));
+
 	expectTypeOf(filterMapped).toEqualTypeOf<readonly string[]>();
 });
 
@@ -72,12 +80,14 @@ test("traverse & sequence: maps effects across array elements", () => {
 	const items = [1, 2, 3];
 
 	const travMaybe = pipe(items, Arr.traverse.Maybe((n) => Maybe.make.some(n.toString())));
+
 	expectTypeOf(travMaybe).toEqualTypeOf<Maybe<readonly string[]>>();
 
 	const travResult = pipe(
 		items,
 		Arr.traverse.Result((n) => constTruthyBool() ? Result.make.ok(n.toString()) : Result.make.err("err")),
 	);
+
 	expectTypeOf(travResult).toEqualTypeOf<Result<"err", readonly string[]>>();
 
 	const travValidation = pipe(
@@ -86,9 +96,11 @@ test("traverse & sequence: maps effects across array elements", () => {
 			constTruthyBool() ? Validation.make.passed(n.toString()) : Validation.make.failed("err")
 		),
 	);
+
 	expectTypeOf(travValidation).toEqualTypeOf<Validation<"err", readonly string[]>>();
 
 	const travTask = pipe(items, Arr.traverse.Task((n) => Task.make(n.toString())));
+
 	expectTypeOf(travTask).toEqualTypeOf<Task<readonly string[]>>();
 });
 
@@ -99,14 +111,17 @@ test("NonEmpty: preserves guaranteed non-empty tuple constraints", () => {
 	expectTypeOf(Arr.NonEmpty.tail(ne)).toEqualTypeOf<readonly number[]>();
 
 	const mapped = pipe(ne, Arr.NonEmpty.map((n) => n.toString()));
+
 	expectTypeOf(mapped).toEqualTypeOf<Arr.NonEmpty<string>>();
 
 	const reduced = pipe(ne, Arr.NonEmpty.reduce((a, b) => a + b));
+
 	expectTypeOf(reduced).toEqualTypeOf<number>();
 });
 
 test("union widening: array building accepts supertype arrays", () => {
 	const nums: readonly (number | null)[] = [1, null];
+
 	expectTypeOf(pipe(nums, Arr.append(0))).toEqualTypeOf<Arr.NonEmpty<number | null>>();
 	expectTypeOf(pipe(nums, Arr.prepend(0))).toEqualTypeOf<Arr.NonEmpty<number | null>>();
 	expectTypeOf(pipe(nums, Arr.concat([1]))).toEqualTypeOf<readonly (number | null)[]>();
@@ -131,5 +146,6 @@ test("sortBy: accepts combinator-built Ordering values", () => {
 	type Item = { readonly name: string; };
 	const byName: Ordering<Item> = (first, second) => first.name.localeCompare(second.name);
 	const sorted = pipe([{ name: "a" }] as const, Arr.sortBy(byName));
+
 	expectTypeOf(sorted).toEqualTypeOf<readonly Item[]>();
 });

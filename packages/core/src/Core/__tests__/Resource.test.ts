@@ -22,9 +22,12 @@ test("use: starts immediately and each use has its own scope", async () => {
 
 	const first = Resource.use(resource, { run: (value: number) => Task.Result.make.ok(value) });
 	const second = Resource.use(resource, { run: (value: number) => Task.Result.make.ok(value) });
+
 	expect(acquisitions).toBe(2);
+
 	const firstResult = await first;
 	const secondResult = await second;
+
 	expect(firstResult).toStrictEqual({ kind: "Ok", value: 1 });
 	expect(secondResult).toStrictEqual({ kind: "Ok", value: 2 });
 	expect(releases).toBe(2);
@@ -37,6 +40,7 @@ test("use: starts immediately and each use has its own scope", async () => {
 test("make: creates a resource with the given acquire and release", async () => {
 	const resource = Resource.make(Task.Result.make.ok(42), (_n) => Task.make(undefined));
 	const result = await Resource.use(resource, { run: (n: number) => Task.Result.make.ok(n) });
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 42 });
 });
 
@@ -47,7 +51,9 @@ test("make: creates a resource with the given acquire and release", async () => 
 test("from.Task: wraps an infallible Task as a successful acquire", async () => {
 	const resource = Resource.make(Task.Result.from.Task(Task.make(7)), (_n) => Task.make(undefined));
 	const result = await Resource.use(resource, { run: (n: number) => Task.Result.make.ok(n) });
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 7 });
+
 	expectTypeOf(resource).toEqualTypeOf<Resource<never, number>>();
 });
 
@@ -58,6 +64,7 @@ test("from.Task: wraps an infallible Task as a successful acquire", async () => 
 test("use: passes the acquired value to the function", async () => {
 	const resource = Resource.make(Task.Result.make.ok(10), (_n) => Task.make(undefined));
 	const result = await Resource.use(resource, { run: (n: number) => Task.Result.make.ok(`value: ${n}`) });
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "value: 10" });
 });
 
@@ -69,6 +76,7 @@ test("use: calls release after the function succeeds", async () => {
 			return Promise.resolve(undefined);
 		}, { onError: () => {} }));
 	await Resource.use(resource, { run: (_n: number) => Task.Result.make.ok(undefined) });
+
 	expect(released).toBe(true);
 });
 
@@ -80,6 +88,7 @@ test("use: calls release with the acquired value", async () => {
 			return Promise.resolve(undefined);
 		}, { onError: () => {} }));
 	await Resource.use(resource, { run: (_n: number) => Task.Result.make.ok(undefined) });
+
 	expect(releasedWith).toBe(99);
 });
 
@@ -95,6 +104,7 @@ test("use: calls release even when the function returns Err", async () => {
 			return Promise.resolve(undefined);
 		}, { onError: () => {} }));
 	const result = await Resource.use(resource, { run: (_n: number) => Task.Result.make.err("something went wrong") });
+
 	expect(released).toBe(true);
 	expect(result).toStrictEqual({ kind: "Err", error: "something went wrong" });
 });
@@ -107,6 +117,7 @@ test("use: does not call release when acquire fails", async () => {
 			return Promise.resolve(undefined);
 		}, { onError: () => {} }));
 	const result = await Resource.use(resource, { run: (_n: never) => Task.Result.make.ok(undefined) });
+
 	expect(released).toBe(false);
 	expect(result).toStrictEqual({ kind: "Err", error: "cannot connect" });
 });
@@ -120,12 +131,14 @@ test("use: does not call the function when acquire fails", async () => {
 			return Task.Result.make.ok(undefined);
 		},
 	});
+
 	expect(called).toBe(false);
 });
 
 test("use: propagates acquire error unchanged", async () => {
 	const resource = Resource.make(Task.Result.make.err("auth failed"), (_n) => Task.make(undefined));
 	const result = await Resource.use(resource, { run: (_n: never) => Task.Result.make.ok(undefined) });
+
 	expect(result).toStrictEqual({ kind: "Err", error: "auth failed" });
 });
 
@@ -136,7 +149,9 @@ test("use: infers union error type E1 | E2 without type annotations", async () =
 		run: (n: number): Task.Result<"use-err", string> => Task.Result.make.ok(`val: ${n}`),
 	});
 	const result = await resultTask;
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "val: 42" });
+
 	expectTypeOf(result).toEqualTypeOf<Result<"acquire-err" | "use-err", string>>();
 });
 
@@ -150,6 +165,7 @@ test("combine: presents both acquired values as a tuple", async () => {
 	const result = await Resource.use(Resource.combine(rA, rB), {
 		run: ([n, s]: readonly [number, string]) => Task.Result.make.ok(`${n}+${s}`),
 	});
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "1+x" });
 });
 
@@ -168,6 +184,7 @@ test("combine: releases second resource before first", async () => {
 	await Resource.use(Resource.combine(rA, rB), {
 		run: (_pair: readonly [string, string]) => Task.Result.make.ok(undefined),
 	});
+
 	expect(order).toStrictEqual(["release-B", "release-A"]);
 });
 
@@ -182,6 +199,7 @@ test("combine: releases first resource when second acquire fails", async () => {
 	const result = await Resource.use(Resource.combine(rA, rB), {
 		run: (_pair: readonly [string, never]) => Task.Result.make.ok(undefined),
 	});
+
 	expect(releasedA).toBe(true);
 	expect(result).toStrictEqual({ kind: "Err", error: "B failed" });
 });
@@ -213,7 +231,9 @@ test("combine: infers union error type E1 | E2 for disparate error types", async
 	const combined = Resource.combine(rA, rB);
 
 	expectTypeOf(combined).toEqualTypeOf<Resource<"errA" | "errB", readonly [number, string]>>();
+
 	const result = await Resource.use(combined, { run: (pair: readonly [number, string]) => Task.Result.make.ok(pair) });
+
 	expect(result).toStrictEqual({ kind: "Ok", value: [1, "x"] });
 });
 
@@ -227,6 +247,7 @@ test("combine: does not call the function when first acquire fails", async () =>
 			return Task.Result.make.ok(undefined);
 		},
 	});
+
 	expect(called).toBe(false);
 });
 
@@ -244,6 +265,7 @@ test("pipe: composes with Task.Result operations inside use", async () => {
 				Task.Result.chain((x) => x > 5 ? Task.Result.make.ok(x) : Task.Result.make.err("too small")),
 			),
 	});
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 10 });
 });
 
@@ -255,6 +277,7 @@ test("use: works with fromTask resource", async () => {
 			return Promise.resolve(undefined);
 		}, { onError: () => {} }));
 	const result = await Resource.use(resource, { run: (handle: string) => Task.Result.make.ok(`used: ${handle}`) });
+
 	expect(result).toStrictEqual({ kind: "Ok", value: "used: handle" });
 	expect(released).toBe(true);
 });
@@ -632,6 +655,7 @@ test("all: releases all tuple resources in reverse order when consume returns Er
 test("all: empty tuple acquires empty array without error", async () => {
 	const empty = Resource.all([]);
 	const result = await Resource.use(empty, { run: (items: readonly []) => Task.Result.make.ok(items.length) });
+
 	expect(result).toStrictEqual({ kind: "Ok", value: 0 });
 });
 
@@ -831,10 +855,12 @@ test("Scope: acquires into a scope and releases LIFO on dispose", async () => {
 	await settle(0, "db");
 	await settle(1, "redis");
 	const outcomes = await Promise.all([Deferred.to.Promise(first), Deferred.to.Promise(second)]);
+
 	expect(outcomes.map((outcome) => (Result.is.ok(outcome) ? outcome.value : null))).toStrictEqual(["db", "redis"]);
 	expect(released).toStrictEqual([]);
 
 	await Deferred.to.Promise(scope.dispose());
+
 	expect(released).toStrictEqual(["redis", "db"]);
 });
 
@@ -849,6 +875,7 @@ test("Scope: double dispose is a no-op and finalizers run once", async () => {
 
 	await Deferred.to.Promise(scope.dispose());
 	await Deferred.to.Promise(scope.dispose());
+
 	expect(released).toStrictEqual(["db"]);
 });
 
@@ -860,10 +887,12 @@ test("Scope: disposal racing an in-flight acquisition settles then releases imme
 	await Promise.resolve();
 
 	await Deferred.to.Promise(scope.dispose());
+
 	expect(released).toStrictEqual([]);
 
 	await settle(0, "late");
 	const outcome = await Deferred.to.Promise(acquired);
+
 	expect(Result.is.ok(outcome)).toBe(true);
 	expect(released).toStrictEqual(["late"]);
 });
@@ -886,17 +915,21 @@ test("Scope: acquisitions into one scope serialize FIFO", async () => {
 	const first = Resource.acquire(resource, scope);
 	const second = Resource.acquire(resource, scope);
 	await Promise.resolve();
+
 	expect(started).toBe(1);
 
 	invocations[0]?.();
 	const outcomeFirst = await Deferred.to.Promise(first);
+
 	expect(started).toBe(2);
 
 	invocations[1]?.();
 	await Deferred.to.Promise(second);
+
 	expect(Result.is.ok(outcomeFirst)).toBe(true);
 
 	await Deferred.to.Promise(scope.dispose());
+
 	expect(released).toStrictEqual(["v2", "v1"]);
 });
 
@@ -905,11 +938,13 @@ test("Scope: acquire after dispose settles and releases immediately", async () =
 	const { resource, settle } = deferredResource(released);
 	const scope = Resource.Scope.make();
 	await Deferred.to.Promise(scope.dispose());
+
 	expect(released).toStrictEqual([]);
 
 	const acquired = Resource.acquire(resource, scope);
 	await settle(0, "after");
 	const outcome = await Deferred.to.Promise(acquired);
+
 	expect(Result.is.ok(outcome)).toBe(true);
 	expect(released).toStrictEqual(["after"]);
 });
@@ -931,10 +966,12 @@ test("Scope: failed acquisition registers no finalizer and releases nothing on d
 	await Promise.resolve();
 	settles[0]?.(Result.make.err("db down"));
 	const outcome = await Deferred.to.Promise(acquired);
+
 	expect(Result.is.err(outcome)).toBe(true);
 	expect(released).toStrictEqual([]);
 
 	await Deferred.to.Promise(scope.dispose());
+
 	expect(released).toStrictEqual([]);
 });
 
@@ -963,6 +1000,7 @@ test("Scope: dispose forwards its signal to release finalizers", async () => {
 	const controller = new AbortController();
 	controller.abort();
 	await Deferred.to.Promise(scope.dispose({ signal: controller.signal }));
+
 	expect(released).toStrictEqual(["db"]);
 	expect(seenSignals[0]).toBe(controller.signal);
 });
@@ -974,12 +1012,15 @@ test("Scope: the async-disposal protocol releases LIFO and is idempotent", async
 	const acquired = Resource.acquire(resource, scope);
 	await settle(0, "db");
 	await Deferred.to.Promise(acquired);
+
 	expect(released).toStrictEqual([]);
 
 	await scope[Symbol.asyncDispose]();
+
 	expect(released).toStrictEqual(["db"]);
 
 	await scope[Symbol.asyncDispose]();
+
 	expect(released).toStrictEqual(["db"]);
 });
 
@@ -994,8 +1035,10 @@ test("Scope: supports await using via Symbol.asyncDispose", async () => {
 		await settle(0, "db");
 		const outcome = await Deferred.to.Promise(acquired);
 		acquiredOk = Result.is.ok(outcome);
+
 		expect(released).toStrictEqual([]);
 	}
+
 	expect(acquiredOk).toBe(true);
 	expect(released).toStrictEqual(["db"]);
 });

@@ -79,6 +79,7 @@ test("by: adapts equality checker to projected property", () => {
 	fc.assert(fc.property(fc.string(), fc.integer(), fc.integer(), (id, score1, score2) => {
 		const itemA: Item = { id, score: score1 };
 		const itemB: Item = { id, score: score2 };
+
 		expect(byId(itemA, itemB)).toBe(true);
 	}));
 });
@@ -106,6 +107,7 @@ test("struct: satisfies reflexivity and symmetry for record structures", () => {
 
 	fc.assert(fc.property(fc.integer(), fc.integer(), (x, y) => {
 		const p: Point = { x, y };
+
 		expect(pointEq(p, { x, y })).toBe(true);
 	}));
 });

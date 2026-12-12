@@ -11,6 +11,7 @@ import { Validation } from "../Validation.ts";
 
 test("make.passed: wraps a value in Valid", () => {
 	const result = Validation.make.passed(42);
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 42 });
 });
 
@@ -87,6 +88,7 @@ test("from.Predicate: does not invoke onFalse when predicate passes", () => {
 			return "required";
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(res).toStrictEqual({ kind: "Passed", value: "Alice" });
 });
@@ -99,6 +101,7 @@ test("from.Predicate: composes with apply for multi-field validation", () => {
 		Validation.apply(validateName("")),
 		Validation.apply(validateAge(-1)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["Name required", "Age invalid"] });
 });
 
@@ -108,11 +111,13 @@ test("from.Predicate: composes with apply for multi-field validation", () => {
 
 test("map: transforms the passed value", () => {
 	const result = pipe(Validation.make.passed(5), Validation.map((n: number) => n * 2));
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 10 });
 });
 
 test("map: passes through Invalid unchanged", () => {
 	const result = pipe(Validation.make.failed("error"), Validation.map((n: number) => n * 2));
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["error"] });
 });
 
@@ -125,12 +130,14 @@ test("map: does not invoke transform on Failed", () => {
 			return 100;
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["error"] });
 });
 
 test("map: can change the value type", () => {
 	const result = pipe(Validation.make.passed(42), Validation.map((n: number) => `val: ${n}`));
+
 	expect(result).toStrictEqual({ kind: "Passed", value: "val: 42" });
 });
 
@@ -140,16 +147,19 @@ test("map: can change the value type", () => {
 
 test("mapError: transforms errors in Failed", () => {
 	const result = pipe(Validation.make.failed("oops"), Validation.mapError((e) => e.toUpperCase()));
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["OOPS"] });
 });
 
 test("mapError: transforms all errors in failedAll", () => {
 	const result = pipe(Validation.make.failedAll(["a", "b"]), Validation.mapError((e) => e.toUpperCase()));
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["A", "B"] });
 });
 
 test("mapError: passes Passed through unchanged", () => {
 	const result = pipe(Validation.make.passed(42), Validation.mapError((e: string) => e.toUpperCase()));
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 42 });
 });
 
@@ -162,12 +172,14 @@ test("mapError: does not invoke transform on Passed", () => {
 			return "new error";
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Passed", value: 42 });
 });
 
 test("mapError: can change error type", () => {
 	const result = pipe(Validation.make.failed("not found"), Validation.mapError((e) => ({ message: e })));
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: [{ message: "not found" }] });
 });
 
@@ -182,6 +194,7 @@ test("apply: applies Valid function to Valid value", () => {
 		Validation.apply(Validation.make.passed(5)),
 		Validation.apply(Validation.make.passed(3)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 8 });
 });
 
@@ -192,6 +205,7 @@ test("apply: accumulates errors from both sides", () => {
 		Validation.apply(Validation.make.failed("bad a")),
 		Validation.apply(Validation.make.failed("bad b")),
 	);
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["bad a", "bad b"] });
 });
 
@@ -200,11 +214,13 @@ test("apply: returns errors from value when function is Valid", () => {
 		Validation.make.passed((n: number) => n * 2),
 		Validation.apply(Validation.make.failed("bad value")),
 	);
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["bad value"] });
 });
 
 test("apply: returns errors from function when value is Valid", () => {
 	const result = pipe(Validation.make.failed("bad fn"), Validation.apply(Validation.make.passed(5)));
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["bad fn"] });
 });
 
@@ -224,6 +240,7 @@ test("apply: accumulates all errors in a multi-field validation", () => {
 		Validation.apply(validateEmail("bad")),
 		Validation.apply(validateAge(-5)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["Name required", "Invalid email", "Age must be >= 0"] });
 });
 
@@ -236,6 +253,7 @@ test("apply: succeeds when all validations pass", () => {
 		Validation.apply(Validation.make.passed("alice@example.com")),
 		Validation.apply(Validation.make.passed(30)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Passed", value: { name: "Alice", email: "alice@example.com", age: 30 } });
 });
 
@@ -248,6 +266,7 @@ test("match: calls passed handler for Valid", () => {
 		Validation.make.passed(5),
 		Validation.match({ passed: (n: number) => `got ${n}`, failed: (errors) => `failed: ${errors.join(", ")}` }),
 	);
+
 	expect(result).toBe("got 5");
 });
 
@@ -256,6 +275,7 @@ test("match: calls invalid handler for Invalid", () => {
 		Validation.make.failed("oops"),
 		Validation.match({ passed: (n: number) => `got ${n}`, failed: (errors) => `failed: ${errors.join(", ")}` }),
 	);
+
 	expect(result).toBe("failed: oops");
 });
 
@@ -264,6 +284,7 @@ test("match: is data-last (returns a function first)", () => {
 		passed: (n) => `val: ${n}`,
 		failed: (errors) => `err: ${errors.join(";")}`,
 	});
+
 	expect(handler(Validation.make.passed(3))).toBe("val: 3");
 	expect(handler(Validation.make.failed("x"))).toBe("err: x");
 });
@@ -300,6 +321,7 @@ test("matchValue: isolates side effects to the matching branch", () => {
 		},
 		failed: (errors) => errors.length,
 	});
+
 	expect(outcome).toBe(1);
 	expect(passedCalled).toBe(false);
 });
@@ -308,6 +330,7 @@ test("matchValue: operates on un-narrowed union type without CFA narrowing", () 
 	const naturalPassed: Validation<string, number> = constTruthyBool()
 		? Validation.make.passed(42)
 		: Validation.make.failed("err");
+
 	expect(
 		Validation.matchValue(naturalPassed, { passed: (n) => `val: ${n}`, failed: (errors) => `err: ${errors.join(";")}` }),
 	).toBe("val: 42");
@@ -315,6 +338,7 @@ test("matchValue: operates on un-narrowed union type without CFA narrowing", () 
 	const naturalFailed: Validation<string, number> = constFalseBool()
 		? Validation.make.passed(42)
 		: Validation.make.failed("err");
+
 	expect(
 		Validation.matchValue(naturalFailed, { passed: (n) => `val: ${n}`, failed: (errors) => `err: ${errors.join(";")}` }),
 	).toBe("err: err");
@@ -326,21 +350,25 @@ test("matchValue: operates on un-narrowed union type without CFA narrowing", () 
 
 test("getOrElse: returns value for Valid", () => {
 	const result = pipe(Validation.make.passed(5), Validation.getOrElse(() => 0));
+
 	expect(result).toBe(5);
 });
 
 test("getOrElse: returns default for Invalid", () => {
 	const result = pipe(Validation.make.failed("error"), Validation.getOrElse(() => 0));
+
 	expect(result).toBe(0);
 });
 
 test("getOrElse: widens return type to A | B when default is a different type", () => {
 	const result = pipe(Validation.make.failed("error"), Validation.getOrElse(() => null));
+
 	expect(result).toBeNull();
 });
 
 test("getOrElse: returns Valid value typed as A | B when Valid", () => {
 	const result = pipe(Validation.make.passed(5), Validation.getOrElse(() => null));
+
 	expect(result).toBe(5);
 });
 
@@ -356,6 +384,7 @@ test("tap: executes side effect on Valid and returns original", () => {
 			sideEffect = n;
 		}),
 	);
+
 	expect(sideEffect).toBe(5);
 	expect(result).toStrictEqual({ kind: "Passed", value: 5 });
 });
@@ -368,6 +397,7 @@ test("tap: does not execute side effect on Invalid", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["error"] });
 });
@@ -384,6 +414,7 @@ test("tapError: calls f on Invalid", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(true);
 });
 
@@ -395,12 +426,14 @@ test("tapError: does not call f on Valid", () => {
 			called = true;
 		}),
 	);
+
 	expect(called).toBe(false);
 });
 
 test("tapError: returns the Validation unchanged", () => {
 	const data = Validation.make.failed("err");
 	const result = pipe(data, Validation.tapError(() => {}));
+
 	expect(result).toStrictEqual(data);
 });
 
@@ -412,6 +445,7 @@ test("tapError: receives the full error list", () => {
 			received = errs;
 		}),
 	);
+
 	expect(received).toStrictEqual(["a", "b"]);
 });
 
@@ -428,12 +462,14 @@ test("recover: returns original Valid without calling fallback", () => {
 			return Validation.make.passed(99);
 		}),
 	);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual({ kind: "Passed", value: 5 });
 });
 
 test("recover: provides fallback for Invalid", () => {
 	const result = pipe(Validation.make.failed("error"), Validation.recover((_errors) => Validation.make.passed(99)));
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 99 });
 });
 
@@ -446,6 +482,7 @@ test("recover: exposes the error list to the fallback", () => {
 			return Validation.make.passed(0);
 		}),
 	);
+
 	expect(received).toStrictEqual(["first", "second"]);
 });
 
@@ -454,6 +491,7 @@ test("recover: can return Invalid as fallback", () => {
 		Validation.make.failed("first"),
 		Validation.recover((_errors) => Validation.make.failed("second")),
 	);
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["second"] });
 });
 
@@ -462,11 +500,13 @@ test("recover: widens to Validation<E, A | B> when fallback returns a different 
 		Validation.make.failed("error"),
 		Validation.recover((_errors) => Validation.make.passed("recovered")),
 	);
+
 	expect(result).toStrictEqual({ kind: "Passed", value: "recovered" });
 });
 
 test("recover: preserves Valid typed as Validation<E, A | B>", () => {
 	const result = pipe(Validation.make.passed(5), Validation.recover((_errors) => Validation.make.passed("recovered")));
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 5 });
 });
 
@@ -479,6 +519,7 @@ test("recoverUnless: recovers when predicate returns false for all errors", () =
 		Validation.make.failed<string>("recoverable"),
 		Validation.recoverUnless((e) => e === "fatal", () => Validation.make.passed(42)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 42 });
 });
 
@@ -487,6 +528,7 @@ test("recoverUnless: does not recover when predicate returns true for any error"
 		Validation.make.failed("fatal"),
 		Validation.recoverUnless((e) => e === "fatal", () => Validation.make.passed(42)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["fatal"] });
 });
 
@@ -495,6 +537,7 @@ test("recoverUnless: passes through Valid unchanged", () => {
 		Validation.make.passed(10),
 		Validation.recoverUnless((e) => e === "fatal", () => Validation.make.passed(42)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Passed", value: 10 });
 });
 
@@ -511,6 +554,7 @@ test("recoverUnless: does not invoke isBlocked or fallback on Passed", () => {
 			return Validation.make.passed(42);
 		}),
 	);
+
 	expect(isBlockedCalled).toBe(false);
 	expect(fallbackCalled).toBe(false);
 	expect(result).toStrictEqual({ kind: "Passed", value: 10 });
@@ -521,6 +565,7 @@ test("recoverUnless: does not recover when any error in accumulation matches", (
 		Validation.make.failedAll(["minor", "fatal"]),
 		Validation.recoverUnless((e) => e === "fatal", () => Validation.make.passed(42)),
 	);
+
 	expect(result).toStrictEqual({ kind: "Failed", errors: ["minor", "fatal"] });
 });
 
@@ -529,6 +574,7 @@ test("recoverUnless: widens to Validation<E, A | B> when fallback returns differ
 		Validation.make.failed<string>("recoverable"),
 		Validation.recoverUnless((e) => e === "fatal", () => Validation.make.passed("recovered")),
 	);
+
 	expect(result).toStrictEqual({ kind: "Passed", value: "recovered" });
 });
 
@@ -596,6 +642,7 @@ test("pipe: composes well in a pipeline", () => {
 		Validation.map((user) => user.name),
 		Validation.getOrElse(() => "unknown"),
 	);
+
 	expect(result).toBe("Alice");
 });
 
@@ -606,12 +653,14 @@ test("pipe: composes well in a pipeline", () => {
 test("map: return type reflects mapped function output", () => {
 	const pure = Validation.make.passed(42);
 	const pureMapped = Validation.map((n: number) => String(n))(pure);
+
 	expect(pureMapped).toStrictEqual(Validation.make.passed("42"));
 });
 
 test("getOrElse: widens return type to union", () => {
 	const v = Validation.make.passed("hello");
 	const val = pipe(v, Validation.getOrElse((): null => null));
+
 	expect(val).toBe("hello");
 });
 
@@ -623,6 +672,7 @@ test("tap: preserves error channel type in pipelines", () => {
 			expect(n).toBe(42);
 		}),
 	);
+
 	expect(resPure).toStrictEqual(pure);
 });
 
@@ -634,6 +684,7 @@ test("tapError: preserves value channel type in pipelines", () => {
 			expect(errs).toBeDefined();
 		}),
 	);
+
 	expect(res).toBeDefined();
 });
 
@@ -641,6 +692,7 @@ test("apply: infers error union properly in pipelines without options", () => {
 	const pureFn = Validation.make.passed((n: number) => String(n));
 	const pureArg = Validation.make.passed(123);
 	const pureRes = pipe(pureFn, Validation.apply(pureArg));
+
 	expect(pureRes).toStrictEqual(Validation.make.passed("123"));
 });
 
@@ -648,6 +700,7 @@ test("apply: infers error union properly in pipelines without options", () => {
 
 test("from.nullable: returns Valid for non-null values", () => {
 	const result = Validation.from.nullable(() => "is null")(42);
+
 	expect(result).toStrictEqual(Validation.make.passed(42));
 });
 
@@ -657,17 +710,20 @@ test("from.nullable: does not invoke onNull on non-null values", () => {
 		called = true;
 		return "is null";
 	})(42);
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Validation.make.passed(42));
 });
 
 test("from.nullable: returns Invalid for null", () => {
 	const result = Validation.from.nullable(() => "is null")(null);
+
 	expect(result).toStrictEqual(Validation.make.failed("is null"));
 });
 
 test("from.nullable: returns Invalid for undefined", () => {
 	const result = Validation.from.nullable(() => "is null")(undefined);
+
 	expect(result).toStrictEqual(Validation.make.failed("is null"));
 });
 
@@ -675,6 +731,7 @@ test("from.nullable: returns Invalid for undefined", () => {
 
 test("from.Maybe: returns Valid for Some", () => {
 	const result = Validation.from.Maybe(() => "is none")(Maybe.make.some(42));
+
 	expect(result).toStrictEqual(Validation.make.passed(42));
 });
 
@@ -684,12 +741,14 @@ test("from.Maybe: does not invoke onNone on Some values", () => {
 		called = true;
 		return "is none";
 	})(Maybe.make.some(42));
+
 	expect(called).toBe(false);
 	expect(result).toStrictEqual(Validation.make.passed(42));
 });
 
 test("from.Maybe: returns Invalid for None", () => {
 	const result = Validation.from.Maybe(() => "is none")(Maybe.make.none());
+
 	expect(result).toStrictEqual(Validation.make.failed("is none"));
 });
 
@@ -697,6 +756,7 @@ test("from.Maybe: returns Invalid for None", () => {
 
 test("struct: combines a record of Passed values into a single Passed record", () => {
 	const res = Validation.struct({ a: Validation.make.passed(1), b: Validation.make.passed("hello") });
+
 	expect(res).toStrictEqual(Validation.make.passed({ a: 1, b: "hello" }));
 });
 
@@ -706,6 +766,7 @@ test("struct: accumulates errors from all Failed branches", () => {
 		b: Validation.make.failed("first fail"),
 		c: Validation.make.failed("second fail"),
 	});
+
 	expect(res).toStrictEqual(Validation.make.failedAll(["first fail", "second fail"]));
 });
 
@@ -722,6 +783,7 @@ test("struct: composes in a pipeline", () => {
 			failed: (errs) => Validation.make.failedAll(errs),
 		}),
 	);
+
 	expect(res).toStrictEqual(Validation.make.passed({ name: "Alice", valid: "Alice" }));
 });
 
@@ -730,23 +792,27 @@ test("struct: ignores inherited prototype properties", () => {
 	const fields = Object.create(proto);
 	fields.a = Validation.make.passed(1);
 	const res = Validation.struct(fields);
+
 	expect(res).toStrictEqual(Validation.make.passed({ a: 1 }));
 });
 
 test("struct: returns passed({}) when given an empty object", () => {
 	const res = Validation.struct({});
+
 	expect(res).toStrictEqual(Validation.make.passed({}));
 });
 
 test("struct: copies symbol-keyed passed fields and accumulates symbol-keyed failures", () => {
 	const token = Symbol("token");
 	const res = Validation.struct({ value: Validation.make.passed(42), [token]: Validation.make.passed("extra") });
+
 	expect(res).toStrictEqual(Validation.make.passed({ value: 42, [token]: "extra" }));
 
 	const failing = Validation.struct({
 		value: Validation.make.passed(42),
 		[token]: Validation.make.failed("boom" as const),
 	});
+
 	expect(failing).toStrictEqual(Validation.make.failed("boom"));
 });
 
@@ -754,6 +820,7 @@ test("struct: copies symbol-keyed passed fields and accumulates symbol-keyed fai
 
 test("to.Result: converts Passed to Ok with combineErrors", () => {
 	const res = Validation.to.Result((errs: readonly string[]) => errs.join(", "))(Validation.make.passed(42));
+
 	expect(res).toStrictEqual(Result.make.ok(42));
 });
 
@@ -763,6 +830,7 @@ test("to.Result: does not invoke combineErrors on Passed", () => {
 		called = true;
 		return errs.join(", ");
 	})(Validation.make.passed(42));
+
 	expect(called).toBe(false);
 	expect(res).toStrictEqual(Result.make.ok(42));
 });
@@ -771,11 +839,13 @@ test("to.Result: converts Failed to Err with combined errors", () => {
 	const res = Validation.to.Result((errs: readonly string[]) => errs.join("; "))(
 		Validation.make.failedAll(["err1", "err2"]),
 	);
+
 	expect(res).toStrictEqual(Result.make.err("err1; err2"));
 });
 
 test("tryCatch: returns Passed when thunk succeeds", () => {
 	const res = Validation.tryCatch(() => 42, { onError: String });
+
 	expect(res).toStrictEqual(Validation.make.passed(42));
 });
 
@@ -783,6 +853,7 @@ test("tryCatch: returns Failed when thunk throws", () => {
 	const res = Validation.tryCatch(() => {
 		throw new Error("BOOM");
 	}, { onError: (e) => (e as Error).message });
+
 	expect(res).toStrictEqual(Validation.make.failed("BOOM"));
 });
 
@@ -797,10 +868,12 @@ test("keyed.make: runs validators on object fields", () => {
 	});
 
 	const success = validateUser({ name: "Alice", age: 30 });
+
 	expect(success.name).toStrictEqual(Validation.make.passed("Alice"));
 	expect(success.age).toStrictEqual(Validation.make.passed(30));
 
 	const failure = validateUser({ name: "", age: 16 });
+
 	expect(failure.name).toStrictEqual(Validation.make.failed("Name required"));
 	expect(failure.age).toStrictEqual(Validation.make.failed("Must be 18+"));
 });
@@ -812,11 +885,13 @@ test("keyed.is.passed: narrows and returns true when all fields passed", () => {
 	});
 
 	const success = validateUser({ name: "Alice", age: 30 });
+
 	expect(Validation.keyed.is.passed(success)).toBe(true);
 	expect((success as Record<string, Validation<unknown, unknown>>).name.kind).toBe("Passed");
 	expect((success as Record<string, Validation<unknown, unknown>>).age.kind).toBe("Passed");
 
 	const failure = validateUser({ name: "Alice", age: 16 });
+
 	expect(Validation.keyed.is.passed(failure)).toBe(false);
 });
 
@@ -827,9 +902,11 @@ test("keyed.is.failed: returns true when at least one field failed", () => {
 	});
 
 	const success = validateUser({ name: "Alice", age: 30 });
+
 	expect(Validation.keyed.is.failed(success)).toBe(false);
 
 	const failure = validateUser({ name: "", age: 30 });
+
 	expect(Validation.keyed.is.failed(failure)).toBe(true);
 });
 
@@ -840,9 +917,11 @@ test("keyed.getPassed: returns Some when all passed and None when any failed", (
 	});
 
 	const success = validateUser({ name: "Alice", age: 30 });
+
 	expect(Validation.keyed.getPassed(success)).toStrictEqual(Maybe.make.some({ name: "Alice", age: 30 }));
 
 	const failure = validateUser({ name: "", age: 30 });
+
 	expect(Validation.keyed.getPassed(failure)).toStrictEqual(Maybe.make.none());
 });
 
@@ -853,12 +932,15 @@ test("keyed.getErrors: returns Some with field errors on failure and None on suc
 	});
 
 	const success = validateUser({ name: "Alice", age: 30 });
+
 	expect(Validation.keyed.getErrors(success)).toStrictEqual(Maybe.make.none());
 
 	const partialFailure = validateUser({ name: "", age: 30 });
+
 	expect(Validation.keyed.getErrors(partialFailure)).toStrictEqual(Maybe.make.some({ name: ["Name required"] }));
 
 	const fullFailure = validateUser({ name: "", age: 16 });
+
 	expect(Validation.keyed.getErrors(fullFailure)).toStrictEqual(
 		Maybe.make.some({ name: ["Name required"], age: ["Must be 18+"] }),
 	);
@@ -871,15 +953,18 @@ test("keyed: integrates seamlessly with struct", () => {
 	});
 
 	const success = pipe({ name: "Alice", age: 30 }, validateUser, Validation.struct);
+
 	expect(success).toStrictEqual(Validation.make.passed({ name: "Alice", age: 30 }));
 
 	const failure = pipe({ name: "", age: 16 }, validateUser, Validation.struct);
+
 	expect(failure).toStrictEqual(Validation.make.failedAll(["Name required", "Must be 18+"]));
 });
 
 test("keyed: handles empty objects", () => {
 	const emptyValidator = Validation.keyed.make({});
 	const res = emptyValidator({});
+
 	expect(Validation.keyed.is.passed(res)).toBe(true);
 	expect(Validation.keyed.is.failed(res)).toBe(false);
 	expect(Validation.keyed.getPassed(res)).toStrictEqual(Maybe.make.some({}));
@@ -892,6 +977,7 @@ test("keyed: ignores inherited prototype properties across all helpers", () => {
 	validators.a = (s: string) => Validation.make.passed(s.toUpperCase());
 	const validate = Validation.keyed.make(validators);
 	const res = validate({ a: "hello" } as any);
+
 	expect(res).toStrictEqual({ a: Validation.make.passed("HELLO") });
 
 	const protoKeyed = { b: Validation.make.failed("fail") };
@@ -912,10 +998,12 @@ test("keyed: processes symbol-keyed validators and results", () => {
 	});
 
 	const passed = validate({ name: "alice", [score]: 2 });
+
 	expect(Validation.keyed.is.passed(passed)).toBe(true);
 	expect(Validation.keyed.getPassed(passed)).toStrictEqual(Maybe.make.some({ name: "ALICE", [score]: 2 }));
 
 	const failed = validate({ name: "alice", [score]: 0 });
+
 	expect(Validation.keyed.is.passed(failed)).toBe(false);
 	expect(Validation.keyed.is.failed(failed)).toBe(true);
 	expect(Validation.keyed.getErrors(failed)).toStrictEqual(Maybe.make.some({ [score]: ["positive"] }));
@@ -925,6 +1013,7 @@ test("make.failedAll: copies the caller's error array", () => {
 	const errors: [string, ...string[]] = ["a", "b"];
 	const result = Validation.make.failedAll(errors);
 	errors.push("c");
+
 	expect(result.errors).toStrictEqual(["a", "b"]);
 	expect(result.errors).not.toBe(errors);
 });

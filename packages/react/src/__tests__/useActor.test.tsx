@@ -36,11 +36,13 @@ function buildActor() {
 test("useActor: subscribes to the whole state and re-renders on transitions", () => {
 	const actor = buildActor();
 	const { result } = renderHook(() => useActor(actor));
+
 	expect(result.current.state.kind).toBe("editing");
 
 	act(() => {
 		actor.send({ kind: "SET_PSU", value: { psu: "850w" } });
 	});
+
 	expect("build" in result.current.state.value ? result.current.state.value.build.psu : null).toBe("850w");
 });
 
@@ -51,13 +53,16 @@ test("useActor: projects a slice and skips re-renders for untouched slices", () 
 		renders += 1;
 		return useActor(actor, (s) => ("build" in s.value ? s.value.build.cpu : null));
 	});
+
 	expect(result.current.state).toBe("amd");
+
 	const rendersAtStart = renders;
 
 	// Touching a different slice: the projected value keeps its reference, no re-render.
 	act(() => {
 		actor.send({ kind: "SET_PSU", value: { psu: "850w" } });
 	});
+
 	expect(renders).toBe(rendersAtStart);
 	expect(result.current.state).toBe("amd");
 
@@ -65,6 +70,7 @@ test("useActor: projects a slice and skips re-renders for untouched slices", () 
 	act(() => {
 		actor.send({ kind: "SET_CPU", value: { cpu: "intel" } });
 	});
+
 	expect(renders).toBe(rendersAtStart + 1);
 	expect(result.current.state).toBe("intel");
 });
@@ -78,11 +84,13 @@ test("useActor: follows a selector that changed with the render (prop-driven pro
 		return null;
 	}
 	const { rerender } = render(<Slice tab="cpu" />);
+
 	expect(observed).toBe("amd");
 
 	// The new tab passes a new selector closure: the projection must re-derive from the
 	// current selector even though no actor transition happened in between.
 	rerender(<Slice tab="psu" />);
+
 	expect(observed).toBe("650w");
 });
 
@@ -95,17 +103,20 @@ test("useActor: custom equality keeps the slice stable across value-semantic cha
 			(a, b) => (a ?? "").length === (b ?? "").length,
 		)
 	);
+
 	expect(result.current.state).toBe("amd");
 
 	act(() => {
 		actor.send({ kind: "SET_CPU", value: { cpu: "int" } });
 	});
+
 	// Same length → equal per the custom equality → no re-render, previous reference kept.
 	expect(result.current.state).toBe("amd");
 
 	act(() => {
 		actor.send({ kind: "SET_CPU", value: { cpu: "ryzen" } });
 	});
+
 	expect(result.current.state).toBe("ryzen");
 });
 
@@ -116,6 +127,7 @@ test("useActor: does not abort the externally-owned actor on unmount", () => {
 	act(() => {
 		actor.send({ kind: "SET_CPU", value: { cpu: "intel" } });
 	});
+
 	expect(actor.getState().kind).toBe("editing");
 	expect("build" in actor.getState().value ? actor.getState().value.build.cpu : null).toBe("intel");
 	expect(result.current.state).toBe("amd");
@@ -124,10 +136,13 @@ test("useActor: does not abort the externally-owned actor on unmount", () => {
 test("useActor: send is a stable pass-through to the actor", () => {
 	const actor = buildActor();
 	const { result } = renderHook(() => useActor(actor));
+
 	expect(result.current.send).toBe(actor.send);
+
 	act(() => {
 		result.current.send({ kind: "SUBMIT", value: undefined });
 	});
+
 	expect(actor.getState().kind).toBe("ready");
 });
 
@@ -144,11 +159,13 @@ test("useActor: StrictMode double mount keeps the shared actor untouched and del
 			<Section />
 		</StrictMode>,
 	);
+
 	expect(observed).toBe("amd");
 
 	act(() => {
 		actor.send({ kind: "SET_CPU", value: { cpu: "intel" } });
 	});
+
 	expect(observed).toBe("intel");
 	expect(actor.getState().kind).toBe("editing");
 });

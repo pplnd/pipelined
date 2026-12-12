@@ -13,10 +13,12 @@ type TestSchema = {
 
 test("make: creates an event bus instance with optional id and toStringTag", () => {
 	const anonymous = EventBus.make<TestSchema>();
+
 	expect(anonymous.id).toBeUndefined();
 	expect(Object.prototype.toString.call(anonymous)).toBe("[object EventBus]");
 
 	const named = EventBus.make<TestSchema>({ id: "test-bus" });
+
 	expect(named.id).toBe("test-bus");
 	expect(Object.prototype.toString.call(named)).toBe("[object EventBus(test-bus)]");
 });
@@ -123,6 +125,7 @@ test("emit: processes deep re-entrant emission cascades without stack overflow",
 	});
 
 	EventBus.emit(s, { kind: "A", value: { value: 0 } });
+
 	expect(count).toBe(1000);
 });
 
@@ -147,13 +150,16 @@ test("listen: accumulates state over matching events with reduce", () => {
 	expect(sub.getState()).toStrictEqual({ sum: 0, texts: [] });
 
 	EventBus.emit(s, { kind: "A", value: { value: 5 } });
+
 	expect(sub.getState()).toStrictEqual({ sum: 5, texts: [] });
 
 	EventBus.emit(s, { kind: "B", value: { text: "first" } });
+
 	expect(sub.getState()).toStrictEqual({ sum: 5, texts: ["first"] });
 
 	sub.unsubscribe();
 	EventBus.emit(s, { kind: "A", value: { value: 10 } });
+
 	expect(sub.getState()).toStrictEqual({ sum: 5, texts: ["first"] });
 });
 
@@ -177,10 +183,12 @@ test("listen: returns an unsubscribe function that removes the listener from tap
 	});
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
+
 	expect(count).toBe(1);
 
 	unsubscribe();
 	EventBus.emit(s, { kind: "A", value: { value: 2 } });
+
 	expect(count).toBe(1);
 });
 
@@ -196,13 +204,16 @@ test("listen: matches sequence in exact order with ordered", () => {
 
 	// B before A should not trigger sequence completion
 	EventBus.emit(s, { kind: "B", value: { text: "early" } });
+
 	expect(sequenceFiredCount).toBe(0);
 
 	// A followed by B should trigger sequence completion
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
+
 	expect(sequenceFiredCount).toBe(0);
 
 	EventBus.emit(s, { kind: "B", value: { text: "after A" } });
+
 	expect(sequenceFiredCount).toBe(1);
 });
 
@@ -305,8 +316,11 @@ test("listen: ignores lookahead if unexpected event does not match after optiona
 	});
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	EventBus.emit(s, { kind: "ResetEvent", value: { reason: "skip" } });
+
 	expect(fired).toBe(0);
+
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
+
 	expect(fired).toBe(1);
 });
 
@@ -319,6 +333,7 @@ test("listen: ignores events not present in eventList in relaxed sequence", () =
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
 	EventBus.emit(s, { kind: "B", value: { text: "after C" } });
+
 	expect(fired).toBe(1);
 });
 
@@ -385,6 +400,7 @@ test("listen: resets correctly when event from eventList is received out of orde
 	EventBus.emit(s, { kind: "A", value: { value: 2 } });
 	EventBus.emit(s, { kind: "B", value: { text: "b" } });
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
+
 	expect(count).toBe(1);
 
 	// Emit A then C (not B) -> sequenceIndex becomes 0 because C !== A
@@ -393,6 +409,7 @@ test("listen: resets correctly when event from eventList is received out of orde
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
 	EventBus.emit(s, { kind: "B", value: { text: "b" } });
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
+
 	expect(count).toBe(0);
 });
 
@@ -444,14 +461,17 @@ test("forward: pipes messages from source to target event bus", () => {
 
 	// A is filtered out by 'only'
 	EventBus.emit(s1, { kind: "A", value: { value: 100 } });
+
 	expect(s2Received).toBeNull();
 
 	// B is forwarded
 	EventBus.emit(s1, { kind: "B", value: { text: "forwarded" } });
+
 	expect(s2Received).toBe("forwarded");
 
 	disconnect();
 	EventBus.emit(s1, { kind: "B", value: { text: "after disconnect" } });
+
 	expect(s2Received).toBe("forwarded");
 });
 
@@ -654,6 +674,7 @@ test("listen: narrows msg.kind to listened keys in tap", () => {
 	});
 
 	EventBus.emit(s, { kind: "A", value: { value: 42 } });
+
 	expect(receivedKind).toBe("A");
 });
 
@@ -669,18 +690,22 @@ test("collect: delivers completed payload snapshot in ordered sequence", () => {
 
 	// Out of order: B alone does not fire
 	EventBus.emit(s, { kind: "B", value: { text: "early" } });
+
 	expect(snapshots).toStrictEqual([]);
 
 	// A followed by B fires with composite snapshot
 	EventBus.emit(s, { kind: "A", value: { value: 10 } });
+
 	expect(snapshots).toStrictEqual([]);
 
 	EventBus.emit(s, { kind: "B", value: { text: "first" } });
+
 	expect(snapshots).toStrictEqual([{ A: { value: 10 }, B: { text: "first" } }]);
 
 	// Consecutive sequence fires again with fresh snapshot
 	EventBus.emit(s, { kind: "A", value: { value: 20 } });
 	EventBus.emit(s, { kind: "B", value: { text: "second" } });
+
 	expect(snapshots).toStrictEqual([{ A: { value: 10 }, B: { text: "first" } }, {
 		A: { value: 20 },
 		B: { text: "second" },
@@ -699,11 +724,13 @@ test("collect: clears buffer on strict mismatch", () => {
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
 	EventBus.emit(s, { kind: "B", value: { text: "b" } });
+
 	expect(fired).toBe(0);
 
 	// Now consecutive sequence completes
 	EventBus.emit(s, { kind: "A", value: { value: 2 } });
 	EventBus.emit(s, { kind: "B", value: { text: "b2" } });
+
 	expect(fired).toBe(1);
 });
 
@@ -796,10 +823,12 @@ test("collect: unsubscribes after first completion with once option", () => {
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	EventBus.emit(s, { kind: "B", value: { text: "1" } });
+
 	expect(count).toBe(1);
 
 	EventBus.emit(s, { kind: "A", value: { value: 2 } });
 	EventBus.emit(s, { kind: "B", value: { text: "2" } });
+
 	expect(count).toBe(1);
 });
 
@@ -813,10 +842,12 @@ test("collect: aggregates unordered events once all required have arrived", () =
 
 	// B arrives first
 	EventBus.emit(s, { kind: "B", value: { text: "first" } });
+
 	expect(captured).toBeNull();
 
 	// A arrives second -> fires!
 	EventBus.emit(s, { kind: "A", value: { value: 42 } });
+
 	expect(captured).toStrictEqual({ A: { value: 42 }, B: { text: "first" } });
 });
 
@@ -830,10 +861,12 @@ test("collect: unsubscribes after first completion in unordered mode with once o
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	EventBus.emit(s, { kind: "B", value: { text: "1" } });
+
 	expect(count).toBe(1);
 
 	EventBus.emit(s, { kind: "A", value: { value: 2 } });
 	EventBus.emit(s, { kind: "B", value: { text: "2" } });
+
 	expect(count).toBe(1);
 });
 
@@ -847,9 +880,11 @@ test("collect: supports optional events in unordered mode", () => {
 
 	// Emitting only A and C satisfies all required events in unordered mode
 	EventBus.emit(s, { kind: "A", value: { value: 10 } });
+
 	expect(captured).toBeNull();
 
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
+
 	expect(captured).toStrictEqual({ A: { value: 10 }, C: { flag: true } });
 });
 
@@ -864,6 +899,7 @@ test("collect: ignores lookahead mismatch when unexpected event arrives after op
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	// ResetEvent is not in lookahead; sequence should not fire
 	EventBus.emit(s, { kind: "ResetEvent", value: { reason: "test" } });
+
 	expect(captured).toBeNull();
 });
 
@@ -878,9 +914,11 @@ test("collect: ignores irrelevant events in relaxed ordered sequence", () => {
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	// C is not in eventList and ignored in relaxed mode
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
+
 	expect(captured).toBeNull();
 
 	EventBus.emit(s, { kind: "B", value: { text: "after C" } });
+
 	expect(captured).toStrictEqual({ A: { value: 1 }, B: { text: "after C" } });
 });
 
@@ -894,10 +932,12 @@ test("collect: ignores non-matching events in unordered mode", () => {
 
 	// C is not in eventList and ignored
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
+
 	expect(captured).toBeNull();
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	EventBus.emit(s, { kind: "B", value: { text: "b" } });
+
 	expect(captured).toStrictEqual({ A: { value: 1 }, B: { text: "b" } });
 });
 
@@ -930,12 +970,14 @@ test("collect: returns an unsubscribe function that removes the listener", () =>
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	EventBus.emit(s, { kind: "B", value: { text: "1" } });
+
 	expect(count).toBe(1);
 
 	unsubscribe();
 
 	EventBus.emit(s, { kind: "A", value: { value: 2 } });
 	EventBus.emit(s, { kind: "B", value: { text: "2" } });
+
 	expect(count).toBe(1);
 });
 
@@ -960,6 +1002,7 @@ test("subscribe: schema-wide tap observes all events on bus", () => {
 
 	unsubscribe();
 	EventBus.emit(s, { kind: "A", value: { value: 20 } });
+
 	expect(received).toHaveLength(3);
 });
 
@@ -989,6 +1032,7 @@ test("subscribe: schema-wide reduce accumulates state across all events", () => 
 
 	sub.unsubscribe();
 	EventBus.emit(s, { kind: "A", value: { value: 100 } });
+
 	expect(sub.getState()).toBe(10);
 });
 
@@ -1010,8 +1054,11 @@ test("subscribe: once subscriber stays unsubscribed when its callback throws", (
 		executions++;
 		throw new Error("once error");
 	});
+
 	expect(() => EventBus.emit(bus, { kind: "A", value: { value: 1 } })).toThrow("once error");
+
 	EventBus.emit(bus, { kind: "A", value: { value: 2 } });
+
 	expect(executions).toBe(1);
 });
 
@@ -1025,6 +1072,7 @@ test("subscribe: unsubscribes once subscriber before executing callback to preve
 	});
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
+
 	expect(executions).toBe(1);
 });
 
@@ -1045,6 +1093,7 @@ test("emit: discards pending queue when subscriber throws uncaught error", () =>
 
 	// A new emission should not run stale queued events from the crashed emission
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
+
 	expect(secondaryReceived).toBe(false);
 });
 
@@ -1083,6 +1132,7 @@ test("subscribe: unsubscribe is idempotent and safe when invoked repeatedly", ()
 	subReduce.unsubscribe();
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
+
 	expect(count).toBe(0);
 	expect(subReduce.getState()).toBe(0);
 });
@@ -1105,6 +1155,7 @@ test("composition: integrates with pipe to process messages", () => {
 	);
 
 	expect(states).toStrictEqual([10, 30, 60]);
+
 	sub.unsubscribe();
 });
 
@@ -1126,6 +1177,7 @@ test("emit: does not invoke subscriber that was unsubscribed by an earlier subsc
 	});
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
+
 	expect(sub2Calls).toBe(0);
 });
 
@@ -1135,6 +1187,7 @@ test("emit: preserves registration order across schema-wide and targeted subscri
 	EventBus.subscribe(targetedFirst, "A").tap(() => targetedFirstLog.push("targeted"));
 	EventBus.subscribe(targetedFirst).tap(() => targetedFirstLog.push("wildcard"));
 	EventBus.emit(targetedFirst, { kind: "A", value: { value: 1 } });
+
 	expect(targetedFirstLog).toStrictEqual(["targeted", "wildcard"]);
 
 	const wildcardFirst = EventBus.make<TestSchema>();
@@ -1142,6 +1195,7 @@ test("emit: preserves registration order across schema-wide and targeted subscri
 	EventBus.subscribe(wildcardFirst).tap(() => wildcardFirstLog.push("wildcard"));
 	EventBus.subscribe(wildcardFirst, "A").tap(() => wildcardFirstLog.push("targeted"));
 	EventBus.emit(wildcardFirst, { kind: "A", value: { value: 1 } });
+
 	expect(wildcardFirstLog).toStrictEqual(["wildcard", "targeted"]);
 });
 
@@ -1159,6 +1213,7 @@ test("emit: skips schema-wide subscriber unsubscribed during the same emission",
 	});
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
+
 	expect(laterCalls).toBe(0);
 });
 
@@ -1202,9 +1257,11 @@ test("collect: reset event clears unordered collection progress", () => {
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
 	EventBus.emit(s, { kind: "ResetEvent", value: { reason: "restart" } });
 	EventBus.emit(s, { kind: "B", value: { text: "b" } });
+
 	expect(collected).toStrictEqual([]);
 
 	EventBus.emit(s, { kind: "A", value: { value: 2 } });
+
 	expect(collected).toStrictEqual([{ A: { value: 2 }, B: { text: "b" } }]);
 });
 
@@ -1243,8 +1300,10 @@ test("subscribe: defensively clones events array so external mutation does not c
 	events.pop();
 
 	EventBus.emit(s, { kind: "A", value: { value: 1 } });
+
 	expect(fired).toBe(0);
 
 	EventBus.emit(s, { kind: "B", value: { text: "done" } });
+
 	expect(fired).toBe(1);
 });

@@ -48,11 +48,13 @@ test("Predicate: satisfies De Morgan's laws", () => {
 		// not(p and q) === not(p) or not(q)
 		const notAnd = Predicate.not(Predicate.and(q)(p))(x);
 		const orNots = Predicate.or(Predicate.not(q))(Predicate.not(p))(x);
+
 		expect(notAnd).toBe(orNots);
 
 		// not(p or q) === not(p) and not(q)
 		const notOr = Predicate.not(Predicate.or(q)(p))(x);
 		const andNots = Predicate.and(Predicate.not(q))(Predicate.not(p))(x);
+
 		expect(notOr).toBe(andNots);
 	}));
 });
@@ -76,6 +78,7 @@ test("Predicate: using satisfies contravariant composition", () => {
 	fc.assert(fc.property(arbPredicate, fc.integer(), (p, n) => {
 		const adapted = pipe(p, Predicate.using(f), Predicate.using(g));
 		const direct = pipe(p, Predicate.using((val: number) => f(g(val))));
+
 		expect(adapted(n)).toBe(direct(n));
 	}));
 });

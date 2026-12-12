@@ -16,6 +16,7 @@ test("useOpPoll: options are all-optional except the interval", () => {
 
 test("useOpPoll: rejects args that do not match the manager's Args tuple", () => {
 	expectTypeOf(useOpPoll(manager, options, "u_1")).toEqualTypeOf<void>();
+
 	// @ts-expect-error the manager's Args is [string]; a number arg is rejected
 	useOpPoll(manager, options, 42);
 	// @ts-expect-error the required args tuple cannot be omitted

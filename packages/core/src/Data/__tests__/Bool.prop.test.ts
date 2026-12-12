@@ -18,11 +18,13 @@ test("and: satisfies De Morgan laws with or", () => {
 		// not (a and b) === (not a) or (not b)
 		const notAnd = Bool.not(pipe(a, Bool.and(b)));
 		const notAOrNotB = pipe(Bool.not(a), Bool.or(Bool.not(b)));
+
 		expect(notAnd).toBe(notAOrNotB);
 
 		// not (a or b) === (not a) and (not b)
 		const notOr = Bool.not(pipe(a, Bool.or(b)));
 		const notANotB = pipe(Bool.not(a), Bool.and(Bool.not(b)));
+
 		expect(notOr).toBe(notANotB);
 	}));
 });
@@ -39,10 +41,12 @@ test("and: satisfies associativity alongside or", () => {
 	fc.assert(fc.property(fc.boolean(), fc.boolean(), fc.boolean(), (a, b, c) => {
 		const andLHS = pipe(a, Bool.and(b), Bool.and(c));
 		const andRHS = pipe(a, Bool.and(pipe(b, Bool.and(c))));
+
 		expect(andLHS).toBe(andRHS);
 
 		const orLHS = pipe(a, Bool.or(b), Bool.or(c));
 		const orRHS = pipe(a, Bool.or(pipe(b, Bool.or(c))));
+
 		expect(orLHS).toBe(orRHS);
 	}));
 });

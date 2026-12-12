@@ -58,18 +58,21 @@ function queuedManagerUnderTest() {
 test("useOp: starts Idle and re-renders through Pending to the Ok outcome", async () => {
 	const { manager, load } = managerUnderTest();
 	const { result } = renderHook(() => useOp(manager));
+
 	expect(result.current.state.kind).toBe("Idle");
 
 	let settled: unknown;
 	act(() => {
 		settled = result.current.run("u_1");
 	});
+
 	expect(result.current.state.kind).toBe("Pending");
 
 	await act(async () => {
 		load.resolve(42);
 		await Promise.resolve();
 	});
+
 	expect(result.current.state.kind).toBe("OpOk");
 	expect(okValue(result.current.state)).toBe(42);
 	expect(settled).toBeDefined();
@@ -85,6 +88,7 @@ test("useOp: settles Err with the task error", async () => {
 		load.reject("offline");
 		await Promise.resolve();
 	});
+
 	expect(errValue(result.current.state)).toBe("offline");
 });
 
@@ -94,12 +98,14 @@ test("useOp: forwards abort and settles the state as Nil aborted", () => {
 	act(() => {
 		void result.current.run("u_1");
 	});
+
 	expect(result.current.state.kind).toBe("Pending");
 
 	act(() => {
 		result.current.abort();
 		load.resolve(1);
 	});
+
 	expect(nilReason(result.current.state)).toBe("aborted");
 });
 
@@ -111,11 +117,13 @@ test("useOp: forwards reset back to Idle", async () => {
 		load.resolve(1);
 		await Promise.resolve();
 	});
+
 	expect(Op.Outcome.is.ok(result.current.state)).toBe(true);
 
 	act(() => {
 		result.current.reset();
 	});
+
 	expect(result.current.state.kind).toBe("Idle");
 });
 
@@ -125,6 +133,7 @@ test("useOp: exposes stable run/abort/reset identities across re-renders", () =>
 	const { run, abort, reset } = result.current;
 
 	rerender();
+
 	expect(result.current.run).toBe(run);
 	expect(result.current.abort).toBe(abort);
 	expect(result.current.reset).toBe(reset);
@@ -145,6 +154,7 @@ test("useOp: unsubscribes on unmount", () => {
 		void result.current.run("u_1");
 		load.resolve(1);
 	});
+
 	expect(renders).toBe(rendersAtUnmount);
 });
 
@@ -154,23 +164,27 @@ test("useOp: renders Queued with its position under a queue strategy", async () 
 	act(() => {
 		void result.current.run("a");
 	});
+
 	expect(result.current.state.kind).toBe("Pending");
 
 	act(() => {
 		void result.current.run("b");
 	});
+
 	expect(queuedPosition(result.current.state)).toBe(0);
 
 	await act(async () => {
 		load.resolve(1);
 		await Promise.resolve();
 	});
+
 	expect(result.current.state.kind).toBe("Pending");
 
 	await act(async () => {
 		load.resolve(2);
 		await Promise.resolve();
 	});
+
 	expect(okValue(result.current.state)).toBe(2);
 });
 
@@ -187,6 +201,7 @@ test("useOp: StrictMode double mount keeps the surviving subscription delivering
 			<Probe />
 		</StrictMode>,
 	);
+
 	expect(observedKind).toBe("Idle");
 
 	await act(async () => {
@@ -194,6 +209,7 @@ test("useOp: StrictMode double mount keeps the surviving subscription delivering
 		load.resolve(42);
 		await Promise.resolve();
 	});
+
 	// The mount-paired subscribe/unsubscribe cycle leaves exactly one listener, and it is
 	// the live one: the settled transition reaches the component.
 	expect(observedKind).toBe("OpOk");

@@ -9,6 +9,7 @@ const projectRoot = path.resolve(__dirname, "../../../../");
 test("Toolchain: packageManager matches the pnpm version pinned in mise.toml", () => {
 	const mise = fs.readFileSync(path.join(projectRoot, "mise.toml"), "utf8");
 	const pinned = /^pnpm\s*=\s*"(?<version>[^"]+)"/mu.exec(mise)?.groups?.version;
+
 	expect(pinned).toBeDefined();
 
 	const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8")) as {

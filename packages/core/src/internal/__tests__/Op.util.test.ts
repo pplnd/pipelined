@@ -83,6 +83,7 @@ test("cancellableWait: resolves immediately when ms <= 0", async () => {
 		done = true;
 	});
 	await Promise.resolve(); // one microtask tick
+
 	expect(done).toBe(true);
 });
 
@@ -90,6 +91,7 @@ test("cancellableWait: resolves after specified delay", async () => {
 	const start = Date.now();
 	const c = new AbortController();
 	await cancellableWait(Duration.milliseconds(20), c.signal);
+
 	expect(Date.now() - start).toBeGreaterThanOrEqual(15);
 });
 
@@ -98,6 +100,7 @@ test("cancellableWait: resolves early when signal is aborted", async () => {
 	const c = new AbortController();
 	setTimeout(() => c.abort(), 10);
 	await cancellableWait(Duration.milliseconds(500), c.signal);
+
 	expect(Date.now() - start).toBeLessThan(100);
 });
 
@@ -110,6 +113,7 @@ test("cancellableWait: resolves immediately when signal is already aborted", asy
 		done = true;
 	});
 	await Promise.resolve();
+
 	expect(done).toBe(true);
 });
 
@@ -121,6 +125,7 @@ test("cancellableWait: resolves immediately when signal is already aborted even 
 		done = true;
 	});
 	await Promise.resolve();
+
 	expect(done).toBe(true);
 });
 
@@ -137,6 +142,7 @@ test("runWithRetry: returns Ok on first success", async () => {
 		RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 		(r) => retrying.push(r),
 	);
+
 	expect(result).toStrictEqual(Result.make.ok(1));
 	expect(retrying).toHaveLength(0);
 });
@@ -151,6 +157,7 @@ test("runWithRetry: clamps invalid attempts in a custom policy", async () => {
 	);
 	const policy: RetryPolicy<string> = { attempts: NaN, getDelay: () => Duration.milliseconds(0) };
 	const result = await runWithRetry(op, [1], new AbortController().signal, policy, () => {});
+
 	expect(result).toStrictEqual(Result.make.err("offline"));
 	expect(calls).toBe(1);
 });
@@ -171,6 +178,7 @@ test("runWithRetry: retries on Err and returns Err when attempts exhausted", asy
 		RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(0) }),
 		(r) => retrying.push(r),
 	);
+
 	expect(result).toStrictEqual(Result.make.err("boom"));
 	expect(calls).toBe(3);
 	expect(retrying).toHaveLength(2); // attempt 1 and 2 produce a Retrying; 3rd attempt returns Err
@@ -193,6 +201,7 @@ test("runWithRetry: stops early on Ok without exhausting all attempts", async ()
 		RetryPolicy.constant({ attempts: 5, delay: Duration.milliseconds(0) }),
 		() => {},
 	);
+
 	expect(result).toStrictEqual(Result.make.ok(99));
 	expect(calls).toBe(2);
 });
@@ -212,6 +221,7 @@ test("runWithRetry: respects when guard and stops early on non-retryable error",
 		RetryPolicy.constant({ attempts: 5, delay: Duration.milliseconds(0), when: (e) => e !== "not-retryable" }),
 		() => {},
 	);
+
 	expect(result).toStrictEqual(Result.make.err("not-retryable"));
 	expect(calls).toBe(1);
 });
@@ -228,6 +238,7 @@ test("runWithRetry: includes nextRetryIn when backoff is number > 0", async () =
 		RetryPolicy.constant({ attempts: 2, delay: Duration.milliseconds(50) }),
 		(r) => retrying.push(r),
 	);
+
 	expect(retrying[0]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail", nextRetryIn: 50 });
 });
 
@@ -240,6 +251,7 @@ test("runWithRetry: includes nextRetryIn when getDelay is custom calculation", a
 		attempts: 2,
 		getDelay: (n) => Duration.milliseconds(n * 30),
 	}, (r) => retrying.push(r));
+
 	expect(retrying[0]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail", nextRetryIn: 30 });
 });
 
@@ -256,6 +268,7 @@ test("runWithRetry: returns null when signal is aborted during backoff wait", as
 		RetryPolicy.constant({ attempts: 5, delay: Duration.milliseconds(200) }),
 		() => {},
 	);
+
 	expect(result).toBeNull();
 });
 
@@ -271,6 +284,7 @@ test("runWithRetry: invokes onRetry callback before delay", async () => {
 		RetryPolicy.constant({ attempts: 2, delay: Duration.milliseconds(10), onRetry: (e) => events.push(e) }),
 		() => {},
 	);
+
 	expect(events).toHaveLength(1);
 	expect(events[0]).toStrictEqual({ attempt: 1, error: "fail", delay: Duration.milliseconds(10) });
 });
@@ -286,6 +300,7 @@ test("runWithRetry: works with direct RetryPolicy object", async () => {
 		onRetry: (e) => events.push(e),
 	});
 	await runWithRetry(op, [1], new AbortController().signal, policy, () => {});
+
 	expect(events).toHaveLength(1);
 	expect(events[0].error).toBe("policy_fail");
 });
@@ -297,12 +312,14 @@ test("runWithRetry: works with direct RetryPolicy object", async () => {
 test("execute: resolves to Ok when factory succeeds", async () => {
 	const controller = new AbortController();
 	const outcome = await Deferred.to.Promise(execute(successOp(), [42], controller));
+
 	expect(outcome).toStrictEqual({ kind: "OpOk", value: 42 });
 });
 
 test("execute: resolves to Err when factory fails without retry", async () => {
 	const controller = new AbortController();
 	const outcome = await Deferred.to.Promise(execute(failOp("oops"), [1], controller));
+
 	expect(outcome).toStrictEqual({ kind: "OpErr", error: "oops" });
 });
 
@@ -313,6 +330,7 @@ test("execute: surfaces the factory's abort error when controller is aborted bef
 	// Op no longer maps rejections from an aborted signal to a null result: the
 	// factory's onError mapping owns the error channel, so cancellation is an Err.
 	const outcome = await Deferred.to.Promise(d);
+
 	expect(outcome).toStrictEqual({ kind: "OpErr", error: "abort" });
 });
 
@@ -327,8 +345,11 @@ test("execute: clears its timeout when the controller aborts", async () => {
 		},
 	});
 	controller.abort();
+
 	await expect(Deferred.to.Promise(execution)).resolves.toStrictEqual({ kind: "OpErr", error: "abort" });
+
 	await new Promise((resolve) => setTimeout(resolve, 30));
+
 	expect(timedOut).toBe(false);
 });
 
@@ -344,6 +365,7 @@ test("debounced: aborting from the trailing pending notification settles without
 	manager.subscribe((state) => {
 		if (state.kind === "Pending") { manager.abort(); }
 	});
+
 	await expect(Deferred.to.Promise(manager.run(1))).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(calls).toBe(0);
 });
@@ -366,6 +388,7 @@ test("debounced: a leading retry cannot overwrite the newer trailing result", as
 	manager.subscribe((state) => states.push(state.kind));
 	const leading = Deferred.to.Promise(manager.run(1));
 	const trailing = Deferred.to.Promise(manager.run(2));
+
 	await expect(trailing).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 	await expect(leading).resolves.toStrictEqual({ kind: "OpErr", error: "offline" });
 	expect(states).not.toContain("Retrying");
@@ -385,6 +408,7 @@ test("execute: calls onRetrying when retryOptions is provided", async () => {
 			(r) => retrying.push(r),
 		),
 	);
+
 	expect(retrying).toHaveLength(2);
 });
 
@@ -396,6 +420,7 @@ test("execute: resolves to Err(onTimeout()) when timeout fires", async () => {
 			onTimeout: () => "timed out",
 		}),
 	);
+
 	expect(outcome).toStrictEqual({ kind: "OpErr", error: "timed out" });
 });
 
@@ -407,6 +432,7 @@ test("execute: resolves to Ok when op finishes before timeout", async () => {
 			onTimeout: () => "timed out",
 		}),
 	);
+
 	expect(outcome).toStrictEqual({ kind: "OpOk", value: 7 });
 });
 
@@ -418,6 +444,7 @@ test("makeRestartable: second run() replaces in-flight first run()", async () =>
 	const manager = makeRestartable(successOp(50));
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpNil", reason: "replaced" });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -426,6 +453,7 @@ test("makeRestartable: abort() resolves in-flight Deferred with AbortedNil", asy
 	const manager = makeRestartable(successOp(100));
 	const p = manager.run(1);
 	manager.abort();
+
 	await expect(p).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
@@ -437,6 +465,7 @@ test("makeExclusive: second run() while in-flight returns DroppedNil immediately
 	const manager = makeExclusive(successOp(50));
 	const p1 = manager.run(1);
 	const p2 = manager.run(2); // dropped
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -448,6 +477,7 @@ test("makeExclusive: second run() while in-flight returns DroppedNil immediately
 test("makeQueue: queued run() waits for the in-flight one to finish", async () => {
 	const manager = makeQueue(successOp(20));
 	const [r1, r2] = await Promise.all([manager.run(1), manager.run(2)]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -461,6 +491,7 @@ test("makeBuffered: third run() evicts the waiting run()", async () => {
 	const p1 = manager.run(1);
 	const p2 = manager.run(2); // waiting
 	const p3 = manager.run(3); // evicts p2
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "evicted" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 	await expect(p3).resolves.toStrictEqual({ kind: "OpOk", value: 3 });
@@ -473,12 +504,14 @@ test("makeBuffered: third run() evicts the waiting run()", async () => {
 test("makeDebounced: trailing run() resolves after debounce timer", async () => {
 	const manager = makeDebounced(successOp(), Duration.milliseconds(10), false);
 	const result = await manager.run(5);
+
 	expect(result).toStrictEqual({ kind: "OpOk", value: 5 });
 });
 
 test("makeDebounced: leading run() fires immediately", async () => {
 	const manager = makeDebounced(successOp(), Duration.milliseconds(30), true);
 	const p = manager.run(7);
+
 	expect(manager.state).toStrictEqual({ kind: "Pending" });
 	await expect(p).resolves.toStrictEqual({ kind: "OpOk", value: 7 });
 });
@@ -491,6 +524,7 @@ test("makeThrottled: run() fires immediately and drops run() calls within the co
 	const manager = makeThrottled(successOp(), Duration.milliseconds(50), false);
 	const p1 = manager.run(1);
 	const p2 = manager.run(2); // dropped — in cooldown
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -502,6 +536,7 @@ test("makeThrottled: run() fires immediately and drops run() calls within the co
 test("makeConcurrent: two runs at once when n=2", async () => {
 	const manager = makeConcurrent(successOp(20), 2, "drop");
 	const [r1, r2] = await Promise.all([manager.run(1), manager.run(2)]);
+
 	expect(r1).toStrictEqual({ kind: "OpOk", value: 1 });
 	expect(r2).toStrictEqual({ kind: "OpOk", value: 2 });
 });
@@ -510,7 +545,9 @@ test("makeConcurrent: overflow=drop returns DroppedNil when all slots full", asy
 	const manager = makeConcurrent(successOp(30), 1, "drop");
 	const p1 = manager.run(1);
 	const p2 = manager.run(2); // dropped
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
+
 	await p1;
 });
 
@@ -522,6 +559,7 @@ test("makeKeyed: returns DroppedNil for duplicate key in exclusive mode", async 
 	const manager = makeKeyed(successOp(50), (n: number) => n, "exclusive");
 	const p1 = manager.run(1);
 	const p2 = manager.run(1); // same key → dropped
+
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -530,6 +568,7 @@ test("makeKeyed: cancels previous in-flight run for duplicate key in restartable
 	const manager = makeKeyed(successOp(50), (n: number) => n, "restartable");
 	const p1 = manager.run(1);
 	const p2 = manager.run(1); // same key → replaces
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpNil", reason: "replaced" });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 });
@@ -542,6 +581,7 @@ test("makeOnce: first run() resolves; all subsequent run() calls return DroppedN
 	const manager = makeOnce(successOp());
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
+
 	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
 	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "dropped" });
 });
@@ -604,6 +644,7 @@ test("makeThrottled: onRetrying guard suppresses stale Retrying state from first
 	expect(factoryCalls).toBe(4);
 
 	const retryingStates = states.filter((s) => s.kind === "Retrying");
+
 	// op1's Retrying was suppressed; only op2's first-attempt Retrying was emitted
 	expect(retryingStates).toHaveLength(1);
 	expect(retryingStates[0]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -658,6 +699,7 @@ test("makeDebounced: onRetrying guard suppresses stale Retrying state when timer
 	expect(factoryCalls).toBe(4);
 
 	const retryingStates = states.filter((s) => s.kind === "Retrying");
+
 	// op1's Retrying was suppressed; only op2's first-attempt Retrying was emitted
 	expect(retryingStates).toHaveLength(1);
 	expect(retryingStates[0]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
@@ -670,12 +712,14 @@ test("makeDebounced: onRetrying guard suppresses stale Retrying state when timer
 test("cancellableWait: composes in pipe to delay execution", async () => {
 	const c = new AbortController();
 	const result = await pipe(Duration.milliseconds(10), (d) => cancellableWait(d, c.signal), (p) => p.then(() => "done"));
+
 	expect(result).toBe("done");
 });
 
 test("execute: composes with Deferred.to.Promise in pipeline", async () => {
 	const controller = new AbortController();
 	const outcome = await pipe(execute(successOp(), [100], controller), Deferred.to.Promise);
+
 	expect(outcome).toStrictEqual({ kind: "OpOk", value: 100 });
 });
 
@@ -690,6 +734,7 @@ test("runWithRetry: emits Retrying states across execution modes", async () => {
 	const latestStates: Op.State<string, number>[] = [];
 	latestManager.subscribe((s) => latestStates.push(s));
 	await Deferred.to.Promise(latestManager.run(1));
+
 	expect(latestStates.some((s) => s.kind === "Retrying")).toBe(true);
 
 	// makeExclusive with cooldown
@@ -697,6 +742,7 @@ test("runWithRetry: emits Retrying states across execution modes", async () => {
 	const exhaustStates: Op.State<string, number>[] = [];
 	exhaustManager.subscribe((s) => exhaustStates.push(s));
 	await Deferred.to.Promise(exhaustManager.run(1));
+
 	expect(exhaustStates.some((s) => s.kind === "Retrying")).toBe(true);
 
 	// makeConcurrent
@@ -704,6 +750,7 @@ test("runWithRetry: emits Retrying states across execution modes", async () => {
 	const parallelStates: Op.State<string, number>[] = [];
 	parallelManager.subscribe((s) => parallelStates.push(s));
 	await Deferred.to.Promise(parallelManager.run(1));
+
 	expect(parallelStates.some((s) => s.kind === "Retrying")).toBe(true);
 
 	// makeQueue
@@ -711,6 +758,7 @@ test("runWithRetry: emits Retrying states across execution modes", async () => {
 	const queueStates: Op.State<string, number>[] = [];
 	queueManager.subscribe((s) => queueStates.push(s));
 	await Deferred.to.Promise(queueManager.run(1));
+
 	expect(queueStates.some((s) => s.kind === "Retrying")).toBe(true);
 
 	// makeDebounced (leading)
@@ -718,6 +766,7 @@ test("runWithRetry: emits Retrying states across execution modes", async () => {
 	const debounceStates: Op.State<string, number>[] = [];
 	debounceManager.subscribe((s) => debounceStates.push(s));
 	await Deferred.to.Promise(debounceManager.run(1));
+
 	expect(debounceStates.some((s) => s.kind === "Retrying")).toBe(true);
 
 	// makeBuffered
@@ -725,6 +774,7 @@ test("runWithRetry: emits Retrying states across execution modes", async () => {
 	const batchStates: Op.State<string, number>[] = [];
 	batchManager.subscribe((s) => batchStates.push(s));
 	await Deferred.to.Promise(batchManager.run(1));
+
 	expect(batchStates.some((s) => s.kind === "Retrying")).toBe(true);
 
 	// makeThrottled
@@ -732,14 +782,18 @@ test("runWithRetry: emits Retrying states across execution modes", async () => {
 	const throttleStates: Op.State<string, number>[] = [];
 	throttleManager.subscribe((s) => throttleStates.push(s));
 	await Deferred.to.Promise(throttleManager.run(1));
+
 	expect(throttleStates.some((s) => s.kind === "Retrying")).toBe(true);
 });
 
 test("toInternalOp: provides access to OP_FACTORY", async () => {
 	const op = Op.make((x: number) => Task.Result.tryCatch(() => Promise.resolve(x * 2), { onError: String }));
 	const internal = toInternalOp(op);
+
 	expect(internal[OP_FACTORY]).toBeTypeOf("function");
+
 	const result = await Deferred.to.Promise(internal[OP_FACTORY]([5], new AbortController().signal));
+
 	expect(result).toStrictEqual(Result.make.ok(10));
 });
 
@@ -747,8 +801,11 @@ test("makeExclusive: handles Duration.milliseconds(0) cooldown without setting t
 	const op = Op.make((x: number) => Task.Result.tryCatch(() => Promise.resolve(x * 2), { onError: String }));
 	const manager = makeExclusive(op, Duration.milliseconds(0));
 	const outcome1 = await Deferred.to.Promise(manager.run(1));
+
 	expect(outcome1).toStrictEqual({ kind: "OpOk", value: 2 });
+
 	const outcome2 = await Deferred.to.Promise(manager.run(2));
+
 	expect(outcome2).toStrictEqual({ kind: "OpOk", value: 4 });
 });
 
@@ -773,6 +830,7 @@ test("poll: executes periodic ticks across all strategy factories", async () => 
 		const stop = manager.poll({ every })(42);
 		await new Promise((r) => setTimeout(r, 20));
 		stop();
+
 		expect(manager.state).toBeDefined();
 	}
 });

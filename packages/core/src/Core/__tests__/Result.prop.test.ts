@@ -26,6 +26,7 @@ test("map: satisfies composition law", () => {
 	fc.assert(fc.property(arbResult, fc.integer(), fc.integer(), (r, a, b) => {
 		const f = (x: number) => x + a;
 		const g = (x: number) => x * b;
+
 		expect(Result.map(f)(Result.map(g)(r))).toStrictEqual(Result.map((x: number) => f(g(x)))(r));
 	}));
 });
@@ -53,6 +54,7 @@ test("mapError: satisfies identity law on error value", () => {
 test("chain: satisfies left identity", () => {
 	fc.assert(fc.property(fc.integer(), (a) => {
 		const f = (x: number): Result<string, string> => x > 0 ? Result.make.ok(String(x)) : Result.make.err("non-positive");
+
 		expect(Result.chain(f)(Result.make.ok(a))).toStrictEqual(f(a));
 	}));
 });
@@ -67,6 +69,7 @@ test("chain: satisfies associativity", () => {
 	fc.assert(fc.property(arbResult, fc.integer(), (r, threshold) => {
 		const f = (x: number): Result<string, number> => x > 0 ? Result.make.ok(x * 2) : Result.make.err("non-positive");
 		const g = (x: number): Result<string, number> => x > threshold ? Result.make.ok(x + 1) : Result.make.err("too small");
+
 		expect(Result.chain(f)(Result.chain(g)(r))).toStrictEqual(Result.chain((x: number) => Result.chain(f)(g(x)))(r));
 	}));
 });
@@ -100,6 +103,7 @@ test("getOrElse: returns fallback on Error", () => {
 test("match: handles all variants without throwing", () => {
 	fc.assert(fc.property(arbResult, (r) => {
 		const result = Result.match({ err: (e: string) => `err:${e}`, ok: (v: number) => `ok:${v}` })(r);
+
 		expectTypeOf(result).toBeString();
 	}));
 });
@@ -133,6 +137,7 @@ test("recover: identity on Ok", () => {
 test("recover: replaces Err with fallback value", () => {
 	fc.assert(fc.property(arbErr, fc.integer(), (r, fallback) => {
 		const res = Result.recover((_e: string) => Result.make.ok(fallback))(r);
+
 		expect(res).toStrictEqual(Result.make.ok(fallback));
 	}));
 });
@@ -156,6 +161,7 @@ test("mapBoth: satisfies composition law", () => {
 
 		const composed = Result.mapBoth((e: string) => f2(f1(e)), (v: number) => g2(g1(v)))(r);
 		const stepped = Result.mapBoth(f2, g2)(Result.mapBoth(f1, g1)(r));
+
 		expect(stepped).toStrictEqual(composed);
 	}));
 });
@@ -174,6 +180,7 @@ test("apply: satisfies homomorphism law", () => {
 	fc.assert(fc.property(fc.integer(), fc.integer(), (x, factor) => {
 		const f = (n: number) => n * factor;
 		const applied = Result.apply(Result.make.ok(x))(Result.make.ok(f));
+
 		expect(applied).toStrictEqual(Result.make.ok(f(x)));
 	}));
 });

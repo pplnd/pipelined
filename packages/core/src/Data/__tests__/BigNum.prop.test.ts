@@ -13,6 +13,7 @@ const minMaxBigInt = fc.tuple(fc.bigInt({ min: -1000n, max: 1000n }), fc.bigInt(
 test("clamp: keeps result within range", () => {
 	fc.assert(fc.property(fc.bigInt(), minMaxBigInt, (n, [min, max]) => {
 		const result = BigNum.clamp(min, max)(n);
+
 		expect(result >= min && result <= max).toBe(true);
 	}));
 });
@@ -20,6 +21,7 @@ test("clamp: keeps result within range", () => {
 test("clamp: satisfies idempotence", () => {
 	fc.assert(fc.property(fc.bigInt(), minMaxBigInt, (n, [min, max]) => {
 		const clamped = BigNum.clamp(min, max)(n);
+
 		expect(BigNum.clamp(min, max)(clamped)).toBe(clamped);
 	}));
 });
@@ -27,6 +29,7 @@ test("clamp: satisfies idempotence", () => {
 test("clamp: behaves as identity when already in range", () => {
 	fc.assert(fc.property(minMaxBigInt, ([min, max]) => {
 		const [n] = fc.sample(fc.bigInt({ min, max }), 1);
+
 		expect(BigNum.clamp(min, max)(n)).toBe(n);
 	}));
 });
@@ -77,6 +80,7 @@ test("divide: satisfies Euclidean division invariant with remainder", () => {
 	fc.assert(fc.property(fc.bigInt(), fc.bigInt().filter((b) => b !== 0n), (a, b) => {
 		const q = BigNum.divide(b)(a);
 		const r = BigNum.remainder(b)(a);
+
 		expect(q.kind).toBe("Some");
 		expect(r.kind).toBe("Some");
 		expect((q as { value: bigint; }).value * b + (r as { value: bigint; }).value).toBe(a);
@@ -90,6 +94,7 @@ test("divide: satisfies Euclidean division invariant with remainder", () => {
 test("abs: returns non-negative value and satisfies idempotence", () => {
 	fc.assert(fc.property(fc.bigInt(), (n) => {
 		const result = BigNum.abs(n);
+
 		expect(result).toBeGreaterThanOrEqual(0n);
 		expect(BigNum.abs(result)).toBe(result);
 	}));
@@ -102,8 +107,11 @@ test("abs: returns non-negative value and satisfies idempotence", () => {
 test("min: returns element from collection that is <= all elements", () => {
 	fc.assert(fc.property(fc.array(fc.bigInt(), { minLength: 1 }), (items) => {
 		const res = BigNum.min(items);
+
 		expect(res.kind).toBe("Some");
+
 		const minVal = (res as { value: bigint; }).value;
+
 		expect(items).toContain(minVal);
 		expect(items.every((item) => minVal <= item)).toBe(true);
 	}));
@@ -112,8 +120,11 @@ test("min: returns element from collection that is <= all elements", () => {
 test("max: returns element from collection that is >= all elements", () => {
 	fc.assert(fc.property(fc.array(fc.bigInt(), { minLength: 1 }), (items) => {
 		const res = BigNum.max(items);
+
 		expect(res.kind).toBe("Some");
+
 		const maxVal = (res as { value: bigint; }).value;
+
 		expect(items).toContain(maxVal);
 		expect(items.every((item) => maxVal >= item)).toBe(true);
 	}));

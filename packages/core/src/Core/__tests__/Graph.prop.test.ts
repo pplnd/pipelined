@@ -19,6 +19,7 @@ test("property: linear chain evaluates to the cumulative fold of all nodes", asy
 			const outcome = await Graph.run()(graph);
 
 			const expectedSum = numbers.reduce((acc, n) => acc + n, 0);
+
 			expect(outcome).toStrictEqual(Result.make.ok(expectedSum));
 		}),
 	);
@@ -109,6 +110,7 @@ test("property: concurrency option bounds active in-flight tasks across DAG exec
 				const graph = Graph.make(sink, { concurrency });
 
 				const outcome = await Graph.run()(graph);
+
 				expect(Result.is.ok(outcome)).toBe(true);
 				expect(maxInFlight).toBeLessThanOrEqual(concurrency);
 			},

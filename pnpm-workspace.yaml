@@ -7,13 +7,13 @@ blockExoticSubdeps: true
 saveExact: true
 
 shellEmulator: true
-nodeVersion: 26.13.0
+nodeVersion: 26.15.0
 engineStrict: true
 optimisticRepeatInstall: true
 verifyDepsBeforeRun: true
 
-ignoredOptionalDependencies:
-  - sharp
+overrides:
+  "sharp:optional": "-"
 
 allowBuilds:
   dprint: true
@@ -21,3 +21,7 @@ allowBuilds:
   tsdown: true
   "@swc/core": true
   workerd: true
+
+permissions:
+  tsdown:
+    skills: false

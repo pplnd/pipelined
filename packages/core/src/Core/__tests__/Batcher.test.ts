@@ -13,6 +13,7 @@ test("make: resolves single key lookups successfully as BatcherOk", async () => 
 	);
 
 	const outcome = await batcher.load("1");
+
 	expect(outcome).toStrictEqual(Batcher.Outcome.make.ok("user_1"));
 	expect(Batcher.Outcome.is.ok(outcome)).toBe(true);
 });
@@ -226,9 +227,11 @@ test("flush: forces queued batches to dispatch and settle immediately", async ()
 	expect(fetched).toBe(false);
 
 	await batcher.flush();
+
 	expect(fetched).toBe(true);
 
 	const res = await loadPromise;
+
 	expect(res).toStrictEqual(Batcher.Outcome.make.ok("FAST"));
 });
 
@@ -244,6 +247,7 @@ test("loadMany: loads multiple keys and preserves discrete outcomes in input ord
 	);
 
 	const res = await batcher.loadMany(["a", "b", "c"]);
+
 	expect(res).toStrictEqual([
 		Batcher.Outcome.make.ok(10),
 		Batcher.Outcome.make.missing("b"),
@@ -260,6 +264,7 @@ test("loadMany: returns empty array immediately if input keys array is empty", a
 	});
 
 	const res = await batcher.loadMany([]);
+
 	expect(fetchCalled).toBe(false);
 	expect(res).toStrictEqual([]);
 });
@@ -317,6 +322,7 @@ test("Outcome.matchValue: runs only the matching handler", () => {
 		},
 		err: (e) => `err:${e.message}`,
 	});
+
 	expect(result).toBe("err:Boom");
 	expect(called).toBe(false);
 });
@@ -338,8 +344,11 @@ test("Outcome.map: transforms value on ok and leaves missing and err untouched",
 		return n * 2;
 	});
 	isolatingMapper(missing);
+
 	expect(called).toBe(false);
+
 	isolatingMapper(err);
+
 	expect(called).toBe(false);
 });
 
@@ -360,8 +369,11 @@ test("Outcome.mapError: transforms error on err and leaves ok and missing untouc
 		return s.toUpperCase();
 	});
 	isolatingMapper(ok);
+
 	expect(called).toBe(false);
+
 	isolatingMapper(missing);
+
 	expect(called).toBe(false);
 });
 
@@ -381,6 +393,7 @@ test("Outcome.getOrElse: returns value or fallback with side-effect isolation on
 		called = true;
 		return 99;
 	});
+
 	expect(isolatingFallback(ok)).toBe(10);
 	expect(called).toBe(false);
 });
@@ -402,8 +415,11 @@ test("Outcome.to.Result: projects missing into domain error and preserves ok and
 		return `missing_${k}`;
 	});
 	isolatingToRes(ok);
+
 	expect(called).toBe(false);
+
 	isolatingToRes(err);
+
 	expect(called).toBe(false);
 });
 
@@ -434,6 +450,7 @@ test("AbortSignal: immediately settles with BatcherErr if caller signal is pre-a
 	const batcher = Batcher.make(() => () => Deferred.from.Promise(Promise.resolve(Result.make.ok(new Map()))));
 
 	const res = await batcher.load("k", controller.signal);
+
 	expect(res).toStrictEqual(Batcher.Outcome.make.err({ kind: "Aborted", reason: controller.signal.reason }));
 });
 
@@ -482,11 +499,16 @@ test("AbortSignal: aborts an active batch only after every caller cancels", asyn
 	const c = batcher.load("other", third.signal);
 	const flushed = batcher.flush();
 	await Promise.resolve();
+
 	expect(batchSignal?.aborted).toBe(false);
+
 	first.abort("first");
 	second.abort("second");
+
 	expect(batchSignal?.aborted).toBe(false);
+
 	third.abort("third");
+
 	expect(taskAborted).toBe(true);
 	await expect(a).resolves.toStrictEqual(Batcher.Outcome.make.err({ kind: "Aborted", reason: "first" }));
 	await expect(b).resolves.toStrictEqual(Batcher.Outcome.make.err({ kind: "Aborted", reason: "second" }));
@@ -510,12 +532,17 @@ test("AbortSignal: keeps an active batch running for a remaining caller", async 
 	const flushed = batcher.flush();
 	await Promise.resolve();
 	controller.abort("cancelled");
+
 	expect(batchSignal?.aborted).toBe(false);
+
 	finish();
+
 	await expect(cancelled).resolves.toStrictEqual(Batcher.Outcome.make.err({ kind: "Aborted", reason: "cancelled" }));
 	await expect(remaining).resolves.toStrictEqual(Batcher.Outcome.make.ok("value:same"));
 	await expect(flushed).resolves.toBeUndefined();
+
 	controller.abort("after settlement");
+
 	expect(batchSignal?.aborted).toBe(false);
 });
 
@@ -539,9 +566,12 @@ test("AbortSignal: cancellation is isolated between concurrent chunks", async ()
 	const flushed = batcher.flush();
 	await Promise.resolve();
 	controller.abort("cancelled");
+
 	expect(signals.get("first")?.aborted).toBe(true);
 	expect(signals.get("second")?.aborted).toBe(false);
+
 	finishers.get("second")?.();
+
 	await expect(first).resolves.toStrictEqual(Batcher.Outcome.make.err({ kind: "Aborted", reason: "cancelled" }));
 	await expect(second).resolves.toStrictEqual(Batcher.Outcome.make.ok("value:second"));
 	await expect(flushed).resolves.toBeUndefined();
@@ -555,11 +585,16 @@ test("AbortSignal: clears the collection timer when the last queued caller cance
 			window: Duration.seconds(30),
 		});
 		const lookup = batcher.load("key", controller.signal);
+
 		expect(vi.getTimerCount()).toBe(1);
+
 		controller.abort("cancelled");
+
 		await expect(lookup).resolves.toStrictEqual(Batcher.Outcome.make.err({ kind: "Aborted", reason: "cancelled" }));
 		expect(vi.getTimerCount()).toBe(0);
+
 		const next = batcher.load("next");
+
 		expect(vi.getTimerCount()).toBe(1);
 		await expect(batcher.flush()).resolves.toBeUndefined();
 		await expect(next).resolves.toStrictEqual(Batcher.Outcome.make.missing("next"));
@@ -691,6 +726,7 @@ test("boundary: invalid maxBatchSize and concurrency clamp to single-key sequent
 
 	const batcher = Batcher.make((keys: readonly number[]) => () => track(keys), { maxBatchSize: 1.5, concurrency: NaN });
 	await Promise.all([batcher.load(1), batcher.load(2), batcher.load(3)]);
+
 	expect(batches).toStrictEqual([[1], [2], [3]]);
 	expect(maxInFlight).toBe(1);
 
@@ -776,11 +812,13 @@ test("AbortSignal: aborting a settled caller does not remove a newer queued look
 
 	const first = batcher.load("sku", controller.signal);
 	await batcher.flush();
+
 	await expect(Deferred.to.Promise(first)).resolves.toStrictEqual(Batcher.Outcome.make.ok(1));
 
 	const second = batcher.load("sku");
 	controller.abort();
 	await batcher.flush();
+
 	expect(batches).toStrictEqual([["sku"], ["sku"]]);
 	await expect(Deferred.to.Promise(second)).resolves.toStrictEqual(Batcher.Outcome.make.ok(2));
 });
@@ -808,6 +846,7 @@ test("AbortSignal: aborting an in-flight caller does not remove a newer queued l
 	const secondFlush = batcher.flush();
 	finishFirst();
 	await Promise.all([firstFlush, secondFlush]);
+
 	expect(batches).toStrictEqual([["sku"], ["sku"]]);
 	await expect(Deferred.to.Promise(first)).resolves.toStrictEqual(
 		Batcher.Outcome.make.err({ kind: "Aborted", reason: "cancelled" }),
@@ -829,5 +868,6 @@ test("AbortSignal: handles abort with undefined reason", async () => {
 	const batcher = Batcher.make(() => () => Deferred.from.Promise(Promise.resolve(Result.make.ok(new Map()))));
 
 	const res = await batcher.load("k", fakeSignal);
+
 	expect(res).toStrictEqual(Batcher.Outcome.make.err({ kind: "Aborted", reason: undefined }));
 });

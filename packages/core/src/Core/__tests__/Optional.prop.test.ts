@@ -29,6 +29,7 @@ test("law: Get-Set (setting what was just extracted leaves structure unchanged w
 	fc.assert(fc.property(arbProfileWithBio, (profile) => {
 		const extracted = Optional.get(bioOpt)(profile);
 		const bio = Maybe.getOrElse(() => "")(extracted);
+
 		expect(Optional.set(bioOpt)(bio)(profile)).toStrictEqual(profile);
 	}));
 });
@@ -36,6 +37,7 @@ test("law: Get-Set (setting what was just extracted leaves structure unchanged w
 test("law: Set-Get (extracting what was just set returns Some(newValue))", () => {
 	fc.assert(fc.property(arbProfile, fc.string(), (profile, newBio) => {
 		const updated = Optional.set(bioOpt)(newBio)(profile);
+
 		expect(Optional.get(bioOpt)(updated)).toStrictEqual({ kind: "Some", value: newBio });
 	}));
 });
@@ -44,6 +46,7 @@ test("law: Set-Set (setting twice produces identical result to setting second va
 	fc.assert(fc.property(arbProfile, fc.string(), fc.string(), (profile, bio1, bio2) => {
 		const setTwice = pipe(profile, Optional.set(bioOpt)(bio1), Optional.set(bioOpt)(bio2));
 		const setOnce = pipe(profile, Optional.set(bioOpt)(bio2));
+
 		expect(setTwice).toStrictEqual(setOnce);
 	}));
 });
@@ -64,6 +67,7 @@ test("modify: transforms present value matching set(f(get))", () => {
 		const extracted = Optional.get(bioOpt)(profile);
 		const bio = Maybe.getOrElse(() => "")(extracted);
 		const modified = Optional.modify(bioOpt)(transform)(profile);
+
 		expect(modified).toStrictEqual(Optional.set(bioOpt)(transform(bio))(profile));
 	}));
 });
@@ -76,6 +80,7 @@ test("elimination: getOrElse agrees with match", () => {
 	fc.assert(fc.property(arbProfile, fc.string(), (profile, fallback) => {
 		const fromGetOrElse = Optional.getOrElse(bioOpt)(() => fallback)(profile);
 		const fromMatch = Optional.match(bioOpt)({ none: () => fallback, some: (value) => value })(profile);
+
 		expect(fromGetOrElse).toBe(fromMatch);
 	}));
 });
@@ -91,8 +96,11 @@ test("from.index: extracts and updates in-bounds index", () => {
 
 	fc.assert(fc.property(arbArrayWithIndex, fc.string(), ({ items, index }, value) => {
 		const opt = Optional.from.index<string>(index);
+
 		expect(Optional.get(opt)(items)).toStrictEqual({ kind: "Some", value: items[index] });
+
 		const updated = Optional.set(opt)(value)(items);
+
 		expect(updated[index]).toBe(value);
 		expect(updated).toHaveLength(items.length);
 	}));
@@ -108,6 +116,7 @@ test("from.index: returns None and identity set on out-of-bounds index", () => {
 
 	fc.assert(fc.property(arbOutOfBounds, fc.string(), ({ items, index }, value) => {
 		const opt = Optional.from.index<string>(index);
+
 		expect(Optional.get(opt)(items)).toStrictEqual({ kind: "None" });
 		expect(Optional.set(opt)(value)(items)).toStrictEqual(items);
 	}));
@@ -120,6 +129,7 @@ test("from.index: returns None and identity set on non-integer float indices", (
 
 	fc.assert(fc.property(arbNonInteger, fc.string(), ({ items, index }, value) => {
 		const opt = Optional.from.index<string>(index);
+
 		expect(Optional.get(opt)(items)).toStrictEqual({ kind: "None" });
 		expect(Optional.set(opt)(value)(items)).toBe(items);
 	}));
@@ -143,6 +153,7 @@ test("andThen: short-circuits to None when outer is None", () => {
 	fc.assert(fc.property(fc.string(), (newHost) => {
 		const deepHostOpt = pipe(serverOpt, Optional.andThen(hostOpt));
 		const emptyConfig: Config = {};
+
 		expect(Optional.get(deepHostOpt)(emptyConfig)).toStrictEqual({ kind: "None" });
 		expect(Optional.set(deepHostOpt)(newHost)(emptyConfig)).toStrictEqual(emptyConfig);
 	}));
@@ -151,8 +162,11 @@ test("andThen: short-circuits to None when outer is None", () => {
 test("andThenLens: focuses through present Optional into guaranteed Lens property", () => {
 	fc.assert(fc.property(arbPresentConfig, fc.integer(), (config, newPort) => {
 		const serverPortOpt = pipe(serverOpt, Optional.andThenLens(portLens));
+
 		expect(Optional.get(serverPortOpt)(config)).toStrictEqual({ kind: "Some", value: config.server!.port });
+
 		const updated = Optional.set(serverPortOpt)(newPort)(config);
+
 		expect(updated.server?.port).toBe(newPort);
 	}));
 });
@@ -161,6 +175,7 @@ test("andThenLens: short-circuits on absent Optional focus", () => {
 	fc.assert(fc.property(fc.integer(), (newPort) => {
 		const serverPortOpt = pipe(serverOpt, Optional.andThenLens(portLens));
 		const emptyConfig: Config = {};
+
 		expect(Optional.get(serverPortOpt)(emptyConfig)).toStrictEqual({ kind: "None" });
 		expect(Optional.set(serverPortOpt)(newPort)(emptyConfig)).toStrictEqual(emptyConfig);
 	}));
