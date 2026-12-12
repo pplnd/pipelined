@@ -1,0 +1,21 @@
+// Deploys the built docs site as an assets-only Worker. No main script yet:
+// static asset serving is the entire behavior, matching the retired Pages
+// project one-to-one. pplnd#30 (option C) later adds a worker entry with
+// Accept-branching; static assets are served before the worker runs by
+// default, so that change must also set `run_worker_first` for page routes.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "pplnd-docs",
+	// Pinning the account removes wrangler's account listing on deploy, so the
+	// deploy token needs no Account Settings permission — one Workers permission
+	// group, account-scoped, is provably sufficient.
+	"account_id": "74f2e864cb0457f01077466e9c962df0",
+	"compatibility_date": "2026-12-12",
+	"assets": {
+		"directory": "./dist",
+		// Pages parity: clean URLs with implicit trailing-slash redirects,
+		// and Astro's 404.html for unmatched paths.
+		"html_handling": "auto-trailing-slash",
+		"not_found_handling": "404-page",
+	},
+}
