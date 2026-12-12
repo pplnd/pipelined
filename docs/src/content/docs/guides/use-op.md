@@ -48,8 +48,8 @@ function Autosaver({ draft }: { draft: Draft }) {
 	return Op.is.pending(state) ? "Saving…"
 		: Op.is.retrying(state) ? `Retrying (${state.attempt})…`
 		: Op.is.idle(state) ? "All changes saved"
-		: Op.is.ok(state) ? "Saved"
-		: Op.is.err(state) ? `Save failed: ${state.error}`
+		: Op.Outcome.is.ok(state) ? "Saved"
+		: Op.Outcome.is.err(state) ? `Save failed: ${state.error}`
 		: "Interrupted";
 }
 ```

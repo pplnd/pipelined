@@ -35,7 +35,7 @@ function FleetPanel({ fleetId }: { fleetId: string }) {
 	useOpPoll(positionManager, { every: Duration.seconds(15) }, fleetId);
 	const { state } = useOp(positionManager);
 
-	return Op.is.ok(state) ? <MapMarkers positions={state.value} /> : <Spinner />;
+	return Op.Outcome.is.ok(state) ? <MapMarkers positions={state.value} /> : <Spinner />;
 }
 ```
 
