@@ -7,10 +7,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MODULE_BUNDLE_SIZES } from "../docs/src/data/bundle-sizes.ts";
-import { EXPORT_DOMAINS } from "../docs/src/data/export-domains.ts";
+import { MODULE_BUNDLE_SIZES } from "../src/data/bundle-sizes.ts";
+import { EXPORT_DOMAINS } from "../src/data/export-domains.ts";
 
-const docsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "docs");
+const docsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const contentRoot = path.join(docsRoot, "src/content/docs");
 const distRoot = path.join(docsRoot, "dist");
 
@@ -19,7 +19,7 @@ if (!fs.existsSync(distRoot)) {
 	process.exit(1);
 }
 
-function collectSources(directory, files) {
+function collectSources(directory: string, files: string[] = []): string[] {
 	for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
 		const full = path.join(directory, entry.name);
 		if (entry.isDirectory()) {
@@ -31,19 +31,25 @@ function collectSources(directory, files) {
 	return files;
 }
 
+interface Frontmatter {
+	readonly title: string;
+	readonly description: string;
+}
+
 // YAML frontmatter carries the page title and description the layout renders
 // outside the body; lift both back into the markdown so the emitted document
 // identifies itself.
-function parseFrontmatter(text) {
+function parseFrontmatter(text: string): Frontmatter {
 	const block = text.match(/^---\r?\n(?<block>[\s\S]*?)\r?\n---\r?\n/u)?.groups?.block ?? "";
-	const value = (key) => block.match(new RegExp(`^${key}:\\s*(?<value>.+)$`, "mu"))?.groups?.value?.trim() ?? "";
+	const value = (key: string): string =>
+		block.match(new RegExp(`^${key}:\\s*(?<value>.+)$`, "mu"))?.groups?.value?.trim() ?? "";
 	return { title: value("title"), description: value("description") };
 }
 
 // The layout derives headings for typedoc-generated pages that carry no
 // frontmatter title; mirror its fallback exactly so the markdown H1 matches
 // the rendered page.
-function derivedTitle(source) {
+function derivedTitle(source: string): string {
 	const id = path.relative(contentRoot, source).replace(/\.(?:md|mdx)$/iu, "").toLowerCase();
 	if (id === "api" || id === "api/readme") {
 		return "API Reference";
@@ -55,24 +61,27 @@ function derivedTitle(source) {
 	return base;
 }
 
-const ASIDE_LABELS = { note: "Note", tip: "Tip", caution: "Caution", danger: "Warning" };
+const ASIDE_LABELS: Record<string, string> = { note: "Note", tip: "Tip", caution: "Caution", danger: "Warning" };
+type ReplaceGroups = Record<string, string | undefined>;
 
 // MDX components have no meaning outside the Astro build. Convert the few
 // content-facing ones to their markdown equivalents instead of leaving raw
 // tags for agents to trip over.
-function convertComponents(text) {
-	text = text.replace(/<Aside\b(?<attributes>[^>]*)>(?<body>[\s\S]*?)<\/Aside>\n?/gu, (...args) => {
-		const { attributes, body } = args.at(-1);
-		const type = attributes.match(/\btype="(?<type>[^"]+)"/u)?.groups?.type ?? "note";
-		const title = attributes.match(/\btitle="(?<title>[^"]+)"/u)?.groups?.title ?? ASIDE_LABELS[type] ?? "Note";
-		const lines = body.replace(/^\n+/u, "").replace(/\n+$/u, "").split("\n").map((line) => line.trimEnd());
-		const [first, ...rest] = lines;
-		return `${[`> **${title}:** ${first}`, ...rest.map((line) => `> ${line}`)].join("\n")}\n\n`;
-	});
+function convertComponents(text: string): string {
+	text = text.replace(
+		/<Aside\b(?<attributes>[^>]*)>(?<body>[\s\S]*?)<\/Aside>\n?/gu,
+		(match: string, groups: ReplaceGroups) => {
+			const { attributes = "", body = "" } = groups;
+			const type = attributes.match(/\btype="(?<type>[^"]+)"/u)?.groups?.type ?? "note";
+			const title = attributes.match(/\btitle="(?<title>[^"]+)"/u)?.groups?.title ?? ASIDE_LABELS[type] ?? "Note";
+			const lines = body.replace(/^\n+/u, "").replace(/\n+$/u, "").split("\n").map((line) => line.trimEnd());
+			const [first = "", ...rest] = lines;
+			return `${[`> **${title}:** ${first}`, ...rest.map((line) => `> ${line}`)].join("\n")}\n\n`;
+		},
+	);
 
-	text = text.replace(/<CodePackageManagers\b(?<attributes>[^>]*)\/>\n?/gu, (...args) => {
-		const { attributes } = args.at(-1);
-		const packages = attributes.match(/\bpackages="(?<packages>[^"]+)"/u)?.groups?.packages ?? "@pplnd/core";
+	text = text.replace(/<CodePackageManagers\b(?<attributes>[^>]*)\/>\n?/gu, (match: string, groups: ReplaceGroups) => {
+		const packages = groups.attributes?.match(/\bpackages="(?<packages>[^"]+)"/u)?.groups?.packages ?? "@pplnd/core";
 		return `${
 			[
 				"Install with your package manager:",
@@ -128,7 +137,7 @@ function convertComponents(text) {
 // begins with `import`. Unbalanced fences would flip the tracker and blind
 // the strip, so the traversal asserts balance as a hard failure: a miscounted
 // fence means the emitted examples may be corrupted and the build must stop.
-function stripWiring(text, source) {
+function stripWiring(text: string, source: string): string {
 	let outsideFence = true;
 	const lines = text.split("\n").filter((line) => {
 		if (/^```/u.test(line)) {
@@ -143,7 +152,7 @@ function stripWiring(text, source) {
 	return lines.join("\n");
 }
 
-function toMarkdown(source) {
+function toMarkdown(source: string): string {
 	const text = fs.readFileSync(source, "utf8");
 	const { title, description } = parseFrontmatter(text);
 	let markdown = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/u, "");
@@ -154,9 +163,9 @@ function toMarkdown(source) {
 	return `${lead}${markdown.replace(/^\n+/u, "").trimEnd()}\n`;
 }
 
-const sources = collectSources(contentRoot, []);
+const sources = collectSources(contentRoot);
 let emitted = 0;
-const problems = [];
+const problems: string[] = [];
 
 for (const source of sources) {
 	// Astro's content-layer slugifies ids to lowercase; the typedoc-generated
