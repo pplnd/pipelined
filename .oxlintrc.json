@@ -151,7 +151,13 @@
 			}
 		},
 		{
-			"files": ["scripts/**", "docs/**"],
+			"files": [
+				"scripts/**",
+				"docs/**",
+				"packages/mcp/scripts/**",
+				"packages/mcp/benchmark/**",
+				"packages/mcp/src/cli.ts"
+			],
 			"rules": {
 				"vitest/require-hook": "off",
 				"vitest/no-disabled-tests": "off",

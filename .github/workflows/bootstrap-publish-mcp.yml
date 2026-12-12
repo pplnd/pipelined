@@ -1,0 +1,52 @@
+name: Bootstrap First MCP Release
+
+# One-time bootstrap: @pplnd/mcp does not exist on npm yet, so trusted publishing cannot
+# authenticate the very first publish. This workflow claims the name with an API key and a
+# manual 2FA code, staging the throwaway 0.0.1-stage pre-release under the `stage` dist-tag.
+# Every real version afterwards goes through publish.yml (OIDC, --tag latest). Delete this
+# file once the bootstrap publish has been approved on npmjs.com.
+
+on:
+  workflow_dispatch:
+    inputs:
+      otp:
+        description: "npm 6-digit 2FA code"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write # Required for Sigstore provenance generation
+
+jobs:
+  publish:
+    name: Bootstrap Publish to npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @pplnd/mcp... build
+      - name: Reject an already published version
+        shell: bash
+        run: |
+          version=$(node -p "require('./packages/mcp/package.json').version")
+          if npm view "@pplnd/mcp@${version}" version --silent >/dev/null 2>&1; then
+            echo "@pplnd/mcp@${version} is already published. This bootstrap runs once." >&2
+            exit 1
+          fi
+      - name: Pack and smoke-test the installed executable
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/mcp-pack"
+          pnpm --filter @pplnd/mcp pack --pack-destination "$RUNNER_TEMP/mcp-pack"
+          tarball=$(find "$RUNNER_TEMP/mcp-pack" -name 'pplnd-mcp-*.tgz' -type f)
+          npm install --prefix "$RUNNER_TEMP/mcp-smoke" --ignore-scripts --no-fund --no-audit "$tarball"
+          PPLND_MCP_TEST_BIN="$RUNNER_TEMP/mcp-smoke/node_modules/.bin/pplnd-mcp" pnpm test:mcp
+      - name: Configure npm authentication
+        run: echo "//registry.npmjs.org/:_authToken=\${NODE_AUTH_TOKEN}" > ~/.npmrc
+      - name: Publish to npm with provenance and OTP
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_OTP: ${{ inputs.otp }}
+        run: npm publish "$RUNNER_TEMP"/mcp-pack/pplnd-mcp-*.tgz --provenance --access public --tag stage
