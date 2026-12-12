@@ -9,6 +9,7 @@ on:
     paths:
       - "docs/**"
       - "scripts/emit-doc-markdown.mjs" # part of the docs build (post-astro markdown emission)
+      - "scripts/sync-api-docs.mjs" # part of the docs build (pre-astro typedoc sync)
       - "packages/core/src/**" # typedoc API output is generated from core sources
       - "packages/core/package.json"
       - "package.json"
@@ -52,6 +53,12 @@ jobs:
 
       - name: Build docs site
         run: pnpm --filter @pplnd/docs build
+
+      # ci.yml's check:docs gate covers PRs; a direct push to main would deploy
+      # without it. This asserts the deploy artifacts: required dist files,
+      # alternate markdown links, and their emitted targets.
+      - name: Verify built artifacts
+        run: node scripts/check-doc-links.ts --post-build
 
       # wrangler-action's npm fallback cannot install inside a pnpm workspace
       # member (EUNSUPPORTEDPROTOCOL on workspace:*), so wrangler is a pinned
