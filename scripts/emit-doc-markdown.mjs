@@ -1,11 +1,14 @@
 // Emits the markdown counterparts of every content-collection page into
 // docs/dist: `guides/result.md` next to `guides/result/index.html`. The
-// sources are the authored markdown itself — frontmatter and MDX imports
-// stripped — not HTML scraped back into text, so agents receive the same
-// deterministic markdown the site was built from. pplnd#30 (option C).
+// sources are the authored markdown itself — frontmatter lifted into a real
+// `#` heading, MDX components converted to their markdown equivalents — not
+// HTML scraped back into text, so agents receive the same deterministic
+// markdown the site was built from. pplnd#30 (option C).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { MODULE_BUNDLE_SIZES } from "../docs/src/data/bundle-sizes.ts";
+import { EXPORT_DOMAINS } from "../docs/src/data/export-domains.ts";
 
 const docsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "docs");
 const contentRoot = path.join(docsRoot, "src/content/docs");
@@ -28,13 +31,127 @@ function collectSources(directory, files) {
 	return files;
 }
 
+// YAML frontmatter carries the page title and description the layout renders
+// outside the body; lift both back into the markdown so the emitted document
+// identifies itself.
+function parseFrontmatter(text) {
+	const block = text.match(/^---\r?\n(?<block>[\s\S]*?)\r?\n---\r?\n/u)?.groups?.block ?? "";
+	const value = (key) => block.match(new RegExp(`^${key}:\\s*(?<value>.+)$`, "mu"))?.groups?.value?.trim() ?? "";
+	return { title: value("title"), description: value("description") };
+}
+
+// The layout derives headings for typedoc-generated pages that carry no
+// frontmatter title; mirror its fallback exactly so the markdown H1 matches
+// the rendered page.
+function derivedTitle(source) {
+	const id = path.relative(contentRoot, source).replace(/\.(?:md|mdx)$/iu, "").toLowerCase();
+	if (id === "api" || id === "api/readme") {
+		return "API Reference";
+	}
+	const base = path.basename(source).replace(/\.(?:md|mdx)$/iu, "").toLowerCase();
+	if (base === "readme" || base === "index") {
+		return path.basename(path.dirname(source)).toLowerCase();
+	}
+	return base;
+}
+
+const ASIDE_LABELS = { note: "Note", tip: "Tip", caution: "Caution", danger: "Warning" };
+
+// MDX components have no meaning outside the Astro build. Convert the few
+// content-facing ones to their markdown equivalents instead of leaving raw
+// tags for agents to trip over.
+function convertComponents(text) {
+	text = text.replace(/<Aside\b(?<attributes>[^>]*)>(?<body>[\s\S]*?)<\/Aside>\n?/gu, (...args) => {
+		const { attributes, body } = args.at(-1);
+		const type = attributes.match(/\btype="(?<type>[^"]+)"/u)?.groups?.type ?? "note";
+		const title = attributes.match(/\btitle="(?<title>[^"]+)"/u)?.groups?.title ?? ASIDE_LABELS[type] ?? "Note";
+		const lines = body.replace(/^\n+/u, "").replace(/\n+$/u, "").split("\n").map((line) => line.trimEnd());
+		const [first, ...rest] = lines;
+		return `${[`> **${title}:** ${first}`, ...rest.map((line) => `> ${line}`)].join("\n")}\n\n`;
+	});
+
+	text = text.replace(/<CodePackageManagers\b(?<attributes>[^>]*)\/>\n?/gu, (...args) => {
+		const { attributes } = args.at(-1);
+		const packages = attributes.match(/\bpackages="(?<packages>[^"]+)"/u)?.groups?.packages ?? "@pplnd/core";
+		return `${
+			[
+				"Install with your package manager:",
+				"",
+				"```sh",
+				`pnpm add ${packages}`,
+				`npm install ${packages}`,
+				`yarn add ${packages}`,
+				`bun add ${packages}`,
+				"```",
+				"",
+			].join("\n")
+		}\n`;
+	});
+
+	text = text.replace(
+		/<ExportsTable\b[^>]*\/>\n?/gu,
+		() =>
+			EXPORT_DOMAINS.map((domain) =>
+				[
+					`### ${domain.title}`,
+					"",
+					domain.description,
+					"",
+					`Exports: ${domain.exports.map((name) => `\`${name}\``).join(", ")}`,
+					"",
+				].join("\n")
+			).join("\n"),
+	);
+
+	text = text.replace(/<BundleSizes\b[^>]*\/>\n?/gu, () => {
+		const rows = Object.values(MODULE_BUNDLE_SIZES).sort((left, right) => left.module.localeCompare(right.module, "en"))
+			.map(({ module, formatted }) => `| \`${module}\` | ${formatted} |`);
+		return `${
+			[
+				"### Standalone module sizes (tree-shaken)",
+				"",
+				"Each size covers one import and its dependencies, minified and gzipped. Imports can share code in a combined bundle.",
+				"",
+				"| Import | Size |",
+				"| ------ | ---- |",
+				...rows,
+				"",
+			].join("\n")
+		}\n`;
+	});
+
+	return text;
+}
+
+// MDX import/export statements are build wiring; the prose stands alone.
+// Strip them only OUTSIDE code fences — fenced example code legitimately
+// begins with `import`. Unbalanced fences would flip the tracker and blind
+// the strip, so the traversal asserts balance as a hard failure: a miscounted
+// fence means the emitted examples may be corrupted and the build must stop.
+function stripWiring(text, source) {
+	let outsideFence = true;
+	const lines = text.split("\n").filter((line) => {
+		if (/^```/u.test(line)) {
+			outsideFence = !outsideFence;
+			return true;
+		}
+		return outsideFence ? !/^(?:import|export)\s/u.test(line) : true;
+	});
+	if (!outsideFence) {
+		throw new Error(`${path.relative(process.cwd(), source)}: unbalanced code fences; refusing to emit`);
+	}
+	return lines.join("\n");
+}
+
 function toMarkdown(source) {
-	let text = fs.readFileSync(source, "utf8");
-	// YAML frontmatter carries build metadata, not content.
-	text = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/u, "");
-	// MDX import/export statements are build wiring; the prose stands alone.
-	text = text.replace(/^import\s[^\n]*\n/gmu, "").replace(/^export\s[^\n]*\n/gmu, "");
-	return `${text.replace(/^\n+/u, "").trimEnd()}\n`;
+	const text = fs.readFileSync(source, "utf8");
+	const { title, description } = parseFrontmatter(text);
+	let markdown = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/u, "");
+	markdown = convertComponents(markdown);
+	markdown = stripWiring(markdown, source);
+	const heading = title || derivedTitle(source);
+	const lead = description ? `# ${heading}\n\n${description}\n\n` : `# ${heading}\n\n`;
+	return `${lead}${markdown.replace(/^\n+/u, "").trimEnd()}\n`;
 }
 
 const sources = collectSources(contentRoot, []);

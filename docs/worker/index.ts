@@ -40,7 +40,9 @@ function markdownPath(pathname: string): string | null {
 
 function withVary(response: Response): Response {
 	const headers = new Headers(response.headers);
-	headers.set("Vary", VARY);
+	// Append, not set: the asset layer may already vary on something else
+	// (e.g. Accept-Encoding) and overwriting would drop that cache directive.
+	headers.append("Vary", VARY);
 	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -54,7 +56,7 @@ export default {
 				if (markdown.ok) {
 					const headers = new Headers(markdown.headers);
 					headers.set("Content-Type", "text/markdown; charset=utf-8");
-					headers.set("Vary", VARY);
+					headers.append("Vary", VARY);
 					return new Response(markdown.body, { status: markdown.status, headers });
 				}
 			}
