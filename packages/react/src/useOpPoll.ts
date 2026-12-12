@@ -32,7 +32,7 @@ export type UseOpPollOptions = {
  *   useOpPoll(metricsManager, { every: Duration.seconds(30) }, clusterId);
  *   const { state } = useOp(metricsManager);
  *
- *   return Op.is.ok(state) ? <Table rows={state.value} /> : <Spinner />;
+ *   return Op.Outcome.is.ok(state) ? <Table rows={state.value} /> : <Spinner />;
  * }
  * ```
  */

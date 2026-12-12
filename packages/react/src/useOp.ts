@@ -56,8 +56,8 @@ export type UseOpResult<Args extends readonly unknown[], E, A, S extends Op.Stat
  *   return Op.is.pending(state) ? "Saving…"
  *     : Op.is.retrying(state) ? `Retrying (${state.attempt})…`
  *     : Op.is.idle(state) ? "Idle"
- *     : Op.is.ok(state) ? "Saved"
- *     : Op.is.err(state) ? `Failed: ${state.error}`
+ *     : Op.Outcome.is.ok(state) ? "Saved"
+ *     : Op.Outcome.is.err(state) ? `Failed: ${state.error}`
  *     : "Interrupted";
  * }
  * ```
