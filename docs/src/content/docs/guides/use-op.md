@@ -36,14 +36,16 @@ const saveOp = Op.make((draft: Draft) => persist(draft));
 export const saveManager = Op.interpret(saveOp, {
 	strategy: "debounced",
 	duration: Duration.milliseconds(400),
-	retry: RetryPolicy.fixed({ attempts: 3, delay: Duration.seconds(2) }),
+	retry: RetryPolicy.constant({ attempts: 3, delay: Duration.seconds(2) }),
 });
 
 // Autosaver.view.tsx — React renders the resulting state union
 function Autosaver({ draft }: { draft: Draft }) {
 	const { state, run } = useOp(saveManager);
 
-	useEffect(() => run(draft), [draft]);
+	useEffect(() => {
+		void run(draft);
+	}, [run, draft]);
 
 	return Op.is.pending(state) ? "Saving…"
 		: Op.is.retrying(state) ? `Retrying (${state.attempt})…`

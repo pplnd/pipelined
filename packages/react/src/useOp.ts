@@ -46,12 +46,18 @@ export type UseOpResult<Args extends readonly unknown[], E, A, S extends Op.Stat
  * @example
  * ```tsx
  * const saveOp = Op.make((draft: Draft) => persist(draft));
- * const saveManager = Op.interpret(saveOp, { strategy: "debounced", duration: Duration.milliseconds(300) });
+ * const saveManager = Op.interpret(saveOp, {
+ *   strategy: "debounced",
+ *   duration: Duration.milliseconds(300),
+ *   retry: RetryPolicy.constant({ attempts: 3, delay: Duration.seconds(2) }),
+ * });
  *
  * function Autosaver({ draft }: { draft: Draft }) {
  *   const { state, run } = useOp(saveManager);
  *
- *   useEffect(() => run(draft), [draft]);
+ *   useEffect(() => {
+ *     void run(draft);
+ *   }, [run, draft]);
  *
  *   return Op.is.pending(state) ? "Saving…"
  *     : Op.is.retrying(state) ? `Retrying (${state.attempt})…`
