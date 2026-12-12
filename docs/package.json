@@ -13,7 +13,7 @@
 	},
 	"dependencies": {
 		"@astrojs/mdx": "8.1.6",
-		"astro": "7.4.13",
+		"astro": "7.4.14",
 		"typedoc": "0.28.20",
 		"typedoc-plugin-markdown": "4.14.1"
 	},
@@ -21,7 +21,7 @@
 		"@expo-google-fonts/inter-tight": "0.4.2",
 		"@pplnd/core": "workspace:*",
 		"@resvg/resvg-js": "2.6.2",
-		"@types/node": "26.6.6",
+		"@types/node": "26.6.11",
 		"typescript": "6.0.3",
 		"wrangler": "4.173.1"
 	}
