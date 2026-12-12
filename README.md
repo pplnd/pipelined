@@ -2,7 +2,7 @@
 
 [![CI](https://img.shields.io/github/actions/workflow/status/pplnd/pipelined/ci.yml?branch=main&style=for-the-badge&color=000&logo=githubactions&label&logoColor=fff)](https://github.com/pplnd/pipelined/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@pplnd/core?style=for-the-badge&color=000&logo=npm&label&logoColor=fff)](https://www.npmjs.com/package/@pplnd/core)
-[![codecov](https://img.shields.io/codecov/c/github/pplnd/core?style=for-the-badge&color=000&logo=codecov&label&logoColor=fff)](https://app.codecov.io/github/pplnd/core)
+[![codecov](https://img.shields.io/codecov/c/github/pplnd/pipelined?style=for-the-badge&color=000&logo=codecov&label&logoColor=fff)](https://app.codecov.io/github/pplnd/pipelined)
 [![license](https://img.shields.io/badge/-BSD--3--Clause-000?style=for-the-badge)](./LICENCE)
 
 Typed errors, explicit optional values, and composable pipelines for TypeScript — plain objects,
