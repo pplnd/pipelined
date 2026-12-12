@@ -9,7 +9,7 @@ const API_ROOT = path.join(DOCS_PKG_ROOT, "src/content/docs/api");
 const require = createRequire(import.meta.url);
 const TYPEDOC_BIN = path.join(path.dirname(require.resolve("typedoc/package.json")), "bin/typedoc");
 
-function collectFiles(dir, out = []) {
+function collectFiles(dir: string, out: string[] = []): string[] {
 	if (!fs.existsSync(dir)) {
 		return out;
 	}
@@ -24,8 +24,8 @@ function collectFiles(dir, out = []) {
 	return out;
 }
 
-function rewriteLinks(content, fromDir, apiBaseRoot) {
-	return content.replace(/\]\((?<raw>[^)\s]+)\)/gu, (full, raw) => {
+function rewriteLinks(content: string, fromDir: string, apiBaseRoot: string): string {
+	return content.replace(/\]\((?<raw>[^)\s]+)\)/gu, (full: string, raw: string) => {
 		if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\/)/iu.test(raw)) {
 			return full;
 		}
@@ -49,7 +49,7 @@ function rewriteLinks(content, fromDir, apiBaseRoot) {
 	});
 }
 
-function rewriteTreeLinks(rootDir) {
+function rewriteTreeLinks(rootDir: string): void {
 	for (const file of collectFiles(rootDir)) {
 		if (!/\.mdx?$/iu.test(file)) {
 			continue;
@@ -62,7 +62,7 @@ function rewriteTreeLinks(rootDir) {
 	}
 }
 
-function pruneEmptyDirs(dir) {
+function pruneEmptyDirs(dir: string): boolean {
 	if (!fs.existsSync(dir)) {
 		return true;
 	}
@@ -82,10 +82,10 @@ function pruneEmptyDirs(dir) {
 	return empty;
 }
 
-function syncStageToApi() {
+function syncStageToApi(): void {
 	fs.mkdirSync(API_ROOT, { recursive: true });
 	const stagedFiles = collectFiles(STAGE_ROOT);
-	const expectedRel = new Set();
+	const expectedRel = new Set<string>();
 
 	for (const srcFile of stagedFiles) {
 		const rel = path.relative(STAGE_ROOT, srcFile);
@@ -115,7 +115,7 @@ function syncStageToApi() {
 	}
 }
 
-function ensureApiIndex(rootDir) {
+function ensureApiIndex(rootDir: string): void {
 	const readme = path.join(rootDir, "README.md");
 	const index = path.join(rootDir, "index.md");
 	if (!fs.existsSync(readme)) {
