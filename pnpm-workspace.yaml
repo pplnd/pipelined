@@ -25,4 +25,5 @@ onlyBuiltDependencies:
   - dprint
   - esbuild
   - tsdown
-  - "@swc/core" 
+  - "@swc/core"
+  - workerd 
