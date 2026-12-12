@@ -12,7 +12,9 @@ on:
       - "packages/core/package.json"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml" # build-script approvals and install policy affect the deploy
       - ".github/workflows/deploy-docs.yml"
+  workflow_dispatch: # manual runs: first deploy, re-deploys without a docs-path commit
 
 concurrency:
   group: deploy-docs-${{ github.ref }}
