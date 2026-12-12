@@ -7,6 +7,7 @@
 		"start": "node scripts/sync-api-docs.mjs --if-missing && astro dev",
 		"build": "node scripts/sync-api-docs.mjs && astro build",
 		"preview": "astro preview",
+		"deploy": "wrangler deploy",
 		"astro": "astro",
 		"typecheck": "node scripts/sync-api-docs.mjs --if-missing && astro sync && tsc --noEmit"
 	},
@@ -20,6 +21,7 @@
 		"@expo-google-fonts/inter-tight": "0.4.2",
 		"@pplnd/core": "workspace:*",
 		"@resvg/resvg-js": "2.6.2",
-		"typescript": "6.0.3"
+		"typescript": "6.0.3",
+		"wrangler": "4.173.1"
 	}
 }

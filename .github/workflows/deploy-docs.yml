@@ -50,9 +50,10 @@ jobs:
       - name: Build docs site
         run: pnpm --filter @pplnd/docs build
 
+      # wrangler-action's npm fallback cannot install inside a pnpm workspace
+      # member (EUNSUPPORTEDPROTOCOL on workspace:*), so wrangler is a pinned
+      # devDependency of @pplnd/docs and the deploy runs through pnpm directly.
       - name: Deploy
-        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          workingDirectory: docs
-          command: deploy
+        run: pnpm --filter @pplnd/docs deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
