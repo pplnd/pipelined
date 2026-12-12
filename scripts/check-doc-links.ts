@@ -152,6 +152,10 @@ export function findBrokenDocLinks(root = process.cwd()): BrokenLink[] {
 			files.push(filePath);
 		}
 	}
+	// Package READMEs publish to npm; relative links there must resolve too.
+	for (const filePath of fs.globSync("packages/*/README.md", { cwd: root })) {
+		files.push(path.join(root, filePath));
+	}
 
 	const broken: BrokenLink[] = [];
 	for (const filePath of files) {
@@ -193,6 +197,10 @@ function findMissingBuiltArtifacts(root = process.cwd()): string[] {
 		"api/index.html",
 		"robots.txt",
 		".well-known/api-catalog",
+		// pplnd#30 option C: the markdown counterpart of a known content page.
+		"guides/result.md",
+		// pplnd#237: the RFC 9116 disclosure file must always ship.
+		".well-known/security.txt",
 	];
 	for (const rel of requiredDistFiles) {
 		if (!isFile(path.join(distRoot, rel))) {
@@ -281,10 +289,37 @@ function findMissingBuiltArtifacts(root = process.cwd()): string[] {
 	return issues;
 }
 
+// pplnd#30 option C gate: every built content page must advertise a markdown
+// alternate, and the advertised target must exist as an emitted dist asset.
+// Home and 404 have no markdown counterpart and carry no marker; the gate only
+// asserts presence where the layout emits it.
+function findMarkdownAlternateIssues(root = process.cwd()): string[] {
+	const distRoot = path.join(root, "docs/dist");
+	if (!fs.existsSync(distRoot)) {
+		return [];
+	}
+	const issues: string[] = [];
+	const contentSections = ["api", "appendix", "basics", "contributing", "guides", "recipes"];
+	for (const section of contentSections) {
+		for (const htmlRel of fs.globSync(`${section}/**/index.html`, { cwd: distRoot })) {
+			const html = fs.readFileSync(path.join(distRoot, htmlRel), "utf8");
+			const href = html.match(/<link rel="alternate" type="text\/markdown" href="(?<href>[^"]+)"/u)?.groups?.href;
+			if (!href) {
+				issues.push(`missing markdown alternate link in docs/dist/${htmlRel}`);
+				continue;
+			}
+			if (!resolveDistUrlPath(distRoot, href)) {
+				issues.push(`markdown alternate target missing in dist: ${href}`);
+			}
+		}
+	}
+	return issues;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const postBuild = process.argv.includes("--post-build");
 	const broken = findBrokenDocLinks();
-	const artifactIssues = postBuild ? findMissingBuiltArtifacts() : [];
+	const artifactIssues = postBuild ? [...findMissingBuiltArtifacts(), ...findMarkdownAlternateIssues()] : [];
 
 	if (broken.length === 0 && artifactIssues.length === 0) {
 		console.log(postBuild ? "Doc links and built artifacts: 0 issues." : "Doc links: 0 broken.");

@@ -19,9 +19,16 @@ Peer dependencies: `react >= 19` and `@pplnd/core`. Zero runtime dependencies.
 `useLoad` runs a lazy `Task.Result` on mount, aborts it on unmount or dependency change, and reports
 the lifecycle as `RemoteData` — a state union, not a set of boolean flags:
 
-```tsx
+```tsx check
 import { RemoteData, Task } from "@pplnd/core";
 import { useLoad } from "@pplnd/react";
+
+// Domain types and presentational components elided from the prose above.
+type User = { readonly id: string; readonly name: string; };
+type UserError = { readonly kind: "NetworkError"; readonly cause: unknown; };
+declare function Spinner(): null;
+declare function ErrorNotice(props: { error: UserError; onRetry: () => void; }): null;
+declare function Profile(props: { user: User; }): null;
 
 const fetchUser = (id: string) =>
   Task.Result.tryCatch(

@@ -1,0 +1,5 @@
+Contact: https://github.com/pplnd/pipelined/security
+Policy: https://github.com/pplnd/pipelined/blob/main/SECURITY.md
+Preferred-Languages: en
+Canonical: https://pplnd.dev/.well-known/security.txt
+Expires: 2027-12-20T00:00:00Z

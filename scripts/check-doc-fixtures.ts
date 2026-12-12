@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url";
 // scripts/doc-fixtures/. This script asserts every ```ts block in the recipe's
 // markdown appears verbatim in the fixture (imports and blank lines excepted)
 // and type-checks the fixtures against the library source.
-const RECIPES: ReadonlyArray<{ readonly fixture: string; readonly docs: string; }> = [
+export const DOC_FIXTURES: ReadonlyArray<{ readonly fixture: string; readonly docs: string; }> = [
 	{ fixture: "quickstart.ts", docs: "docs/src/content/docs/basics/quickstart.mdx" },
 	{ fixture: "dependency-graph.ts", docs: "docs/src/content/docs/recipes/dependency-graph.md" },
 	{ fixture: "events-and-state.ts", docs: "docs/src/content/docs/recipes/events-and-state.md" },
@@ -76,7 +77,7 @@ function normalize(text: string): string {
 
 function checkFenceMatch(root: string): number {
 	let matched = 0;
-	for (const recipe of RECIPES) {
+	for (const recipe of DOC_FIXTURES) {
 		const docsPath = path.join(root, recipe.docs);
 		const fixturePath = path.join(root, "scripts/doc-fixtures", recipe.fixture);
 		const fixtureBody = normalize(fs.readFileSync(fixturePath, "utf8"));
@@ -96,17 +97,9 @@ function checkFenceMatch(root: string): number {
 	return matched;
 }
 
-function compileFixtures(root: string): void {
-	const fixtureDirectory = path.join(root, "scripts/doc-fixtures");
-	const files = RECIPES.map((recipe) => path.relative(root, path.join(fixtureDirectory, recipe.fixture)));
-
-	// The temp tsconfig lives at the repo root: TS resolves `include`, `paths`, and
-	// `typeRoots` relative to the config file's own location, and non-relative
-	// path values are rejected (TS5090).
-	const toConfigPath = (absolute: string): string => {
-		const relative = path.relative(root, absolute).split(path.sep).join("/");
-		return relative.startsWith("..") ? relative : `./${relative}`;
-	};
+function compileFixtures(root: string, coreEntry: string): void {
+	const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "pipelined-doc-fixtures-"));
+	const toConfigPath = (absolute: string): string => path.relative(tempDirectory, absolute).split(path.sep).join("/");
 
 	const tsconfig = {
 		compilerOptions: {
@@ -115,18 +108,18 @@ function compileFixtures(root: string): void {
 			module: "ESNext",
 			moduleResolution: "bundler",
 			noEmit: true,
-			paths: { "@pplnd/core": [toConfigPath(path.join(root, "packages/core/src/index.ts"))] },
+			paths: { "@pplnd/core": [toConfigPath(coreEntry)] },
 			skipLibCheck: true,
 			strict: true,
 			target: "ES2022",
 			typeRoots: [toConfigPath(path.join(root, "node_modules/@types"))],
 			types: ["node"],
 		},
-		include: files,
+		files: DOC_FIXTURES.map((recipe) => toConfigPath(path.join(root, "scripts/doc-fixtures", recipe.fixture))),
 	};
-	const configPath = path.join(root, "tsconfig.doc-fixtures.check.json");
-	fs.writeFileSync(configPath, JSON.stringify(tsconfig, null, 2), "utf8");
+	const configPath = path.join(tempDirectory, "tsconfig.json");
 	try {
+		fs.writeFileSync(configPath, JSON.stringify(tsconfig, null, 2), "utf8");
 		const tsc = path.join(root, "node_modules/typescript/bin/tsc");
 		execFileSync(process.execPath, [tsc, "-p", configPath], { cwd: root, encoding: "utf8", stdio: "pipe" });
 	} catch (error) {
@@ -134,16 +127,21 @@ function compileFixtures(root: string): void {
 		const output = [failure.stdout, failure.stderr, failure.message].filter(Boolean).join("\n");
 		throw new Error(`Recipe fixtures failed to compile:\n${output}`, { cause: error });
 	} finally {
-		fs.rmSync(configPath, { force: true });
+		fs.rmSync(tempDirectory, { recursive: true, force: true });
 	}
+}
+
+export function verifyDocFixtures(root: string, coreEntry = path.join(root, "packages/core/src/index.ts")): number {
+	const matched = checkFenceMatch(root);
+	compileFixtures(root, coreEntry);
+	return matched;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const root = process.cwd();
 	try {
-		const matched = checkFenceMatch(root);
-		compileFixtures(root);
-		console.log(`Doc fixtures: ${RECIPES.length} compiled, ${matched} recipe blocks matched.`);
+		const matched = verifyDocFixtures(root);
+		console.log(`Doc fixtures: ${DOC_FIXTURES.length} compiled, ${matched} recipe blocks matched.`);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		process.exitCode = 1;
