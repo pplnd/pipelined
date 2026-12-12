@@ -20,10 +20,10 @@ allowBuilds:
   esbuild: true
   tsdown: true
   "@swc/core": true
+  workerd: true
 
 onlyBuiltDependencies:
   - dprint
   - esbuild
   - tsdown
   - "@swc/core"
-  - workerd 
