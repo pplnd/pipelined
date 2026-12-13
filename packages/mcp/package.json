@@ -2,6 +2,10 @@
 	"name": "@pplnd/mcp",
 	"version": "0.112.0",
 	"description": "Versioned pipelined API docs and examples for MCP clients, with local TypeScript checks.",
+	"homepage": "https://pplnd.dev/",
+	"bugs": {
+		"url": "https://github.com/pplnd/pipelined/issues"
+	},
 	"license": "BSD-3-Clause",
 	"type": "module",
 	"engines": {
