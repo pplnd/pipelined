@@ -7,6 +7,9 @@ import { Result } from "../Result.ts";
 import { Task } from "../Task.ts";
 import { Validation } from "../Validation.ts";
 
+// untyped legacy thunk: the input contract for the tryCatch any-inference regression tests
+declare const untypedLegacy: () => any;
+
 test("error constructors retain literals and allow explicitly widened values", () => {
 	const error = { code: "INVALID", details: ["missing"] };
 	const widenedCode = String("INVALID");
@@ -122,5 +125,14 @@ test("Task error boundaries preserve literals through public specializations", (
 	expectTypeOf(Task.Validation.from.Maybe(() => "MISSING")(maybe)).toEqualTypeOf<Task.Validation<"MISSING", number>>();
 	expectTypeOf(Task.Validation.tryCatch(() => Promise.resolve(42), { onError: () => ({ code: "BAD" }) })).toEqualTypeOf<
 		Task.Validation<{ readonly code: "BAD"; }, number>
+	>();
+});
+
+test("tryCatch: an any-returning thunk keeps the success channel as any, not unknown", () => {
+	expectTypeOf(Task.Result.tryCatch(untypedLegacy, { onError: () => ({ code: "BAD" }) })).toEqualTypeOf<
+		Task.Result<{ readonly code: "BAD"; }, any>
+	>();
+	expectTypeOf(Task.Validation.tryCatch(untypedLegacy, { onError: () => ({ code: "BAD" }) })).toEqualTypeOf<
+		Task.Validation<{ readonly code: "BAD"; }, any>
 	>();
 });

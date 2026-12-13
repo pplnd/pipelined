@@ -22,6 +22,17 @@ const _internalGraph = Symbol("Graph.internalGraph");
  *
  * The plan schedules each node after its dependencies succeed. A node reads its dependencies when it
  * is created, so they cannot form a cycle.
+ *
+ * @example
+ * ```ts
+ * const node = Graph.nodeFactory<ReportInput>();
+ *
+ * const manifest = node("manifest", ({ ctx }) => readManifest(ctx.input.path));
+ * const report = node("report", { manifest }, ({ deps }) => summarize(deps.manifest));
+ *
+ * const graph = Graph.make(report);
+ * const outcome = await Graph.run({ path: "package.json" })(graph);
+ * ```
  */
 export type Graph<E = unknown, Out = unknown, Input = void> = WithKind<"Graph"> & {
 	readonly [_graphBrand]: {

@@ -1201,6 +1201,12 @@ const ArrIs = {
 	 * Returns `true` when the array is empty.
 	 *
 	 * @see {@link nonEmpty} for checking if an array contains elements.
+	 *
+	 * @example
+	 * ```ts
+	 * pipe([], Arr.is.empty);     // true
+	 * pipe([1, 2], Arr.is.empty); // false
+	 * ```
 	 */
 	empty: <A>(items: readonly A[]): boolean => items.length === 0,
 
@@ -1208,6 +1214,12 @@ const ArrIs = {
 	 * Returns `true` when the array contains at least one element.
 	 *
 	 * @see {@link empty} for checking if an array is empty.
+	 *
+	 * @example
+	 * ```ts
+	 * pipe([1, 2], Arr.is.nonEmpty); // true
+	 * pipe([], Arr.is.nonEmpty);     // false
+	 * ```
 	 */
 	nonEmpty: <A>(items: readonly A[]): items is NonEmptyArr<A> => isNonEmptyArr(items),
 };

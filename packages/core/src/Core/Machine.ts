@@ -196,6 +196,20 @@ type CompatibleBus<Events extends Record<string, unknown>, BusEvents extends Rec
 
 /**
  * A transition table describing named states and their event handlers.
+ *
+ * @example
+ * ```ts
+ * type Session =
+ *   | Machine.State<"loggedOut", void, "active">
+ *   | Machine.State<"active", { readonly user: string }, "loggedOut">;
+ *
+ * type SessionEvents = { LOGIN: { readonly user: string }; LOGOUT: void };
+ *
+ * const sessionMachine = Machine.make<Session, SessionEvents>({
+ *   loggedOut: { on: { LOGIN: (_state, { user }) => Machine.state("active", { user }) } },
+ *   active: { on: { LOGOUT: () => Machine.state("loggedOut") } },
+ * });
+ * ```
  */
 export type Machine<States extends AnyMachineState, Events extends Record<string, unknown>> = {
 	readonly [Symbol.toStringTag]?: string;

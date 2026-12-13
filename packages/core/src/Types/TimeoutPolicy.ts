@@ -32,8 +32,8 @@ export const TimeoutPolicy = {
 	 * `after` is the only real mode today. An absolute-deadline `at` is the plausible second
 	 * mode, justified when a workflow demands it.
 	 *
-	 * @see {@link RetryPolicy.budget} to bound a whole retry sequence in wall-clock time instead
-	 *     of one attempt.
+	 * Set the `budget` option on a {@link RetryPolicy} to bound a whole retry sequence in
+	 * wall-clock time instead of one attempt.
 	 *
 	 * @example
 	 * ```ts

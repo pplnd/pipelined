@@ -70,6 +70,7 @@ export const Deferred = {
 	 * without converting back to a `Promise`.
 	 *
 	 * @see {@link Deferred.chain} when the transform itself returns another `Deferred`.
+	 * @see {@link Deferred.tap} to observe the settled value without transforming it.
 	 *
 	 * @example
 	 * ```ts

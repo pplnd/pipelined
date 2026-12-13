@@ -675,6 +675,7 @@ export const Batcher = {
 			 * `BatcherMissing` and `BatcherErr` to `None`.
 			 *
 			 * @see {@link Batcher.Outcome.to.Result} to convert to a fallible Result.
+			 * @see {@link Batcher.Outcome.to.nullable} for a plain `V | null` without wrapping.
 			 *
 			 * @example
 			 * ```ts

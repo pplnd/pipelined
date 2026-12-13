@@ -572,11 +572,11 @@ export const RemoteData = {
 	 *
 	 * @example
 	 * ```ts
-	 * RemoteData.filter(n => n > 0, n => `${n} is not a valid price`)(RemoteData.make.success(9.99));
+	 * RemoteData.filter((n: number) => n > 0, (n: number) => `${n} is not a valid price`)(RemoteData.make.success(9.99));
 	 * // Success(9.99)
-	 * RemoteData.filter(n => n > 0, n => `${n} is not a valid price`)(RemoteData.make.success(-1));
+	 * RemoteData.filter((n: number) => n > 0, (n: number) => `${n} is not a valid price`)(RemoteData.make.success(-1));
 	 * // Failure("-1 is not a valid price")
-	 * RemoteData.filter(n => n > 0, () => "error")(RemoteData.make.loading()); // Loading
+	 * RemoteData.filter((n: number) => n > 0, () => "error")(RemoteData.make.loading()); // Loading
 	 * ```
 	 */
 	filter:

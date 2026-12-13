@@ -57,7 +57,7 @@ export type Pool<E, A> = WithKind<"Pool"> & {
 	 * Stops granting leases, waits for in-flight leases to return, destroys every remaining
 	 * item, and settles. Queued waiters settle with `Pool.Closed`.
 	 *
-	 * @see {@link Pool.acquire} to check an item out.
+	 * Check items out with `acquire` before closing.
 	 */
 	readonly close: () => Deferred<void>;
 

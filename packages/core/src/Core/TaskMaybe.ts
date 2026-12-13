@@ -1,4 +1,4 @@
-import { type KeysOfUnion, type MatchHandlerReturn, type Thenable } from "../internal/InternalTypes";
+import { type Awaitable, type KeysOfUnion, type MatchHandlerReturn } from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import { type Result, Result as CoreResult } from "./Result.ts";
@@ -116,8 +116,8 @@ export const TaskMaybe = {
 	},
 
 	/**
-	 * Creates a Task.Maybe from a Promise-returning function.
-	 * Returns Some if the promise resolves, None if the factory throws or the promise rejects.
+	 * Creates a Task.Maybe from a function returning a value or a Promise.
+	 * Returns Some if it resolves, None if the factory throws or the promise rejects.
 	 * The factory optionally receives an `AbortSignal` forwarded from the call site.
 	 *
 	 * @example
@@ -127,7 +127,7 @@ export const TaskMaybe = {
 	 * );
 	 * ```
 	 */
-	tryCatch: <A>(fn: (signal?: AbortSignal) => Thenable<A>): Task.Maybe<A> => (signal) =>
+	tryCatch: <A>(fn: (signal?: AbortSignal) => Awaitable<A>): Task.Maybe<A> => (signal) =>
 		Deferred.from.Promise(
 			// oxlint-disable-next-line require-await
 			Promise.resolve().then(async () => fn(signal)).then(CoreMaybe.make.some).catch(() => CoreMaybe.make.none()),

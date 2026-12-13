@@ -4,6 +4,9 @@ import { pipe } from "../../Composition/pipe.ts";
 import { type Maybe } from "../Maybe.ts";
 import { Task } from "../Task.ts";
 
+// untyped legacy thunk: the input contract for the tryCatch any-inference regression test
+declare const untypedLegacy: () => any;
+
 test("make: infers Task.Maybe variant types", async () => {
 	const someTask = Task.Maybe.make.some(42);
 
@@ -130,4 +133,8 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 	const out = Task.Maybe.matchValue(task, { some: (v) => v, none: () => "empty" });
 
 	expectTypeOf(out).toEqualTypeOf<Task<number | string>>();
+});
+
+test("tryCatch: an any-returning thunk keeps the success channel as any, not unknown", () => {
+	expectTypeOf(Task.Maybe.tryCatch(untypedLegacy)).toEqualTypeOf<Task.Maybe<any>>();
 });

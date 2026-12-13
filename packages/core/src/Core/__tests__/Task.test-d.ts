@@ -8,6 +8,9 @@ import type { Result } from "../Result.ts";
 import { Task } from "../Task.ts";
 import type { Validation } from "../Validation.ts";
 
+// untyped legacy thunk: the input contract for the tryCatch any-inference regression tests
+declare const untypedLegacy: () => any;
+
 test("make & from.sync: infers lazy infallible task return types", () => {
 	const taskNum = Task.make(42);
 
@@ -26,6 +29,10 @@ test("tryCatch: wraps promise factory into infallible task via fallback", () => 
 	const widenedTask = Task.tryCatch(() => Promise.resolve(42), { onError: (_error: unknown) => "fallback" });
 
 	expectTypeOf(widenedTask).toEqualTypeOf<Task<number | string>>();
+});
+
+test("tryCatch: an any-returning thunk keeps the success channel as any, not unknown", () => {
+	expectTypeOf(Task.tryCatch(untypedLegacy, { onError: (_error: unknown) => 0 })).toEqualTypeOf<Task<any>>();
 });
 
 test("map & apply: transforms encapsulated values and applies function tasks", () => {

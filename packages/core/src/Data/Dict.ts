@@ -26,6 +26,12 @@ const DictIs = {
 	 * Returns `true` when the dictionary contains zero entries.
 	 *
 	 * @see {@link nonEmpty} for checking if a dictionary contains entries.
+	 *
+	 * @example
+	 * ```ts
+	 * Dict.is.empty(new Map()); // true
+	 * Dict.is.empty(userRoles); // false
+	 * ```
 	 */
 	empty: <K, V>(dict: ReadonlyMap<K, V>): boolean => dict.size === 0,
 
@@ -33,6 +39,12 @@ const DictIs = {
 	 * Returns `true` when the dictionary contains at least one entry.
 	 *
 	 * @see {@link empty} for checking if a dictionary is empty.
+	 *
+	 * @example
+	 * ```ts
+	 * Dict.is.nonEmpty(userRoles); // true
+	 * Dict.is.nonEmpty(new Map()); // false
+	 * ```
 	 */
 	nonEmpty: <K, V>(dict: ReadonlyMap<K, V>): dict is NonEmptyMap<K, V> => dict.size > 0,
 };

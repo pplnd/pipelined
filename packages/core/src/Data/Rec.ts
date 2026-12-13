@@ -617,7 +617,7 @@ const RecNonEmpty = {
 	 *
 	 * @example
 	 * ```ts
-	 * Rec.NonEmpty.keys({ a: 1, b: 2 } as Rec.NonEmpty<number>); // ["a", "b"]
+	 * Rec.NonEmpty.keys(Rec.NonEmpty.singleton("a", 1)); // ["a"]
 	 * ```
 	 */
 	keys: <K extends string, A>(record: NonEmptyRecord<A, K>): NonEmptyArr<K> => keys(record) as unknown as NonEmptyArr<K>,
@@ -627,7 +627,7 @@ const RecNonEmpty = {
 	 *
 	 * @example
 	 * ```ts
-	 * Rec.NonEmpty.values({ a: 1, b: 2 } as Rec.NonEmpty<number>); // [1, 2]
+	 * Rec.NonEmpty.values(Rec.NonEmpty.singleton("a", 1)); // [1]
 	 * ```
 	 */
 	values: <K extends string, A>(record: NonEmptyRecord<A, K>): NonEmptyArr<A> =>
@@ -638,7 +638,7 @@ const RecNonEmpty = {
 	 *
 	 * @example
 	 * ```ts
-	 * Rec.NonEmpty.entries({ a: 1, b: 2 } as Rec.NonEmpty<number>); // [["a", 1], ["b", 2]]
+	 * Rec.NonEmpty.entries(Rec.NonEmpty.singleton("a", 1)); // [["a", 1]]
 	 * ```
 	 */
 	entries: <K extends string, A>(record: NonEmptyRecord<A, K>): NonEmptyArr<readonly [K, A]> =>
@@ -649,7 +649,8 @@ const RecNonEmpty = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe({ a: 1, b: 2 } as Rec.NonEmpty<number>, Rec.NonEmpty.reduce((x, y) => x + y)); // 3
+	 * const totals = Rec.NonEmpty.from.record({ a: 1, b: 2 });
+	 * if (Maybe.is.some(totals)) pipe(totals.value, Rec.NonEmpty.reduce((x: number, y: number) => x + y)); // 3
 	 * ```
 	 */
 	reduce: <A>(reducer: (accumulator: A, value: A) => A) => <K extends string>(record: NonEmptyRecord<A, K>): A => {

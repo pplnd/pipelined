@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { KeysOfUnion, Thenable } from "../internal/InternalTypes";
+import type { Awaitable, KeysOfUnion, Thenable } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { clampTimerDelay } from "../internal/timers.ts";
 import { waitForDelay } from "../internal/waitForDelay.ts";
@@ -165,7 +165,7 @@ export const Task = {
 	},
 
 	/**
-	 * Wraps a Promise-returning thunk that may throw or reject,
+	 * Wraps a thunk returning a value or a Promise that may throw or reject,
 	 * trapping errors with a fallback function and returning a guaranteed `Task<A>`.
 	 *
 	 * @example
@@ -177,7 +177,7 @@ export const Task = {
 	 * ```
 	 */
 	tryCatch: <A, B = A>(
-		fn: (signal?: AbortSignal) => Thenable<A>,
+		fn: (signal?: AbortSignal) => Awaitable<A>,
 		options: { onError: (error: unknown) => B; },
 	): Task<A | B> =>
 		fromPromise((signal) =>

@@ -1,4 +1,4 @@
-import { type KeysOfUnion, type MatchHandlerReturn, Thenable } from "../internal/InternalTypes";
+import { type Awaitable, type KeysOfUnion, type MatchHandlerReturn } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { isBudgetExhausted, normalizeBudgetMs } from "../internal/RetryBudget.ts";
 import { clampTimerDelay } from "../internal/timers.ts";
@@ -151,7 +151,7 @@ export const TaskResult = {
 	},
 
 	/**
-	 * Creates a Task.Result from a Promise-returning thunk that may throw or reject.
+	 * Creates a Task.Result from a thunk returning a value or a Promise that may throw or reject.
 	 * Catches any errors and transforms them using the `onError` function into an `Err`.
 	 * The thunk optionally receives an `AbortSignal` forwarded from the call site.
 	 *
@@ -165,7 +165,7 @@ export const TaskResult = {
 	 */
 	tryCatch:
 		<const E, A>(
-			fn: (signal?: AbortSignal) => Thenable<A>,
+			fn: (signal?: AbortSignal) => Awaitable<A>,
 			options: { onError: (error: unknown) => E; },
 		): Task.Result<E, A> =>
 		(signal) =>

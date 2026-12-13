@@ -105,6 +105,12 @@ export const Str = {
 		 * Type guard to check if a string is non-empty.
 		 *
 		 * @see {@link empty} for checking if a string has zero length.
+		 *
+		 * @example
+		 * ```ts
+		 * pipe("hi", Str.is.nonEmpty); // true
+		 * pipe("", Str.is.nonEmpty);   // false
+		 * ```
 		 */
 		nonEmpty: isNonEmpty,
 
@@ -160,7 +166,7 @@ export const Str = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe("foo foo foo", Str.replace("foo", "bar")); // "bar foo foo"
+	 * pipe("v1.2.3", Str.replace("v", "version ")); // "version 1.2.3"
 	 * pipe("Hello World", Str.replace(/world/i, "Earth")); // "Hello Earth"
 	 * ```
 	 *
@@ -177,7 +183,7 @@ export const Str = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe("foo foo foo", Str.replaceAll("foo", "bar")); // "bar bar bar"
+	 * pipe("2024-01-04", Str.replaceAll("-", ".")); // "2024.01.04"
 	 * pipe("aAbBaA", Str.replaceAll(/a/gi, "x")); // "xxbBxx"
 	 * ```
 	 *

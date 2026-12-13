@@ -1,4 +1,4 @@
-import { isNonEmptyArr, type MatchHandlerReturn, type NonEmptyArr, type Thenable } from "../internal/InternalTypes";
+import { type Awaitable, isNonEmptyArr, type MatchHandlerReturn, type NonEmptyArr } from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import type { Predicate } from "./Predicate.ts";
@@ -157,7 +157,7 @@ export const TaskValidation = {
 	},
 
 	/**
-	 * Creates a Task.Validation from a Promise-returning thunk that may throw or reject.
+	 * Creates a Task.Validation from a thunk returning a value or a Promise that may throw or reject.
 	 * Catches any errors and transforms them using the `onError` function into a Failed validation.
 	 * The thunk optionally receives an `AbortSignal` forwarded from the call site.
 	 *
@@ -171,7 +171,7 @@ export const TaskValidation = {
 	 */
 	tryCatch:
 		<const E, A>(
-			fn: (signal?: AbortSignal) => Thenable<A>,
+			fn: (signal?: AbortSignal) => Awaitable<A>,
 			options: { onError: (error: unknown) => E; },
 		): Task.Validation<E, A> =>
 		(signal) =>
