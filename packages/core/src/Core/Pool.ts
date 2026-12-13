@@ -313,56 +313,54 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 	};
 
 	const acquire = (callerOptions?: { readonly signal?: AbortSignal; }): Deferred<Result<PoolError<E>, Pool.Lease<A>>> =>
-		Deferred.from.Promise(
-			new Promise<Result<PoolError<E>, Pool.Lease<A>>>((resolve) => {
-				const signal = callerOptions?.signal;
-				if (isClosed) {
-					resolve(Result.make.err(poolClosed));
-					return;
-				}
-				if (signal?.aborted) {
-					resolve(Result.make.err(Aborted.make(signal.reason)));
-					return;
-				}
+		Deferred.from.Promise(new Promise<Result<PoolError<E>, Pool.Lease<A>>>((resolve) => {
+			const signal = callerOptions?.signal;
+			if (isClosed) {
+				resolve(Result.make.err(poolClosed));
+				return;
+			}
+			if (signal?.aborted) {
+				resolve(Result.make.err(Aborted.make(signal.reason)));
+				return;
+			}
 
-				const waiter: Waiter<E, A> = { resolve, signal, abortListener: undefined, timeoutTimer: undefined };
+			const waiter: Waiter<E, A> = { resolve, signal, abortListener: undefined, timeoutTimer: undefined };
 
-				const idleHandle = idle.shift();
-				if (idleHandle !== undefined) {
-					grantLease(idleHandle, waiter);
-					return;
-				}
+			const idleHandle = idle.shift();
+			if (idleHandle !== undefined) {
+				grantLease(idleHandle, waiter);
+				return;
+			}
 
-				if (idle.length + inUse + creating < maxSize) {
-					// Reserve the slot before the asynchronous creation so concurrent callers cannot
-					// oversubscribe `maxSize`. The waiter is tracked separately from the queue: it
-					// waits for its own creation, not for an idle handoff, and `acquireTimeout`
-					// bounds queued callers only.
-					creating++;
-					creatingWaiters.push(waiter);
-					notify();
-					void Deferred.to.Promise(options.acquire(signal)).then((created) => {
-						creating--;
-						if (isClosed) {
-							if (Result.is.ok(created)) {
-								void runDestroy(created.value);
-							}
-							notify();
-							return;
+			if (idle.length + inUse + creating < maxSize) {
+				// Reserve the slot before the asynchronous creation so concurrent callers cannot
+				// oversubscribe `maxSize`. The waiter is tracked separately from the queue: it
+				// waits for its own creation, not for an idle handoff, and `acquireTimeout`
+				// bounds queued callers only.
+				creating++;
+				creatingWaiters.push(waiter);
+				notify();
+				void Deferred.to.Promise(options.acquire(signal)).then((created) => {
+					creating--;
+					if (isClosed) {
+						if (Result.is.ok(created)) {
+							void runDestroy(created.value);
 						}
-						if (Result.is.err(created)) {
-							notify();
-							settleWaiter(waiter, Result.make.err(created.error));
-							return;
-						}
-						grantLease({ item: created.value, createdAt: Date.now(), idleTimer: undefined }, waiter);
-					});
-					return;
-				}
+						notify();
+						return;
+					}
+					if (Result.is.err(created)) {
+						notify();
+						settleWaiter(waiter, Result.make.err(created.error));
+						return;
+					}
+					grantLease({ item: created.value, createdAt: Date.now(), idleTimer: undefined }, waiter);
+				});
+				return;
+			}
 
-				enqueueWaiter(waiter);
-			}),
-		);
+			enqueueWaiter(waiter);
+		}));
 
 	const subscribe = (listener: (state: Pool.State) => void): () => void => {
 		subscribers.add(listener);

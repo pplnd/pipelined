@@ -173,15 +173,13 @@ test("make: bounds concurrent chunk execution via concurrency option", async () 
 		if (activeRunning > peakRunning) {
 			peakRunning = activeRunning;
 		}
-		return Deferred.from.Promise(
-			new Promise<Result<never, ReadonlyMap<number, number>>>((resolve) => {
-				setTimeout(() => {
-					activeRunning--;
-					const map = new Map(keys.map((k) => [k, k * 10]));
-					resolve(Result.make.ok(map));
-				}, 10);
-			}),
-		);
+		return Deferred.from.Promise(new Promise<Result<never, ReadonlyMap<number, number>>>((resolve) => {
+			setTimeout(() => {
+				activeRunning--;
+				const map = new Map(keys.map((k) => [k, k * 10]));
+				resolve(Result.make.ok(map));
+			}, 10);
+		}));
 	}, { maxBatchSize: 2, concurrency: 2 });
 
 	const promises = [
@@ -458,13 +456,11 @@ test("AbortSignal: isolates aborted caller while sibling callers in batch settle
 	const controller = new AbortController();
 
 	const batcher = Batcher.make((keys: readonly string[]) => () =>
-		Deferred.from.Promise(
-			new Promise<Result<never, ReadonlyMap<string, string>>>((resolve) => {
-				setTimeout(() => {
-					resolve(Result.make.ok(new Map(keys.map((k) => [k, `val_${k}`]))));
-				}, 15);
-			}),
-		)
+		Deferred.from.Promise(new Promise<Result<never, ReadonlyMap<string, string>>>((resolve) => {
+			setTimeout(() => {
+				resolve(Result.make.ok(new Map(keys.map((k) => [k, `val_${k}`]))));
+			}, 15);
+		}))
 	);
 
 	const caller1Promise = Deferred.to.Promise(batcher.load("k1", controller.signal));
@@ -632,14 +628,12 @@ test("AbortSignal: skips chunk execution if all callers in a queued chunk abort 
 
 	const batcher = Batcher.make((keys: readonly number[]) => () => {
 		executedChunks++;
-		return Deferred.from.Promise(
-			new Promise<Result<never, ReadonlyMap<number, number>>>((resolve) => {
-				setTimeout(() => {
-					const map = new Map(keys.map((k) => [k, k]));
-					resolve(Result.make.ok(map));
-				}, 20);
-			}),
-		);
+		return Deferred.from.Promise(new Promise<Result<never, ReadonlyMap<number, number>>>((resolve) => {
+			setTimeout(() => {
+				const map = new Map(keys.map((k) => [k, k]));
+				resolve(Result.make.ok(map));
+			}, 20);
+		}));
 	}, { maxBatchSize: 1, concurrency: 1 });
 
 	const p1 = batcher.load(1);
@@ -676,19 +670,17 @@ test("real-world: relational entity workflow using Arr.indexBy", async () => {
 
 test("real-world: one-to-many relation workflow using Dict.groupBy", async () => {
 	type Comment = { readonly id: string; readonly postId: string; readonly text: string; };
-	const dbComments: readonly Comment[] = [{ id: "c1", postId: "p1", text: "Great post!" }, {
-		id: "c2",
-		postId: "p1",
-		text: "Thanks!",
-	}, { id: "c3", postId: "p2", text: "Nice" }];
+	const dbComments: readonly Comment[] = [
+		{ id: "c1", postId: "p1", text: "Great post!" },
+		{ id: "c2", postId: "p1", text: "Thanks!" },
+		{ id: "c3", postId: "p2", text: "Nice" },
+	];
 
 	const commentsBatcher = Batcher.make((postIds: readonly string[]) => () =>
 		Deferred.from.Promise(
-			Promise.resolve(Result.make.ok(
-				Dict.groupBy((c: Comment) => c.postId)(dbComments.filter((c) =>
-					postIds.includes(c.postId)
-				)),
-			)),
+			Promise.resolve(
+				Result.make.ok(Dict.groupBy((c: Comment) => c.postId)(dbComments.filter((c) => postIds.includes(c.postId)))),
+			),
 		)
 	);
 
@@ -698,11 +690,10 @@ test("real-world: one-to-many relation workflow using Dict.groupBy", async () =>
 	]);
 
 	expect(p1Comments).toStrictEqual(
-		Batcher.Outcome.make.ok([{ id: "c1", postId: "p1", text: "Great post!" }, {
-			id: "c2",
-			postId: "p1",
-			text: "Thanks!",
-		}]),
+		Batcher.Outcome.make.ok([
+			{ id: "c1", postId: "p1", text: "Great post!" },
+			{ id: "c2", postId: "p1", text: "Thanks!" },
+		]),
 	);
 	expect(p3Comments).toStrictEqual(Batcher.Outcome.make.missing("p3"));
 });
@@ -764,10 +755,11 @@ test("boundary: invalid concurrency clamps to sequential chunk dispatch", async 
 
 test("boundary: handles falsy keys and falsy values without conflation", async () => {
 	const batcher = Batcher.make((_keys: readonly (string | number | boolean)[]) => () => {
-		const map = new Map<(string | number | boolean), (string | number | boolean)>([["", "empty_str_val"], [0, false], [
-			false,
-			0,
-		]]);
+		const map = new Map<(string | number | boolean), (string | number | boolean)>([
+			["", "empty_str_val"],
+			[0, false],
+			[false, 0],
+		]);
 		return Deferred.from.Promise(Promise.resolve(Result.make.ok(map)));
 	});
 
@@ -830,11 +822,9 @@ test("AbortSignal: aborting an in-flight caller does not remove a newer queued l
 	const batcher = Batcher.make((keys: readonly string[]) => () => {
 		batches.push([...keys]);
 		if (batches.length === 1) {
-			return Deferred.from.Promise(
-				new Promise<Result<never, ReadonlyMap<string, number>>>((resolve) => {
-					finishFirst = () => resolve(Result.make.ok(new Map([["sku", 1]])));
-				}),
-			);
+			return Deferred.from.Promise(new Promise<Result<never, ReadonlyMap<string, number>>>((resolve) => {
+				finishFirst = () => resolve(Result.make.ok(new Map([["sku", 1]])));
+			}));
 		}
 		return Deferred.from.Promise(Promise.resolve(Result.make.ok(new Map([["sku", 2]]))));
 	}, { window: Duration.seconds(10) });

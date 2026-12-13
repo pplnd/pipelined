@@ -714,7 +714,6 @@ export const TaskResult = {
 	 * - If caller's `signal` is already aborted, returns `Aborted` immediately without starting work.
 	 * - If caller's `signal` aborts during execution, cancels active work and settles immediately with `Aborted`.
 	 *
-	 * @see {@link Task.Result.sequential} to run an array of fallible tasks one at a time in order.
 	 * @see {@link Task.Result.allSettled} to collect all outcomes without short-circuiting on failure.
 	 *
 	 * @example
@@ -864,73 +863,71 @@ export const TaskResult = {
 			tasks: readonly [...T],
 		): Task.Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>> =>
 		(callerSignal) =>
-			Deferred.from.Promise(
-				new Promise<Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>>((resolve) => {
-					if (callerSignal?.aborted) {
-						resolve(CoreResult.make.err(Aborted.make(callerSignal.reason)));
-						return;
-					}
+			Deferred.from.Promise(new Promise<Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>>((resolve) => {
+				if (callerSignal?.aborted) {
+					resolve(CoreResult.make.err(Aborted.make(callerSignal.reason)));
+					return;
+				}
 
-					const len = tasks.length;
-					if (len === 0) {
-						resolve(CoreResult.make.err(Object.freeze([]) as unknown as AnyErrorsOf<T>));
-						return;
-					}
+				const len = tasks.length;
+				if (len === 0) {
+					resolve(CoreResult.make.err(Object.freeze([]) as unknown as AnyErrorsOf<T>));
+					return;
+				}
 
-					const controllers = new Array<AbortController>(len);
-					const taskSettled = new Array<boolean>(len);
-					const errors = new Array(len);
-					let errCount = 0;
-					let isSettled = false;
+				const controllers = new Array<AbortController>(len);
+				const taskSettled = new Array<boolean>(len);
+				const errors = new Array(len);
+				let errCount = 0;
+				let isSettled = false;
 
-					// oxlint-disable-next-line prefer-const
-					let onCallerAbort: () => void;
+				// oxlint-disable-next-line prefer-const
+				let onCallerAbort: () => void;
 
-					const settle = (result: Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>): void => {
-						isSettled = true;
-						if (callerSignal) {
-							callerSignal.removeEventListener("abort", onCallerAbort);
-						}
-						// Only tasks that have not settled are aborted — the winner keeps its signal alive.
-						for (let i = 0; i < len; i++) {
-							if (!taskSettled[i]) {
-								controllers[i].abort();
-							}
-						}
-						resolve(result);
-					};
-
-					onCallerAbort = () => {
-						settle(CoreResult.make.err(Aborted.make(callerSignal!.reason)));
-					};
-
+				const settle = (result: Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>): void => {
+					isSettled = true;
 					if (callerSignal) {
-						callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+						callerSignal.removeEventListener("abort", onCallerAbort);
 					}
-
-					const onSettled = (index: number) => (res: Result<unknown, unknown>): void => {
-						taskSettled[index] = true;
-						if (isSettled) {
-							return; // a late settlement from an aborted loser is observed and ignored
-						}
-						if (CoreResult.is.ok(res)) {
-							settle(CoreResult.make.ok(res.value) as Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>);
-							return;
-						}
-						errors[index] = res.error;
-						errCount++;
-						if (errCount === len) {
-							settle(CoreResult.make.err(Object.freeze(errors) as unknown as AnyErrorsOf<T>));
-						}
-					};
-
+					// Only tasks that have not settled are aborted — the winner keeps its signal alive.
 					for (let i = 0; i < len; i++) {
-						const controller = new AbortController();
-						controllers[i] = controller;
-						void Deferred.to.Promise(tasks[i](controller.signal)).then(onSettled(i));
+						if (!taskSettled[i]) {
+							controllers[i].abort();
+						}
 					}
-				}),
-			),
+					resolve(result);
+				};
+
+				onCallerAbort = () => {
+					settle(CoreResult.make.err(Aborted.make(callerSignal!.reason)));
+				};
+
+				if (callerSignal) {
+					callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+				}
+
+				const onSettled = (index: number) => (res: Result<unknown, unknown>): void => {
+					taskSettled[index] = true;
+					if (isSettled) {
+						return; // a late settlement from an aborted loser is observed and ignored
+					}
+					if (CoreResult.is.ok(res)) {
+						settle(CoreResult.make.ok(res.value) as Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>);
+						return;
+					}
+					errors[index] = res.error;
+					errCount++;
+					if (errCount === len) {
+						settle(CoreResult.make.err(Object.freeze(errors) as unknown as AnyErrorsOf<T>));
+					}
+				};
+
+				for (let i = 0; i < len; i++) {
+					const controller = new AbortController();
+					controllers[i] = controller;
+					void Deferred.to.Promise(tasks[i](controller.signal)).then(onSettled(i));
+				}
+			})),
 
 	/**
 	 * Runs a list of fallible tasks in parallel and collects all outcomes (`Ok` and `Err`)

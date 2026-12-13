@@ -18,11 +18,10 @@ const language = z.enum(["ts", "tsx"]).default("ts");
  */
 export function registerAnalysisTools(server: McpServer, metadata: CatalogMetadata): void {
 	for (
-		const [name, action, description] of [[
-			"analyze_usage",
-			analyzeUsage,
-			"Inspect TypeScript syntax for known pipelined misuse and composition patterns.",
-		], ["migration", migrate, "Suggest pipelined replacements for supported native TypeScript patterns."]] as const
+		const [name, action, description] of [
+			["analyze_usage", analyzeUsage, "Inspect TypeScript syntax for known pipelined misuse and composition patterns."],
+			["migration", migrate, "Suggest pipelined replacements for supported native TypeScript patterns."],
+		] as const
 	) {
 		server.registerTool(
 			name,

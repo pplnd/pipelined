@@ -1,10 +1,12 @@
 import { getCollection } from "astro:content";
 
 const base = "https://pplnd.dev";
-const groups = [{ prefix: "basics/", title: "Start here" }, { prefix: "guides/", title: "Module guides" }, {
-	prefix: "recipes/",
-	title: "Checked recipes",
-}, { prefix: "api/", title: "API reference" }];
+const groups = [
+	{ prefix: "basics/", title: "Start here" },
+	{ prefix: "guides/", title: "Module guides" },
+	{ prefix: "recipes/", title: "Checked recipes" },
+	{ prefix: "api/", title: "API reference" },
+];
 
 export async function llmsText(full: boolean): Promise<Response> {
 	const entries = (await getCollection("docs")).filter((entry) =>

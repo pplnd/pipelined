@@ -469,11 +469,11 @@ test("is: contains lifecycle guards and settled guard", () => {
 	expect("retrying" in Op.is).toBe(true);
 	expect("settled" in Op.is).toBe(true);
 
-	const states: Op.State<string, number>[] = [{ kind: "Idle" }, { kind: "Pending" }, {
-		kind: "Retrying",
-		attempt: 1,
-		lastError: "err",
-	}];
+	const states: Op.State<string, number>[] = [
+		{ kind: "Idle" },
+		{ kind: "Pending" },
+		{ kind: "Retrying", attempt: 1, lastError: "err" },
+	];
 	const retrying = states.filter(Op.is.retrying);
 
 	expect(retrying).toHaveLength(1);

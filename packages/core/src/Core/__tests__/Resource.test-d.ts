@@ -85,8 +85,10 @@ test("chain: sequences dependent resources and unifies error channels", () => {
 	const chained = pipe(
 		resA,
 		Resource.chain((n) =>
-			Resource.make(constTruthyBool() ? Task.Result.make.ok(`val:${n}`) : Task.Result.make.err(500), (_s) =>
-				Task.make(undefined))
+			Resource.make(
+				constTruthyBool() ? Task.Result.make.ok(`val:${n}`) : Task.Result.make.err(500),
+				(_s) => Task.make(undefined),
+			)
 		),
 	);
 

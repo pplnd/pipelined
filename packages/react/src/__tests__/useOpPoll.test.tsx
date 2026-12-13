@@ -8,11 +8,9 @@ import { useOpPoll } from "../useOpPoll.ts";
 function deferredLoad() {
 	let settle!: (result: Result<string, number>) => void;
 	const task: Task.Result<string, number> = () =>
-		Deferred.from.Promise(
-			new Promise<Result<string, number>>((resolve) => {
-				settle = resolve;
-			}),
-		);
+		Deferred.from.Promise(new Promise<Result<string, number>>((resolve) => {
+			settle = resolve;
+		}));
 	return { task, resolve: (value: number) => settle(Result.make.ok(value)) };
 }
 

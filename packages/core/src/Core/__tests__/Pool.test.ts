@@ -349,12 +349,11 @@ test("state: reports Idle, Active saturation, and notifies subscribers until uns
 	}
 
 	expect(pool.state()).toStrictEqual({ kind: "PoolActive", available: 1, inUse: 0, waiting: 0 });
-	expect(states).toStrictEqual([{ kind: "PoolActive", available: 0, inUse: 0, waiting: 0 }, {
-		kind: "PoolActive",
-		available: 0,
-		inUse: 1,
-		waiting: 0,
-	}, { kind: "PoolActive", available: 1, inUse: 0, waiting: 0 }]);
+	expect(states).toStrictEqual([
+		{ kind: "PoolActive", available: 0, inUse: 0, waiting: 0 },
+		{ kind: "PoolActive", available: 0, inUse: 1, waiting: 0 },
+		{ kind: "PoolActive", available: 1, inUse: 0, waiting: 0 },
+	]);
 
 	unsubscribe();
 	const next = await pool.acquire();

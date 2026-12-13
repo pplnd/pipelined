@@ -73,47 +73,53 @@ test("mergedRecommendations: merges packages, dedupes decisions, and drops point
 		createCatalog({
 			package: name === "@pplnd/core" ? "@pplnd/core" : "@pplnd/react",
 			version: "1.0.0",
-			api: [{
-				symbol: "Result",
-				importName: "Result",
-				declarations: [],
-				signatures: [],
-				documentation: "",
-				members: [],
-				source: { path: "src/index.ts", line: 1 },
-			}, {
-				symbol: "useOp",
-				importName: "useOp",
-				declarations: [],
-				signatures: [],
-				documentation: "",
-				members: [],
-				source: { path: "src/index.ts", line: 1 },
-			}],
-			guides: [{
-				id: "guides/result",
-				title: "Result",
-				description: "",
-				markdown: "",
-				sections: [],
-				source: { path: "docs/guides/result.md" },
-			}, {
-				id: "guides/use-op",
-				title: "useOp",
-				description: "",
-				markdown: "",
-				sections: [],
-				source: { path: "docs/guides/use-op.md" },
-			}],
+			api: [
+				{
+					symbol: "Result",
+					importName: "Result",
+					declarations: [],
+					signatures: [],
+					documentation: "",
+					members: [],
+					source: { path: "src/index.ts", line: 1 },
+				},
+				{
+					symbol: "useOp",
+					importName: "useOp",
+					declarations: [],
+					signatures: [],
+					documentation: "",
+					members: [],
+					source: { path: "src/index.ts", line: 1 },
+				},
+			],
+			guides: [
+				{
+					id: "guides/result",
+					title: "Result",
+					description: "",
+					markdown: "",
+					sections: [],
+					source: { path: "docs/guides/result.md" },
+				},
+				{
+					id: "guides/use-op",
+					title: "useOp",
+					description: "",
+					markdown: "",
+					sections: [],
+					source: { path: "docs/guides/use-op.md" },
+				},
+			],
 			examples: [],
 		});
 	const core = catalog("@pplnd/core");
 	const react = catalog("@pplnd/react");
 	const both = mergedRecommendations(["request-progress", "component-load"], [core, react], undefined);
-	assert.deepEqual(both.recommendations.map(({ requirement, package: pkg }) => [requirement, pkg]), [[
-		"request-progress",
-		"@pplnd/core",
-	], ["component-load", "@pplnd/react"]]);
+	assert.deepEqual(both.recommendations.map(({ requirement, package: pkg }) => [requirement, pkg]), [
+		["request-progress", "@pplnd/core"],
+		["component-load", "@pplnd/react"],
+	]);
 	assert.deepEqual(both.otherPackages, []);
 
 	const foreign = mergedRecommendations(["request-progress"], [react], "@pplnd/react");

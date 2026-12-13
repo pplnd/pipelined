@@ -1,5 +1,5 @@
 import { constTruthyBool } from "#test-utils";
-import { expect, expectTypeOf, test } from "vitest";
+import { expect, expectTypeOf, test, vi } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Deferred } from "../Deferred.ts";
 import { Resource } from "../Resource.ts";
@@ -826,11 +826,9 @@ test("pipe: end-to-end multi-layer infrastructure pipeline", async () => {
 function deferredResource(released: string[]) {
 	const settles: Array<(result: Result<string, string>) => void> = [];
 	const resource = Resource.make(() =>
-		Deferred.from.Promise(
-			new Promise<Result<string, string>>((resolve) => {
-				settles.push(resolve);
-			}),
-		), (value) => {
+		Deferred.from.Promise(new Promise<Result<string, string>>((resolve) => {
+			settles.push(resolve);
+		})), (value) => {
 		released.push(value);
 		return Task.make(undefined);
 	});
@@ -879,6 +877,32 @@ test("Scope: double dispose is a no-op and finalizers run once", async () => {
 	expect(released).toStrictEqual(["db"]);
 });
 
+test("Scope: supports `using` where Symbol.asyncDispose is missing", async () => {
+	const released: string[] = [];
+	const { resource, settle } = deferredResource(released);
+
+	// Node 18.0 to 18.17 ship no Symbol.asyncDispose. A newer Node cannot remove the well-known symbol, so
+	// the global is swapped for a copy of Symbol without it, and the compiled `using` below resolves the
+	// registered symbol the way a consumer's build does on those Node versions.
+	const native = Symbol;
+	const statics: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(native);
+	delete statics.asyncDispose;
+	vi.stubGlobal("Symbol", Object.defineProperties((description?: string) => native(description), statics));
+	try {
+		{
+			await using scope = Resource.Scope.make();
+			const acquired = Resource.acquire(resource, scope);
+			await Promise.resolve();
+			await settle(0, "db");
+			await Deferred.to.Promise(acquired);
+		}
+
+		expect(released).toStrictEqual(["db"]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
 test("Scope: disposal racing an in-flight acquisition settles then releases immediately", async () => {
 	const released: string[] = [];
 	const { resource, settle } = deferredResource(released);
@@ -902,12 +926,10 @@ test("Scope: acquisitions into one scope serialize FIFO", async () => {
 	const invocations: Array<() => void> = [];
 	let started = 0;
 	const resource = Resource.make(() =>
-		Deferred.from.Promise(
-			new Promise<Result<string, string>>((resolve) => {
-				started += 1;
-				invocations.push(() => resolve(Result.make.ok(`v${started}`)));
-			}),
-		), (value) => {
+		Deferred.from.Promise(new Promise<Result<string, string>>((resolve) => {
+			started += 1;
+			invocations.push(() => resolve(Result.make.ok(`v${started}`)));
+		})), (value) => {
 		released.push(value);
 		return Task.make(undefined);
 	});
@@ -953,11 +975,9 @@ test("Scope: failed acquisition registers no finalizer and releases nothing on d
 	const released: string[] = [];
 	const settles: Array<(result: Result<string, string>) => void> = [];
 	const resource = Resource.make(() =>
-		Deferred.from.Promise(
-			new Promise<Result<string, string>>((resolve) => {
-				settles.push(resolve);
-			}),
-		), (value) => {
+		Deferred.from.Promise(new Promise<Result<string, string>>((resolve) => {
+			settles.push(resolve);
+		})), (value) => {
 		released.push(value);
 		return Task.make(undefined);
 	});
@@ -980,11 +1000,9 @@ test("Scope: dispose forwards its signal to release finalizers", async () => {
 	const seenSignals: Array<AbortSignal | undefined> = [];
 	const settles: Array<(result: Result<string, string>) => void> = [];
 	const resource = Resource.make(() =>
-		Deferred.from.Promise(
-			new Promise<Result<string, string>>((resolve) => {
-				settles.push(resolve);
-			}),
-		), (value) => {
+		Deferred.from.Promise(new Promise<Result<string, string>>((resolve) => {
+			settles.push(resolve);
+		})), (value) => {
 		released.push(value);
 		return Task.tryCatch((signal) => {
 			seenSignals.push(signal);

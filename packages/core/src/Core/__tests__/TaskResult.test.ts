@@ -1177,11 +1177,9 @@ test("timeout: aborts inner task signal when timeout fires", async () => {
 	let innerSignal: AbortSignal | undefined;
 	const task: Task.Result<string, number> = (signal) => {
 		innerSignal = signal;
-		return Deferred.from.Promise(
-			new Promise((resolve) => {
-				setTimeout(() => resolve(Result.make.ok(42)), 100);
-			}),
-		);
+		return Deferred.from.Promise(new Promise((resolve) => {
+			setTimeout(() => resolve(Result.make.ok(42)), 100);
+		}));
 	};
 	const res = await pipe(
 		task,
@@ -1194,11 +1192,9 @@ test("timeout: aborts inner task signal when timeout fires", async () => {
 
 test("timeout: returns the deadline error when abort completes the inner task", async () => {
 	const task: Task.Result<never, number> = (signal) =>
-		Deferred.from.Promise(
-			new Promise((resolve) => {
-				signal?.addEventListener("abort", () => resolve(Result.make.ok(42)), { once: true });
-			}),
-		);
+		Deferred.from.Promise(new Promise((resolve) => {
+			signal?.addEventListener("abort", () => resolve(Result.make.ok(42)), { once: true });
+		}));
 	const result = await pipe(
 		task,
 		Task.Result.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(1), onTimeout: () => "deadline" })),
@@ -1467,11 +1463,9 @@ test("any: does not abort the winner's signal", async () => {
 test("any: ignores a late loser settlement after a winner resolved", async () => {
 	let finishLoser: (value: Result<"late", number>) => void = () => {};
 	const loser: Task.Result<"late", number> = () =>
-		Deferred.from.Promise(
-			new Promise<Result<"late", number>>((resolve) => {
-				finishLoser = resolve;
-			}),
-		);
+		Deferred.from.Promise(new Promise<Result<"late", number>>((resolve) => {
+			finishLoser = resolve;
+		}));
 
 	const outcome = Task.Result.any([loser, Task.Result.make.ok(1)])();
 	const result = await outcome;
@@ -1536,10 +1530,10 @@ test("any: returns Err([]) for empty input", async () => {
 test("any: composes in a pipe after tryCatch", async () => {
 	const hedge = pipe(
 		Task.Result.any([
-			Task.Result.tryCatch(() =>
-				new Promise<string>((_, reject) => setTimeout(() => reject(new Error("primary down")), 5)), {
-				onError: () => "primary" as const,
-			}),
+			Task.Result.tryCatch(
+				() => new Promise<string>((_, reject) => setTimeout(() => reject(new Error("primary down")), 5)),
+				{ onError: () => "primary" as const },
+			),
 			Task.Result.tryCatch(() => Promise.resolve("backup"), { onError: () => "backup" as const }),
 		]),
 		Task.Result.map((value) => value.toUpperCase()),

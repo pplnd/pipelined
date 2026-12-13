@@ -349,64 +349,62 @@ const makeBatcher = <K, E, V>(
 	};
 
 	const loadInternal = (key: K, signal?: AbortSignal): Deferred<Batcher.Outcome<Failure, V, K>> =>
-		Deferred.from.Promise(
-			new Promise<Batcher.Outcome<Failure, V, K>>((resolve) => {
-				if (signal?.aborted) {
-					resolve(makeErr(getAbortReason(signal)));
-					return;
-				}
+		Deferred.from.Promise(new Promise<Batcher.Outcome<Failure, V, K>>((resolve) => {
+			if (signal?.aborted) {
+				resolve(makeErr(getAbortReason(signal)));
+				return;
+			}
 
-				const hash = serialize(key);
-				let slot = queue.get(hash);
-				if (slot === undefined) {
-					slot = { key, callers: [] };
-					queue.set(hash, slot);
-				}
+			const hash = serialize(key);
+			let slot = queue.get(hash);
+			if (slot === undefined) {
+				slot = { key, callers: [] };
+				queue.set(hash, slot);
+			}
 
-				const currentSlot = slot;
-				// The settlement and abort callbacks remove one another.
-				// oxlint-disable-next-line prefer-const
-				let onAbort: () => void;
-				const entry: CallerEntry = {
-					resolve: (outcome) => {
-						signal?.removeEventListener("abort", onAbort);
-						resolve(outcome);
-					},
-				};
-				onAbort = () => {
-					const { callers } = currentSlot;
-					const index = callers.indexOf(entry);
-					callers.splice(index, 1);
-					if (callers.length === 0 && queue.get(hash) === currentSlot) {
-						queue.delete(hash);
-						if (queue.size === 0 && timerHandle !== undefined) {
-							clearTimeout(timerHandle);
-							timerHandle = undefined;
-							scheduled = false;
-						}
+			const currentSlot = slot;
+			// The settlement and abort callbacks remove one another.
+			// oxlint-disable-next-line prefer-const
+			let onAbort: () => void;
+			const entry: CallerEntry = {
+				resolve: (outcome) => {
+					signal?.removeEventListener("abort", onAbort);
+					resolve(outcome);
+				},
+			};
+			onAbort = () => {
+				const { callers } = currentSlot;
+				const index = callers.indexOf(entry);
+				callers.splice(index, 1);
+				if (callers.length === 0 && queue.get(hash) === currentSlot) {
+					queue.delete(hash);
+					if (queue.size === 0 && timerHandle !== undefined) {
+						clearTimeout(timerHandle);
+						timerHandle = undefined;
+						scheduled = false;
 					}
-					const { batch } = currentSlot;
-					if (batch !== undefined) {
-						batch.activeCallers--;
-					}
-					entry.resolve(makeErr(getAbortReason(signal!)));
-					notifyFlushWaitersIfDone();
-					if (batch?.activeCallers === 0) {
-						batch.controller.abort();
-					}
-				};
-				slot.callers.push(entry);
-				if (signal !== undefined) {
-					signal.addEventListener("abort", onAbort, { once: true });
 				}
+				const { batch } = currentSlot;
+				if (batch !== undefined) {
+					batch.activeCallers--;
+				}
+				entry.resolve(makeErr(getAbortReason(signal!)));
+				notifyFlushWaitersIfDone();
+				if (batch?.activeCallers === 0) {
+					batch.controller.abort();
+				}
+			};
+			slot.callers.push(entry);
+			if (signal !== undefined) {
+				signal.addEventListener("abort", onAbort, { once: true });
+			}
 
-				if (queue.size >= maxBatchSize) {
-					void flushQueue();
-				} else {
-					scheduleFlush();
-				}
-			}),
-		);
+			if (queue.size >= maxBatchSize) {
+				void flushQueue();
+			} else {
+				scheduleFlush();
+			}
+		}));
 
 	const loadManyInternal = (
 		keys: readonly K[],

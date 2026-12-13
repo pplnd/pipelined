@@ -155,9 +155,8 @@ const map =
  * ```
  */
 const filterMap =
-	<A, B>(transform: (value: A) => CoreMaybe<B>) => (
-		record: Readonly<Record<string, A>>,
-	): Readonly<Record<string, B>> => {
+	<A, B>(transform: (value: A) => CoreMaybe<B>) =>
+	(record: Readonly<Record<string, A>>): Readonly<Record<string, B>> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, B> = {};
 		for (let i = 0; i < recordKeys.length; i++) {

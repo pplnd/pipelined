@@ -4,10 +4,12 @@ import { assertEquivalent } from "../../__bench__/equivalence.ts";
 
 type Row = { id: number; name: string; score: number; active: boolean; };
 
-const rows = Array.from(
-	{ length: 256 },
-	(_, i) => ({ id: i, name: `row-${i}`, score: (i * 37) % 100, active: i % 3 === 0 }),
-);
+const rows = Array.from({ length: 256 }, (_, i) => ({
+	id: i,
+	name: `row-${i}`,
+	score: (i * 37) % 100,
+	active: i % 3 === 0,
+}));
 
 const fields: Record<PropertyKey, (value: Row) => unknown> = {
 	label: (row) => `${row.id}:${row.name}`,

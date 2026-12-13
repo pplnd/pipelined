@@ -370,64 +370,84 @@ export const capabilities = {
 
 export type Requirement = keyof typeof capabilities;
 
-const workflowChoices: readonly { requirements: readonly Requirement[]; question: string; }[] = [{
-	requirements: ["typed-events", "forward-selected-events"],
-	question: "Do local listeners need this message, or should a selected subset cross into another domain bus?",
-}, {
-	requirements: ["dependency-graph", "cached-lookups"],
-	question:
-		"Should branches share a prerequisite within this run, or should later requests reuse the value under a freshness policy?",
-}, {
-	requirements: ["state-transitions", "pure-transitions"],
-	question: "Should entering and leaving a state start and stop work, or should dispatch only compute the next state?",
-}, {
-	requirements: ["cancel-stale-requests", "debounce"],
-	question: "Should new input stop the active request immediately, or should it run while the quiet interval elapses?",
-}, {
-	requirements: ["starts-per-window", "concurrent-jobs", "exclusive-leases"],
-	question: "Does the limit count starts per time window, jobs running at once, or reusable items checked out?",
-}, {
-	requirements: ["retry-request", "restart-worker", "pause-failing-dependency"],
-	question: "Does recovery belong to one request, a process-owned worker, or all callers of a failing dependency?",
-}, {
-	requirements: ["dependency-graph", "compensate-steps"],
-	question: "Which completed steps need undoing if a later step fails?",
-}, {
-	requirements: ["component-load", "component-resource"],
-	question: "Does unmount need to release an acquired handle?",
-}, {
-	requirements: ["mounted-polling", "restart-worker"],
-	question: "Should the schedule stop when the view unmounts or live for the process lifetime?",
-}, {
-	requirements: ["value-with-warning", "ordered-history"],
-	question: "Does the caller need a warning alongside a value, or the ordered history of processing steps?",
-}, {
-	requirements: ["await-running-work", "typed-async"],
-	question: "Has the work already started, or should the caller decide when it begins?",
-}, {
-	requirements: ["fixed-environment", "threaded-state", "paired-outputs"],
-	question:
-		"Does the shared context stay fixed, change between steps, or just need to be returned alongside the result?",
-}, {
-	requirements: ["boolean-check", "narrowed-type", "distinct-identity"],
-	question: "Should the check answer yes or no, narrow the type, or keep two same-shaped values apart?",
-}, {
-	requirements: ["ordered-list", "string-keyed-record", "arbitrary-key-map", "membership-set"],
-	question:
-		"Do order and duplicates matter, are keys plain strings known ahead of time, and do callers need membership tests?",
-}, {
-	requirements: ["typed-errors", "validation-errors", "collect-all-errors"],
-	question: "Should processing stop at the first failure or report every failure?",
-}, {
-	requirements: ["reused-equality", "reused-ordering", "merge-rule"],
-	question: "Should this shared rule decide sameness, order, or how a collection collapses into one value?",
-}, {
-	requirements: ["boolean-config", "text-config", "numeric-config", "exact-integer-config", "time-quantity-config"],
-	question: "Is the setting a flag or text, a number that may need exactness beyond the safe range, or a time quantity?",
-}, {
-	requirements: ["react-actor-state", "owned-actor-state", "component-event-subscription"],
-	question: "Who owns the actor's lifetime: the component, the application, or neither when events arrive on a bus?",
-}];
+const workflowChoices: readonly { requirements: readonly Requirement[]; question: string; }[] = [
+	{
+		requirements: ["typed-events", "forward-selected-events"],
+		question: "Do local listeners need this message, or should a selected subset cross into another domain bus?",
+	},
+	{
+		requirements: ["dependency-graph", "cached-lookups"],
+		question:
+			"Should branches share a prerequisite within this run, or should later requests reuse the value under a freshness policy?",
+	},
+	{
+		requirements: ["state-transitions", "pure-transitions"],
+		question: "Should entering and leaving a state start and stop work, or should dispatch only compute the next state?",
+	},
+	{
+		requirements: ["cancel-stale-requests", "debounce"],
+		question: "Should new input stop the active request immediately, or should it run while the quiet interval elapses?",
+	},
+	{
+		requirements: ["starts-per-window", "concurrent-jobs", "exclusive-leases"],
+		question: "Does the limit count starts per time window, jobs running at once, or reusable items checked out?",
+	},
+	{
+		requirements: ["retry-request", "restart-worker", "pause-failing-dependency"],
+		question: "Does recovery belong to one request, a process-owned worker, or all callers of a failing dependency?",
+	},
+	{
+		requirements: ["dependency-graph", "compensate-steps"],
+		question: "Which completed steps need undoing if a later step fails?",
+	},
+	{
+		requirements: ["component-load", "component-resource"],
+		question: "Does unmount need to release an acquired handle?",
+	},
+	{
+		requirements: ["mounted-polling", "restart-worker"],
+		question: "Should the schedule stop when the view unmounts or live for the process lifetime?",
+	},
+	{
+		requirements: ["value-with-warning", "ordered-history"],
+		question: "Does the caller need a warning alongside a value, or the ordered history of processing steps?",
+	},
+	{
+		requirements: ["await-running-work", "typed-async"],
+		question: "Has the work already started, or should the caller decide when it begins?",
+	},
+	{
+		requirements: ["fixed-environment", "threaded-state", "paired-outputs"],
+		question:
+			"Does the shared context stay fixed, change between steps, or just need to be returned alongside the result?",
+	},
+	{
+		requirements: ["boolean-check", "narrowed-type", "distinct-identity"],
+		question: "Should the check answer yes or no, narrow the type, or keep two same-shaped values apart?",
+	},
+	{
+		requirements: ["ordered-list", "string-keyed-record", "arbitrary-key-map", "membership-set"],
+		question:
+			"Do order and duplicates matter, are keys plain strings known ahead of time, and do callers need membership tests?",
+	},
+	{
+		requirements: ["typed-errors", "validation-errors", "collect-all-errors"],
+		question: "Should processing stop at the first failure or report every failure?",
+	},
+	{
+		requirements: ["reused-equality", "reused-ordering", "merge-rule"],
+		question: "Should this shared rule decide sameness, order, or how a collection collapses into one value?",
+	},
+	{
+		requirements: ["boolean-config", "text-config", "numeric-config", "exact-integer-config", "time-quantity-config"],
+		question:
+			"Is the setting a flag or text, a number that may need exactness beyond the safe range, or a time quantity?",
+	},
+	{
+		requirements: ["react-actor-state", "owned-actor-state", "component-event-subscription"],
+		question: "Who owns the actor's lifetime: the component, the application, or neither when events arrive on a bus?",
+	},
+];
 
 export function recommend(requirements: readonly Requirement[], packageName: PackageName) {
 	const decisions: string[] = [];

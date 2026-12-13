@@ -10,11 +10,9 @@ function deferredResource(released: string[]) {
 	const settles: Array<(result: Result<LockError, string>) => void> = [];
 	const resource: Resource<LockError, string> = Resource.make(
 		() =>
-			Deferred.from.Promise(
-				new Promise<Result<LockError, string>>((resolve) => {
-					settles.push(resolve);
-				}),
-			),
+			Deferred.from.Promise(new Promise<Result<LockError, string>>((resolve) => {
+				settles.push(resolve);
+			})),
 		(value) => {
 			released.push(value);
 			return Task.make(undefined);

@@ -575,8 +575,10 @@ test("recoverUnless: preserves Failed when blocked", async () => {
 test("recoverUnless: preserves Passed when called on a Passed task", async () => {
 	const task = pipe(
 		Task.Validation.make.passed(42),
-		Task.Validation.recoverUnless((errs: readonly string[]) => errs.includes("fatal"), () =>
-			Task.Validation.make.passed(99)),
+		Task.Validation.recoverUnless(
+			(errs: readonly string[]) => errs.includes("fatal"),
+			() => Task.Validation.make.passed(99),
+		),
 	);
 	const res = await task();
 

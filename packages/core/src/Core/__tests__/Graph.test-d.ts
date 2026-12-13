@@ -102,16 +102,18 @@ test("make & run: compiles and preserves error and output channels", () => {
 	const retryingNode = Graph.node(
 		"with-retry",
 		() =>
-			Task.Result.retry(RetryPolicy.constant<"e_retry">({
-				attempts: 3,
-				delay: Duration.seconds(1),
-				when: (err) => err === "e_retry",
-				onRetry: (event) => {
-					expectTypeOf(event.attempt).toEqualTypeOf<number>();
-					expectTypeOf(event.error).toEqualTypeOf<"e_retry">();
-					expectTypeOf(event.delay).toEqualTypeOf<Duration>();
-				},
-			}))(constTruthyBool() ? Task.Result.make.ok("success") : Task.Result.make.err("e_retry" as const)),
+			Task.Result.retry(
+				RetryPolicy.constant<"e_retry">({
+					attempts: 3,
+					delay: Duration.seconds(1),
+					when: (err) => err === "e_retry",
+					onRetry: (event) => {
+						expectTypeOf(event.attempt).toEqualTypeOf<number>();
+						expectTypeOf(event.error).toEqualTypeOf<"e_retry">();
+						expectTypeOf(event.delay).toEqualTypeOf<Duration>();
+					},
+				}),
+			)(constTruthyBool() ? Task.Result.make.ok("success") : Task.Result.make.err("e_retry" as const)),
 	);
 
 	expectTypeOf(retryingNode).toEqualTypeOf<Graph.Node<"with-retry", "e_retry", string>>();

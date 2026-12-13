@@ -9,44 +9,38 @@ import { Task } from "../Task.ts";
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const makeOkTask = <A>(value: A, delayMs = 0): Task.Result<never, A> => (signal?: AbortSignal) =>
-	Deferred.from.Promise(
-		new Promise<Result<never, A>>((resolve) => {
-			if (delayMs === 0) {
-				resolve(Result.make.ok(value));
-				return;
-			}
-			const timer = setTimeout(() => resolve(Result.make.ok(value)), delayMs);
-			signal?.addEventListener("abort", () => {
-				clearTimeout(timer);
-				resolve(Result.make.ok(value));
-			}, { once: true });
-		}),
-	);
+	Deferred.from.Promise(new Promise<Result<never, A>>((resolve) => {
+		if (delayMs === 0) {
+			resolve(Result.make.ok(value));
+			return;
+		}
+		const timer = setTimeout(() => resolve(Result.make.ok(value)), delayMs);
+		signal?.addEventListener("abort", () => {
+			clearTimeout(timer);
+			resolve(Result.make.ok(value));
+		}, { once: true });
+	}));
 
 const makeErrTask = <E>(error: E, delayMs = 0): Task.Result<E, never> => (signal?: AbortSignal) =>
-	Deferred.from.Promise(
-		new Promise<Result<E, never>>((resolve) => {
-			if (delayMs === 0) {
-				resolve(Result.make.err(error));
-				return;
-			}
-			const timer = setTimeout(() => resolve(Result.make.err(error)), delayMs);
-			signal?.addEventListener("abort", () => {
-				clearTimeout(timer);
-				resolve(Result.make.err(error));
-			}, { once: true });
-		}),
-	);
+	Deferred.from.Promise(new Promise<Result<E, never>>((resolve) => {
+		if (delayMs === 0) {
+			resolve(Result.make.err(error));
+			return;
+		}
+		const timer = setTimeout(() => resolve(Result.make.err(error)), delayMs);
+		signal?.addEventListener("abort", () => {
+			clearTimeout(timer);
+			resolve(Result.make.err(error));
+		}, { once: true });
+	}));
 
 /** A task whose settlement the test controls explicitly. */
 const makeControlledTask = <E, A>() => {
 	let settle: ((result: Result<E, A>) => void) | undefined;
 	const task: Task.Result<E, A> = () =>
-		Deferred.from.Promise(
-			new Promise<Result<E, A>>((resolve) => {
-				settle = resolve;
-			}),
-		);
+		Deferred.from.Promise(new Promise<Result<E, A>>((resolve) => {
+			settle = resolve;
+		}));
 	const complete = (result: Result<E, A>): void => {
 		if (settle === undefined) { throw new Error("task has not started"); }
 		settle(result);

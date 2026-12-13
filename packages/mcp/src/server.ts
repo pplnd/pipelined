@@ -139,14 +139,16 @@ export function createServerFactory(
 				annotations,
 			},
 			({ query, limit, version, package: packageName }) =>
-				lookup(packageName, version, (consulted, primary, serve) =>
-					serve(primary, {
-						results: consulted.flatMap((catalog) => catalog.search(query)).sort((left, right) =>
-							right.rank - left.rank || left.id.localeCompare(right.id, "en")
-						).slice(0, limit).map(({ rank: _rank, ...result }) =>
-							result
-						),
-					})),
+				lookup(
+					packageName,
+					version,
+					(consulted, primary, serve) =>
+						serve(primary, {
+							results: consulted.flatMap((catalog) => catalog.search(query)).sort((left, right) =>
+								right.rank - left.rank || left.id.localeCompare(right.id, "en")
+							).slice(0, limit).map(({ rank: _rank, ...result }) => result),
+						}),
+				),
 		);
 
 		server.registerTool("get_api", {
@@ -248,8 +250,11 @@ export function createServerFactory(
 				annotations,
 			},
 			({ requirements, package: packageName, version }) =>
-				lookup(packageName, version, (consulted, primary, serve) =>
-					serve(primary, mergedRecommendations(requirements, consulted, packageName))),
+				lookup(
+					packageName,
+					version,
+					(consulted, primary, serve) => serve(primary, mergedRecommendations(requirements, consulted, packageName)),
+				),
 		);
 
 		registerAnalysisTools(server, getCatalog(corePackage).metadata);

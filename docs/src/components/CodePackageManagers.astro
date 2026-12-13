@@ -7,10 +7,12 @@ export interface Props {
 const { packages = "@pplnd/core", placement = "inline" } = Astro.props;
 const installLabel = `Install ${packages}`;
 const sidebar = placement === "sidebar";
-const managers = [{ name: "pnpm", cmd: `pnpm add ${packages}` }, { name: "npm", cmd: `npm install ${packages}` }, {
-	name: "yarn",
-	cmd: `yarn add ${packages}`,
-}, { name: "bun", cmd: `bun add ${packages}` }] as const;
+const managers = [
+	{ name: "pnpm", cmd: `pnpm add ${packages}` },
+	{ name: "npm", cmd: `npm install ${packages}` },
+	{ name: "yarn", cmd: `yarn add ${packages}` },
+	{ name: "bun", cmd: `bun add ${packages}` },
+] as const;
 ---
 
 <pplnd-pm-tabs

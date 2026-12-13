@@ -273,14 +273,16 @@ test("node: applies retry policy with when filter and onRetry hook", async () =>
 	const retryingNode = Graph.node(
 		"with-hooks",
 		() =>
-			Task.Result.retry(RetryPolicy.constant<string>({
-				attempts: 4,
-				delay: Duration.milliseconds(2),
-				when: (err) => err === "transient_error",
-				onRetry: (event) => {
-					events.push(event);
-				},
-			}))(Task.Result.tryCatch(async () => {
+			Task.Result.retry(
+				RetryPolicy.constant<string>({
+					attempts: 4,
+					delay: Duration.milliseconds(2),
+					when: (err) => err === "transient_error",
+					onRetry: (event) => {
+						events.push(event);
+					},
+				}),
+			)(Task.Result.tryCatch(async () => {
 				attempts++;
 				if (attempts < 3) {
 					throw new Error("transient_error");

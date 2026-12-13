@@ -75,8 +75,8 @@ export function updateReadme(sizeMap: Map<string, SizeItem>): string {
 
 	const overviewReplacement = `<!-- BUNDLE_OVERVIEW:START -->
 It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~${formatBytes(minIndividual)}–${
-		formatBytes(maxIndividual)
-	} gzipped for individual modules and ${formatBytes(indexSize)} for the entire package.
+	formatBytes(maxIndividual)
+} gzipped for individual modules and ${formatBytes(indexSize)} for the entire package.
 <!-- BUNDLE_OVERVIEW:END -->`;
 
 	if (content.includes("<!-- BUNDLE_OVERVIEW:START -->")) {

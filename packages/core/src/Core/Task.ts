@@ -270,8 +270,6 @@ export const Task = {
 	 * tasks unbounded.
 	 * An optional `signal` passed at the call site is forwarded to every task, including queued tasks.
 	 *
-	 * @see {@link Task.sequential} to run an array of Tasks one after another in order.
-	 *
 	 * @example
 	 * ```ts
 	 * Task.all([loadConfig, detectLocale, loadTheme])();

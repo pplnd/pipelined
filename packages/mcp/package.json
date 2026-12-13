@@ -2,25 +2,30 @@
 	"name": "@pplnd/mcp",
 	"version": "0.112.0",
 	"description": "Versioned pipelined API docs and examples for MCP clients, with local TypeScript checks.",
+	"keywords": [
+		"agents",
+		"ai",
+		"mcp",
+		"model-context-protocol",
+		"typescript"
+	],
 	"homepage": "https://pplnd.dev/",
 	"bugs": {
 		"url": "https://github.com/pplnd/pipelined/issues"
-	},
-	"license": "BSD-3-Clause",
-	"type": "module",
-	"engines": {
-		"node": "^22.18.0 || >=24.11.0"
 	},
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/pplnd/pipelined.git",
 		"directory": "packages/mcp"
 	},
-	"bin": {
-		"pplnd-mcp": "./dist/cli.js"
-	},
+	"license": "BSD-3-Clause",
+	"author": "Nikita Lozgachev",
+	"type": "module",
 	"exports": {
 		"./package.json": "./package.json"
+	},
+	"bin": {
+		"pplnd-mcp": "./dist/cli.js"
 	},
 	"files": [
 		"dist",
@@ -28,11 +33,11 @@
 	],
 	"scripts": {
 		"build": "tsdown && node scripts/build-snapshot.ts",
+		"check": "pnpm typecheck",
 		"test": "vitest run",
 		"test:coverage": "vitest run --coverage",
-		"typecheck": "tsc --noEmit",
-		"publint": "publint",
-		"bench": "node benchmark/run.ts"
+		"bench": "node benchmark/run.ts",
+		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
 		"@babel/parser": "8.1.6",
@@ -41,14 +46,17 @@
 		"@modelcontextprotocol/server": "2.5.0",
 		"@pplnd/core": "workspace:^",
 		"@pplnd/react": "workspace:^",
-		"@types/node": "26.6.11",
+		"@types/node": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
 		"publint": "0.3.25",
-		"tsdown": "0.23.9",
-		"typescript": "7.0.2",
+		"tsdown": "catalog:",
+		"typescript": "catalog:",
 		"typescript-5.5": "npm:typescript@5.5.4",
-		"vitest": "5.1.2",
+		"vitest": "catalog:",
 		"yaml": "2.9.1",
-		"zod": "4.6.7",
-		"@vitest/coverage-v8": "5.1.2"
+		"zod": "4.6.7"
+	},
+	"engines": {
+		"node": "^22.18.0 || >=24.11.0"
 	}
 }

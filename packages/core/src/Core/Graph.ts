@@ -99,15 +99,13 @@ export namespace Graph {
 		): Node<Id, E | DepsErrors<Deps>, Out, NodeInput<Deps, Input>>;
 	};
 
-	/** Options controlling graph execution. */
+	/** Options for running a graph. */
 	export type RunOptions = {
 		/** Caller cancellation signal. */
 		readonly signal?: AbortSignal;
 	};
 
-	/**
-	 * Options controlling graph execution.
-	 */
+	/** Options for building a graph. */
 	export type MakeOptions = {
 		/**
 		 * Maximum number of asynchronous tasks permitted to execute concurrently.
@@ -349,119 +347,117 @@ function runGraph<Input>(
 function runGraph<Input>(input?: Input, runOptions?: Graph.RunOptions) {
 	const callerSignal = runOptions?.signal;
 	return <E, Out>(graph: Graph<E, Out, Input>): Deferred<Result<E | Aborted, Out>> =>
-		Deferred.from.Promise(
-			new Promise<Result<E | Aborted, Out>>((resolve) => {
-				const internal = toInternalGraph(graph)[_internalGraph];
-				const { target, rootNodes, dependentsMap, dependencyCountMap, depKeysMap, options } = internal;
+		Deferred.from.Promise(new Promise<Result<E | Aborted, Out>>((resolve) => {
+			const internal = toInternalGraph(graph)[_internalGraph];
+			const { target, rootNodes, dependentsMap, dependencyCountMap, depKeysMap, options } = internal;
 
-				const internalController = new AbortController();
-				const activeSignal = internalController.signal;
+			const internalController = new AbortController();
+			const activeSignal = internalController.signal;
 
-				const results = new Map<Graph.AnyNode, unknown>();
-				const remainingDeps = new Map<Graph.AnyNode, number>(dependencyCountMap);
-				const queue: Graph.AnyNode[] = rootNodes.slice();
-				let queueHead = 0;
-				let inFlight = 0;
-				let isSettled = false;
+			const results = new Map<Graph.AnyNode, unknown>();
+			const remainingDeps = new Map<Graph.AnyNode, number>(dependencyCountMap);
+			const queue: Graph.AnyNode[] = rootNodes.slice();
+			let queueHead = 0;
+			let inFlight = 0;
+			let isSettled = false;
 
-				let onCallerAbort: () => void;
+			let onCallerAbort: () => void;
 
-				const settle = (result: Result<E | Aborted, Out>): void => {
-					if (isSettled) {
-						return;
-					}
-					isSettled = true;
-					if (callerSignal) {
-						callerSignal.removeEventListener("abort", onCallerAbort);
-					}
-					internalController.abort();
-					resolve(result);
+			const settle = (result: Result<E | Aborted, Out>): void => {
+				if (isSettled) {
+					return;
+				}
+				isSettled = true;
+				if (callerSignal) {
+					callerSignal.removeEventListener("abort", onCallerAbort);
+				}
+				internalController.abort();
+				resolve(result);
+			};
+
+			if (callerSignal) {
+				const signal = callerSignal;
+				onCallerAbort = () => {
+					settle(Result.make.err(Aborted.make(signal.reason)));
 				};
 
-				if (callerSignal) {
-					const signal = callerSignal;
-					onCallerAbort = () => {
-						settle(Result.make.err(Aborted.make(signal.reason)));
-					};
+				if (signal.aborted) {
+					onCallerAbort();
+					return;
+				}
+				signal.addEventListener("abort", onCallerAbort, { once: true });
+			}
 
-					if (signal.aborted) {
-						onCallerAbort();
-						return;
+			const concurrency = options?.concurrency === undefined
+				? Infinity
+				: Number.isInteger(options.concurrency) && options.concurrency > 0
+				? options.concurrency
+				: 1;
+
+			// oxlint-disable-next-line prefer-const
+			let drain: () => void;
+
+			const executeNode = async (node: Graph.AnyNode): Promise<void> => {
+				const nodeInternal = toInternalNode(node)[_internalNode];
+
+				// Assemble resolved inputs:
+				const depEntries = depKeysMap.get(node);
+				let inputs: Record<string, unknown> | undefined;
+				if (depEntries && depEntries.length > 0) {
+					inputs = {};
+					for (let i = 0; i < depEntries.length; i++) {
+						const [key, depNode] = depEntries[i];
+						inputs[key] = results.get(depNode);
 					}
-					signal.addEventListener("abort", onCallerAbort, { once: true });
 				}
 
-				const concurrency = options?.concurrency === undefined
-					? Infinity
-					: Number.isInteger(options.concurrency) && options.concurrency > 0
-					? options.concurrency
-					: 1;
+				const task: Task.Result<unknown, unknown> = (signal) =>
+					nodeInternal.run({ ctx: { input }, deps: inputs ?? {} })(signal);
 
-				// oxlint-disable-next-line prefer-const
-				let drain: () => void;
+				const nodeOutcome = await Deferred.to.Promise(task(activeSignal));
 
-				const executeNode = async (node: Graph.AnyNode): Promise<void> => {
-					const nodeInternal = toInternalNode(node)[_internalNode];
+				inFlight--;
 
-					// Assemble resolved inputs:
-					const depEntries = depKeysMap.get(node);
-					let inputs: Record<string, unknown> | undefined;
-					if (depEntries && depEntries.length > 0) {
-						inputs = {};
-						for (let i = 0; i < depEntries.length; i++) {
-							const [key, depNode] = depEntries[i];
-							inputs[key] = results.get(depNode);
-						}
-					}
+				if (Result.is.ok(nodeOutcome)) {
+					results.set(node, nodeOutcome.value);
 
-					const task: Task.Result<unknown, unknown> = (signal) =>
-						nodeInternal.run({ ctx: { input }, deps: inputs ?? {} })(signal);
-
-					const nodeOutcome = await Deferred.to.Promise(task(activeSignal));
-
-					inFlight--;
-
-					if (Result.is.ok(nodeOutcome)) {
-						results.set(node, nodeOutcome.value);
-
-						if (node === target) {
-							settle(Result.make.ok(nodeOutcome.value as Out));
-							return;
-						}
-
-						const dependents = dependentsMap.get(node)!;
-						for (let i = 0; i < dependents.length; i++) {
-							const dep = dependents[i];
-							const rem = remainingDeps.get(dep)! - 1;
-							remainingDeps.set(dep, rem);
-							if (rem === 0) {
-								queue.push(dep);
-							}
-						}
-
-						drain();
-					} else {
-						settle(Result.make.err(nodeOutcome.error as E));
-					}
-				};
-
-				drain = (): void => {
-					if (isSettled) {
+					if (node === target) {
+						settle(Result.make.ok(nodeOutcome.value as Out));
 						return;
 					}
 
-					// A node can synchronously abort the caller while it starts.
-					// oxlint-disable-next-line no-unmodified-loop-condition
-					while (!isSettled && queueHead < queue.length && inFlight < concurrency) {
-						const node = queue[queueHead++];
-						inFlight++;
-						void executeNode(node);
+					const dependents = dependentsMap.get(node)!;
+					for (let i = 0; i < dependents.length; i++) {
+						const dep = dependents[i];
+						const rem = remainingDeps.get(dep)! - 1;
+						remainingDeps.set(dep, rem);
+						if (rem === 0) {
+							queue.push(dep);
+						}
 					}
-				};
 
-				drain();
-			}),
-		);
+					drain();
+				} else {
+					settle(Result.make.err(nodeOutcome.error as E));
+				}
+			};
+
+			drain = (): void => {
+				if (isSettled) {
+					return;
+				}
+
+				// A node can synchronously abort the caller while it starts.
+				// oxlint-disable-next-line no-unmodified-loop-condition
+				while (!isSettled && queueHead < queue.length && inFlight < concurrency) {
+					const node = queue[queueHead++];
+					inFlight++;
+					void executeNode(node);
+				}
+			};
+
+			drain();
+		}));
 }
 
 // =============================================================================

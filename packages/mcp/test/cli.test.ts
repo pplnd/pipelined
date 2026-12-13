@@ -42,9 +42,10 @@ test.for(["legacy", "modern"])(
 	"stdio: discovers and calls the four tools over %s",
 	{ timeout: 10_000 },
 	async (era, { onTestFinished }) => {
-		const client = new Client({ name: "pipelined-mcp-test", version: "1.0.0" }, {
-			versionNegotiation: era === "legacy" ? { mode: "legacy" } : { mode: { pin: "2026-07-28" } },
-		});
+		const client = new Client(
+			{ name: "pipelined-mcp-test", version: "1.0.0" },
+			{ versionNegotiation: era === "legacy" ? { mode: "legacy" } : { mode: { pin: "2026-07-28" } } },
+		);
 		const transport = new StdioClientTransport({ command, args, cwd: tmpdir() });
 		onTestFinished(() => client.close());
 		await client.connect(transport);
@@ -412,9 +413,10 @@ test.for(["legacy", "modern"])(
 	async (era, { onTestFinished }) => {
 		const server = spawn(command, [...args, "--http", "0"], { cwd: tmpdir(), stdio: ["ignore", "ignore", "pipe"] });
 		const stderr = createInterface({ input: server.stderr });
-		const client = new Client({ name: "http-test", version: "1.0.0" }, {
-			versionNegotiation: era === "legacy" ? { mode: "legacy" } : { mode: { pin: "2026-07-28" } },
-		});
+		const client = new Client(
+			{ name: "http-test", version: "1.0.0" },
+			{ versionNegotiation: era === "legacy" ? { mode: "legacy" } : { mode: { pin: "2026-07-28" } } },
+		);
 		onTestFinished(async () => {
 			try {
 				await client.close();
@@ -537,28 +539,27 @@ pipe(These.make.second("warm"), These.chainSecond(update));
 function inspect(reading: Reading) { return pipe(reading, These.chainSecond(update)); }`;
 	const analyzed = payload(await client.callTool({ name: "analyze_usage", arguments: { code } }));
 	assert.ok(Array.isArray(analyzed.findings));
-	assert.deepEqual(analyzed.findings.map((finding) => [finding.code, finding.location.line]), [["PPLND006", 2], [
-		"PPLND007",
-		6,
-	], ["PPLND008", 10]]);
+	assert.deepEqual(analyzed.findings.map((finding) => [finding.code, finding.location.line]), [
+		["PPLND006", 2],
+		["PPLND007", 6],
+		["PPLND008", 10],
+	]);
 });
 
 test("recommend: selects bus, graph and machine workflows from the caller's requirements", async ({ onTestFinished }) => {
 	const client = new Client({ name: "event-workflows", version: "1" });
 	onTestFinished(() => client.close());
 	await client.connect(new StdioClientTransport({ command, args, cwd: tmpdir() }));
-	for (
-		const scenario of [
-			{ requirements: ["typed-events", "forward-selected-events"], guide: "guides/event-bus", symbol: "EventBus.forward" },
-			{ requirements: ["dependency-graph", "cached-lookups"], guide: "guides/cache", symbol: "Cache.make" },
-			{ requirements: ["state-transitions", "pure-transitions"], guide: "guides/machine", symbol: "Machine.to.reducer" },
-			{
-				requirements: ["typed-events", "state-transitions"],
-				guide: "recipes/events-and-state",
-				symbol: "Machine.interpret",
-			},
-		]
-	) {
+	for (const scenario of [
+		{ requirements: ["typed-events", "forward-selected-events"], guide: "guides/event-bus", symbol: "EventBus.forward" },
+		{ requirements: ["dependency-graph", "cached-lookups"], guide: "guides/cache", symbol: "Cache.make" },
+		{ requirements: ["state-transitions", "pure-transitions"], guide: "guides/machine", symbol: "Machine.to.reducer" },
+		{
+			requirements: ["typed-events", "state-transitions"],
+			guide: "recipes/events-and-state",
+			symbol: "Machine.interpret",
+		},
+	]) {
 		const result = payload(
 			await client.callTool({ name: "recommend", arguments: { requirements: scenario.requirements } }),
 		);
@@ -593,10 +594,12 @@ Machine.to.reducer(Machine.make({ idle: { exit: cleanup } }));
 await unrelated.emit(event);`;
 	const analyzed = payload(await client.callTool({ name: "analyze_usage", arguments: { code } }));
 	assert.ok(Array.isArray(analyzed.findings));
-	assert.deepEqual(analyzed.findings.map((item) => [item.code, item.location.line]), [["PPLND009", 2], ["PPLND010", 4], [
-		"PPLND011",
-		9,
-	], ["PPLND011", 12]]);
+	assert.deepEqual(analyzed.findings.map((item) => [item.code, item.location.line]), [
+		["PPLND009", 2],
+		["PPLND010", 4],
+		["PPLND011", 9],
+		["PPLND011", 12],
+	]);
 });
 
 test("analyze_usage: distinguishes unsettled deferred, truthy text and lossy integer conversion", async ({ onTestFinished }) => {
@@ -657,10 +660,11 @@ useEffect(() => {
 const stop = EventBus.subscribe(bus, "tick").tap(refresh);`;
 	const analyzed = payload(await client.callTool({ name: "analyze_usage", arguments: { code } }));
 	assert.ok(Array.isArray(analyzed.findings));
-	assert.deepEqual(analyzed.findings.map((finding) => [finding.code, finding.location.line]), [["PPLND016", 4], [
-		"PPLND016",
-		5,
-	], ["PPLND017", 10]]);
+	assert.deepEqual(analyzed.findings.map((finding) => [finding.code, finding.location.line]), [
+		["PPLND016", 4],
+		["PPLND016", 5],
+		["PPLND017", 10],
+	]);
 });
 
 test("analyze_usage: recovers from semantic errors and migration refuses to rewrite them", async ({ onTestFinished }) => {
@@ -692,29 +696,34 @@ test("recommend: resolves sibling-module decisions from outcome-phrased requirem
 	const client = new Client({ name: "sibling-choice-test", version: "1" });
 	onTestFinished(() => client.close());
 	await client.connect(new StdioClientTransport({ command, args, cwd: tmpdir() }));
-	for (
-		const scenario of [{
+	for (const scenario of [
+		{
 			requirements: ["fixed-environment", "threaded-state", "paired-outputs"],
 			guide: "guides/state",
 			symbol: "State.run",
-		}, {
+		},
+		{
 			requirements: ["boolean-check", "narrowed-type", "distinct-identity"],
 			guide: "guides/refinement",
 			symbol: "Refinement.compose",
-		}, {
+		},
+		{
 			requirements: ["ordered-list", "string-keyed-record", "arbitrary-key-map", "membership-set"],
 			guide: "guides/dict",
 			symbol: "Dict",
-		}, {
+		},
+		{
 			requirements: ["reused-equality", "reused-ordering", "merge-rule"],
 			guide: "guides/combinable",
 			symbol: "Combinable.combineAll",
-		}, {
+		},
+		{
 			requirements: ["boolean-config", "time-quantity-config"],
 			guide: "guides/duration",
 			symbol: "Duration.milliseconds",
-		}, { requirements: ["await-running-work", "typed-async"], guide: "guides/deferred", symbol: "Deferred.from.Promise" }]
-	) {
+		},
+		{ requirements: ["await-running-work", "typed-async"], guide: "guides/deferred", symbol: "Deferred.from.Promise" },
+	]) {
 		const result = z.object({
 			decisions: z.array(z.string()),
 			recommendations: z.array(
@@ -758,10 +767,10 @@ test("recommend: resolves sibling-module decisions from outcome-phrased requirem
 			.structuredContent,
 	);
 	assert.equal(progress.decisions.length, 0);
-	assert.deepEqual(progress.recommendations.map((entry) => [entry.requirement, entry.package]), [[
-		"request-progress",
-		"@pplnd/core",
-	], ["component-load", "@pplnd/react"]]);
+	assert.deepEqual(progress.recommendations.map((entry) => [entry.requirement, entry.package]), [
+		["request-progress", "@pplnd/core"],
+		["component-load", "@pplnd/react"],
+	]);
 	assert.deepEqual(progress.otherPackages, []);
 });
 
@@ -817,9 +826,9 @@ test("lookup: crosses the package boundary when no package is named and hints wh
 		await client.callTool({ name: "recommend", arguments: { requirements: ["request-progress", "component-load"] } }),
 	);
 	assert.ok(recommend.recommendations);
-	assert.deepEqual(recommend.recommendations.map((entry) => [entry.requirement, entry.package]), [[
-		"request-progress",
-		"@pplnd/core",
-	], ["component-load", "@pplnd/react"]]);
+	assert.deepEqual(recommend.recommendations.map((entry) => [entry.requirement, entry.package]), [
+		["request-progress", "@pplnd/core"],
+		["component-load", "@pplnd/react"],
+	]);
 	assert.deepEqual(recommend.otherPackages, []);
 });

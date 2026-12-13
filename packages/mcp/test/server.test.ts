@@ -141,10 +141,10 @@ test("server: recommends across both packages when none is named", async ({ onTe
 		(await client.callTool({ name: "recommend", arguments: { requirements: ["request-progress", "component-load"] } }))
 			.structuredContent,
 	);
-	assert.deepEqual(data.recommendations.map(({ requirement, package: pkg }) => [requirement, pkg]), [[
-		"request-progress",
-		"@pplnd/core",
-	], ["component-load", "@pplnd/react"]]);
+	assert.deepEqual(data.recommendations.map(({ requirement, package: pkg }) => [requirement, pkg]), [
+		["request-progress", "@pplnd/core"],
+		["component-load", "@pplnd/react"],
+	]);
 	assert.deepEqual(data.otherPackages, []);
 
 	const react = z.looseObject({

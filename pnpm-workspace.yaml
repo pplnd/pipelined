@@ -2,6 +2,13 @@ packages:
   - "packages/*"
   - "docs"
 
+catalog:
+  "@types/node": "26.6.11"
+  "@vitest/coverage-v8": "5.1.2"
+  tsdown: "0.23.9"
+  typescript: "7.0.2"
+  vitest: "5.1.2"
+
 minimumReleaseAge: 1440
 blockExoticSubdeps: true
 saveExact: true

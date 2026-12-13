@@ -17,6 +17,7 @@ export default defineConfig({
 	outDir: "dist",
 	clean: true,
 	target: "es2022",
+	publint: true,
 	noExternal: [/^@modelcontextprotocol\//u, /^zod/u, /^@babel\/parser/u],
 	define: { PPLND_MCP_VERSION: JSON.stringify(version) },
 });

@@ -466,11 +466,9 @@ test("timeout: forward step exceeding timeout duration fails and rolls back", as
 		"slowStep",
 		() =>
 			Task.Result.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timed_out" }))(() =>
-				Deferred.from.Promise(
-					new Promise<Result<never, string>>((resolve) => {
-						setTimeout(() => resolve(Result.make.ok("too_late")), 50);
-					}),
-				)
+				Deferred.from.Promise(new Promise<Result<never, string>>((resolve) => {
+					setTimeout(() => resolve(Result.make.ok("too_late")), 50);
+				}))
 			),
 	);
 	const tx = Transaction.make(transactionStep0, transactionStep1);

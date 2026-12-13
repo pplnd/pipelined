@@ -288,10 +288,11 @@ test("filterWithKey: receives key and value", () => {
 
 test("compact: removes None values and unwraps Some values", () => {
 	const m = Dict.compact(
-		Dict.from.entries<string, Maybe<number>>([["a", Maybe.make.some(1)], ["b", Maybe.make.none()], [
-			"c",
-			Maybe.make.some(3),
-		]]),
+		Dict.from.entries<string, Maybe<number>>([
+			["a", Maybe.make.some(1)],
+			["b", Maybe.make.none()],
+			["c", Maybe.make.some(3)],
+		]),
 	);
 
 	expect(m.size).toBe(2);

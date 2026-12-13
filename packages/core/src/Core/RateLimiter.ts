@@ -216,28 +216,26 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 			);
 		}
 
-		return Deferred.from.Promise(
-			new Promise<Result<E | RateLimiter.LimitError | Aborted, A>>((settle) => {
-				const token = {};
+		return Deferred.from.Promise(new Promise<Result<E | RateLimiter.LimitError | Aborted, A>>((settle) => {
+			const token = {};
 
-				const onAbort = (): void => {
-					queue.delete(token);
-					if (queue.size === 0) {
-						clearTimer();
-					}
-					settle(Result.make.err(Aborted.make(signal?.reason)));
-				};
+			const onAbort = (): void => {
+				queue.delete(token);
+				if (queue.size === 0) {
+					clearTimer();
+				}
+				settle(Result.make.err(Aborted.make(signal?.reason)));
+			};
 
-				const admit = (): void => {
-					signal?.removeEventListener("abort", onAbort);
-					void Deferred.to.Promise(task(signal)).then(settle);
-				};
+			const admit = (): void => {
+				signal?.removeEventListener("abort", onAbort);
+				void Deferred.to.Promise(task(signal)).then(settle);
+			};
 
-				signal?.addEventListener("abort", onAbort, { once: true });
-				queue.set(token, admit);
-				armTimer();
-			}),
-		);
+			signal?.addEventListener("abort", onAbort, { once: true });
+			queue.set(token, admit);
+			armTimer();
+		}));
 	};
 
 	return { run: run as RateLimiter["run"], available, reset };

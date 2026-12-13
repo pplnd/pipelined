@@ -118,9 +118,8 @@ const refPartition =
 	};
 
 const refPartitionMap =
-	<A, E, B>(transform: (item: A) => Api.Result<E, B>) => (
-		items: readonly A[],
-	): readonly [readonly E[], readonly B[]] => {
+	<A, E, B>(transform: (item: A) => Api.Result<E, B>) =>
+	(items: readonly A[]): readonly [readonly E[], readonly B[]] => {
 		const errors: E[] = [];
 		const successes: B[] = [];
 		for (let i = 0; i < items.length; i++) {
@@ -275,127 +274,148 @@ const refNumFormat = (formatter: Intl.NumberFormat) => (value: number) =>
 // ---------------------------------------------------------------------------
 // Cases: each pairs a public function with the loop the docs claim it uses
 // ---------------------------------------------------------------------------
-const cases: readonly GateCase[] = [{
-	id: "arr.reduce/10k",
-	iterations: 150,
-	current: () => Arr.reduce(0, add)(arr10k),
-	reference: () => refReduce(0, add)(arr10k),
-	digest: (value) => typeof value === "number" ? value : 0,
-}, {
-	id: "arr.nonEmptyReduce/10k",
-	iterations: 150,
-	current: () => Arr.NonEmpty.reduce(add)(nonEmpty10k),
-	reference: () => refNonEmptyReduce(add)(nonEmpty10k),
-	digest: (value) => typeof value === "number" ? value : 0,
-}, {
-	id: "arr.reverse/10k",
-	iterations: 200,
-	current: () => Arr.reverse(arr10k),
-	reference: () => arr10k.slice().reverse(),
-	digest: (value) => Array.isArray(value) ? value.length : 0,
-}, {
-	id: "rec.map/10k",
-	iterations: 8,
-	current: () => Rec.map(double)(rec10k),
-	reference: () => refRecMap(double)(rec10k),
-	digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
-}, {
-	id: "rec.filter/10k",
-	iterations: 8,
-	current: () => Rec.filter(isEven)(rec10k),
-	reference: () => refRecFilter(isEven)(rec10k),
-	digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
-}, {
-	id: "rec.mapWithKey/10k",
-	iterations: 8,
-	current: () => Rec.mapWithKey((key: string, value: number) => key.length + value)(rec10k),
-	reference: () => refRecMapWithKey((key: string, value: number) => key.length + value)(rec10k),
-	digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
-}, {
-	id: "rec.filterMap/10k",
-	iterations: 8,
-	current: () => Rec.filterMap(toSome)(rec10k),
-	reference: () => refRecFilterMap(toSome)(rec10k),
-	digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
-}, {
-	id: "rec.groupBy/10k",
-	iterations: 30,
-	current: () => Rec.groupBy(keyOfWord)(words10k),
-	reference: () => refRecGroupBy(keyOfWord)(words10k),
-	digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
-}, {
-	id: "rec.mergeWith/10k",
-	iterations: 4,
-	current: () => Rec.mergeWith(add)(recSecond10k)(rec10k),
-	reference: () => refRecMergeWith(add)(recSecond10k)(rec10k),
-	digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
-}, {
-	id: "dict.reduce/10k",
-	iterations: 200,
-	current: () => Dict.reduce(0, add)(dict10k),
-	reference: () => refDictReduce(0, add)(dict10k),
-	digest: (value) => typeof value === "number" ? value : 0,
-}, {
-	id: "num.format",
-	iterations: 20_000,
-	current: () => formatUsd(1234.5),
-	reference: () => refNumFormat(numberFormatter)(1234.5),
-	digest: (value) => typeof value === "object" && value !== null && "kind" in value && value.kind === "Some" ? 1 : 0,
-}, {
-	id: "arr.filter/10k",
-	iterations: 120,
-	current: () => Arr.filter(isEven)(arr10k),
-	reference: () => refFilter(isEven)(arr10k),
-	digest: (value) => Array.isArray(value) ? value.length : 0,
-}, {
-	id: "arr.filterMap/10k",
-	iterations: 80,
-	current: () => Arr.filterMap(toSome)(arr10k),
-	reference: () => refFilterMap(toSome)(arr10k),
-	digest: (value) => Array.isArray(value) ? value.length : 0,
-}, {
-	id: "arr.partition/10k",
-	iterations: 120,
-	current: () => Arr.partition(isEven)(arr10k),
-	reference: () => refPartition(isEven)(arr10k),
-	digest: (value) => Array.isArray(value) ? value.length + (Array.isArray(value[0]) ? value[0].length : 0) : 0,
-}, {
-	id: "arr.partitionMap/10k",
-	iterations: 100,
-	current: () => Arr.partitionMap(toResult)(arr10k),
-	reference: () => refPartitionMap(toResult)(arr10k),
-	digest: (value) => Array.isArray(value) ? value.length + (Array.isArray(value[0]) ? value[0].length : 0) : 0,
-}, {
-	id: "arr.takeWhile/10k",
-	iterations: 150,
-	current: () => Arr.takeWhile((value: number) => value < 5000)(arr10k),
-	reference: () => refTakeWhile((value: number) => value < 5000)(arr10k),
-	digest: (value) => Array.isArray(value) ? value.length : 0,
-}, {
-	id: "arr.intersperse/10k",
-	iterations: 100,
-	current: () => Arr.intersperse(-1)(arr10k),
-	reference: () => refIntersperse(-1)(arr10k),
-	digest: (value) => Array.isArray(value) ? value.length : 0,
-}, {
-	id: "dict.from.record/10k",
-	iterations: 4,
-	current: () => Dict.from.record(rec10k),
-	reference: () => refDictFromRecord(rec10k),
-	digest: (value) => value instanceof Map ? value.size : 0,
-}, {
-	id: "dict.entries/10k",
-	iterations: 30,
-	current: () => Dict.entries(dict10k),
-	reference: () => refDictEntries(dict10k),
-	digest: (value) => Array.isArray(value) ? value.length : 0,
-}, {
-	id: "str.words/10k",
-	iterations: 30,
-	current: () => Str.words(paragraph10k),
-	reference: () => refWords(paragraph10k),
-	digest: (value) => Array.isArray(value) ? value.length : 0,
-}];
+const cases: readonly GateCase[] = [
+	{
+		id: "arr.reduce/10k",
+		iterations: 150,
+		current: () => Arr.reduce(0, add)(arr10k),
+		reference: () => refReduce(0, add)(arr10k),
+		digest: (value) => typeof value === "number" ? value : 0,
+	},
+	{
+		id: "arr.nonEmptyReduce/10k",
+		iterations: 150,
+		current: () => Arr.NonEmpty.reduce(add)(nonEmpty10k),
+		reference: () => refNonEmptyReduce(add)(nonEmpty10k),
+		digest: (value) => typeof value === "number" ? value : 0,
+	},
+	{
+		id: "arr.reverse/10k",
+		iterations: 200,
+		current: () => Arr.reverse(arr10k),
+		reference: () => arr10k.slice().reverse(),
+		digest: (value) => Array.isArray(value) ? value.length : 0,
+	},
+	{
+		id: "rec.map/10k",
+		iterations: 8,
+		current: () => Rec.map(double)(rec10k),
+		reference: () => refRecMap(double)(rec10k),
+		digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
+	},
+	{
+		id: "rec.filter/10k",
+		iterations: 8,
+		current: () => Rec.filter(isEven)(rec10k),
+		reference: () => refRecFilter(isEven)(rec10k),
+		digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
+	},
+	{
+		id: "rec.mapWithKey/10k",
+		iterations: 8,
+		current: () => Rec.mapWithKey((key: string, value: number) => key.length + value)(rec10k),
+		reference: () => refRecMapWithKey((key: string, value: number) => key.length + value)(rec10k),
+		digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
+	},
+	{
+		id: "rec.filterMap/10k",
+		iterations: 8,
+		current: () => Rec.filterMap(toSome)(rec10k),
+		reference: () => refRecFilterMap(toSome)(rec10k),
+		digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
+	},
+	{
+		id: "rec.groupBy/10k",
+		iterations: 30,
+		current: () => Rec.groupBy(keyOfWord)(words10k),
+		reference: () => refRecGroupBy(keyOfWord)(words10k),
+		digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
+	},
+	{
+		id: "rec.mergeWith/10k",
+		iterations: 4,
+		current: () => Rec.mergeWith(add)(recSecond10k)(rec10k),
+		reference: () => refRecMergeWith(add)(recSecond10k)(rec10k),
+		digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
+	},
+	{
+		id: "dict.reduce/10k",
+		iterations: 200,
+		current: () => Dict.reduce(0, add)(dict10k),
+		reference: () => refDictReduce(0, add)(dict10k),
+		digest: (value) => typeof value === "number" ? value : 0,
+	},
+	{
+		id: "num.format",
+		iterations: 20_000,
+		current: () => formatUsd(1234.5),
+		reference: () => refNumFormat(numberFormatter)(1234.5),
+		digest: (value) => typeof value === "object" && value !== null && "kind" in value && value.kind === "Some" ? 1 : 0,
+	},
+	{
+		id: "arr.filter/10k",
+		iterations: 120,
+		current: () => Arr.filter(isEven)(arr10k),
+		reference: () => refFilter(isEven)(arr10k),
+		digest: (value) => Array.isArray(value) ? value.length : 0,
+	},
+	{
+		id: "arr.filterMap/10k",
+		iterations: 80,
+		current: () => Arr.filterMap(toSome)(arr10k),
+		reference: () => refFilterMap(toSome)(arr10k),
+		digest: (value) => Array.isArray(value) ? value.length : 0,
+	},
+	{
+		id: "arr.partition/10k",
+		iterations: 120,
+		current: () => Arr.partition(isEven)(arr10k),
+		reference: () => refPartition(isEven)(arr10k),
+		digest: (value) => Array.isArray(value) ? value.length + (Array.isArray(value[0]) ? value[0].length : 0) : 0,
+	},
+	{
+		id: "arr.partitionMap/10k",
+		iterations: 100,
+		current: () => Arr.partitionMap(toResult)(arr10k),
+		reference: () => refPartitionMap(toResult)(arr10k),
+		digest: (value) => Array.isArray(value) ? value.length + (Array.isArray(value[0]) ? value[0].length : 0) : 0,
+	},
+	{
+		id: "arr.takeWhile/10k",
+		iterations: 150,
+		current: () => Arr.takeWhile((value: number) => value < 5000)(arr10k),
+		reference: () => refTakeWhile((value: number) => value < 5000)(arr10k),
+		digest: (value) => Array.isArray(value) ? value.length : 0,
+	},
+	{
+		id: "arr.intersperse/10k",
+		iterations: 100,
+		current: () => Arr.intersperse(-1)(arr10k),
+		reference: () => refIntersperse(-1)(arr10k),
+		digest: (value) => Array.isArray(value) ? value.length : 0,
+	},
+	{
+		id: "dict.from.record/10k",
+		iterations: 4,
+		current: () => Dict.from.record(rec10k),
+		reference: () => refDictFromRecord(rec10k),
+		digest: (value) => value instanceof Map ? value.size : 0,
+	},
+	{
+		id: "dict.entries/10k",
+		iterations: 30,
+		current: () => Dict.entries(dict10k),
+		reference: () => refDictEntries(dict10k),
+		digest: (value) => Array.isArray(value) ? value.length : 0,
+	},
+	{
+		id: "str.words/10k",
+		iterations: 30,
+		current: () => Str.words(paragraph10k),
+		reference: () => refWords(paragraph10k),
+		digest: (value) => Array.isArray(value) ? value.length : 0,
+	},
+];
 
 // ---------------------------------------------------------------------------
 // Harness: interleaved rounds, median per variant, live sink against DCE

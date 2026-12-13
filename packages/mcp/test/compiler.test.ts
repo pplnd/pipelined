@@ -73,13 +73,16 @@ test("diagnostics: parses compiler lines and folds indented continuations", () =
 	const parsed = diagnostics(`snippet.ts(2,3): error TS2339: Property 'ok' does not exist.
   The containing type has no such member.
 snippet.ts(3,1): warning TS9000: something.`);
-	assert.deepEqual(parsed, [{
-		category: "error",
-		code: "TS2339",
-		line: 2,
-		column: 3,
-		message: "Property 'ok' does not exist.\n  The containing type has no such member.",
-	}, { category: "warning", code: "TS9000", line: 3, column: 1, message: "something." }]);
+	assert.deepEqual(parsed, [
+		{
+			category: "error",
+			code: "TS2339",
+			line: 2,
+			column: 3,
+			message: "Property 'ok' does not exist.\n  The containing type has no such member.",
+		},
+		{ category: "warning", code: "TS9000", line: 3, column: 1, message: "something." },
+	]);
 	assert.deepEqual(diagnostics("error TS9999: no position."), [{
 		category: "error",
 		code: "TS9999",

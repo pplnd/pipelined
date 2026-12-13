@@ -43,9 +43,6 @@ jobs:
       - name: Runtime tests and coverage
         run: pnpm test:coverage
 
-      - name: MCP stdio tests
-        run: pnpm test:mcp
-
       - name: Benchmark gate and coverage contract
         run: pnpm bench:ci
 

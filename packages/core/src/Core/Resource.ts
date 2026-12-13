@@ -140,7 +140,13 @@ const makeScope = (): Resource.Scope => {
 		[_scopeState]: state,
 	} as unknown as InternalScope;
 	scope.dispose = (options?: { readonly signal?: AbortSignal; }) => disposeScope(state, options);
-	scope[Symbol.asyncDispose] = () => Deferred.to.Promise(disposeScope(state));
+	// Node 18.0 to 18.17 ship no Symbol.asyncDispose. A compiled `using` then looks up the registered
+	// symbol, so the method is stored under whichever of the two exists.
+	Reflect.set(
+		scope,
+		Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose"),
+		() => Deferred.to.Promise(disposeScope(state)),
+	);
 	return scope;
 };
 

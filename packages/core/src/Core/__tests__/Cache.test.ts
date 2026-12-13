@@ -45,11 +45,9 @@ const makeControlledLoad = <E, V>() => {
 	const resolvers: ((result: Result<E, V>) => void)[] = [];
 	const load = (key: string): Deferred<Result<E, V>> => {
 		calls.push(key);
-		return Deferred.from.Promise(
-			new globalThis.Promise<Result<E, V>>((resolve) => {
-				resolvers.push(resolve);
-			}),
-		);
+		return Deferred.from.Promise(new globalThis.Promise<Result<E, V>>((resolve) => {
+			resolvers.push(resolve);
+		}));
 	};
 	const settle = (index: number, result: Result<E, V>): void => {
 		const resolve = resolvers[index];

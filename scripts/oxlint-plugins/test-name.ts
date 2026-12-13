@@ -36,10 +36,14 @@ export default {
 							&& node.callee.callee.type === "MemberExpression"
 							&& node.callee.callee.object.name === "test"
 							&& node.callee.callee.property.name === "each";
-						if (!isEachCall && callee.name !== "test") { return; }
+						if (!isEachCall && callee.name !== "test") {
+							return;
+						}
 
 						const [firstArg] = node.arguments;
-						if (!firstArg) { return; }
+						if (!firstArg) {
+							return;
+						}
 
 						let title: string | null = null;
 						if (firstArg.type === "Literal" && typeof firstArg.value === "string") {

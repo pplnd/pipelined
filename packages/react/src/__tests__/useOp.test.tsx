@@ -9,11 +9,9 @@ type LoadError = string;
 function deferredLoad() {
 	let settle!: (result: Result<LoadError, number>) => void;
 	const task: Task.Result<LoadError, number> = () =>
-		Deferred.from.Promise(
-			new Promise<Result<LoadError, number>>((resolve) => {
-				settle = resolve;
-			}),
-		);
+		Deferred.from.Promise(new Promise<Result<LoadError, number>>((resolve) => {
+			settle = resolve;
+		}));
 	return {
 		task,
 		resolve: (value: number) => settle(Result.make.ok(value)),

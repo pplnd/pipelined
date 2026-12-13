@@ -314,115 +314,111 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 		task: Task.Result<EIn, A>,
 		signal?: AbortSignal,
 	): Deferred<Result<EIn | CircuitBreaker.OpenError<E>, A>> =>
-		Deferred.from.Promise(
-			new Promise<Result<EIn | CircuitBreaker.OpenError<E>, A>>((resolve) => {
-				const startEpoch = epoch;
-				const deferred = task(signal);
+		Deferred.from.Promise(new Promise<Result<EIn | CircuitBreaker.OpenError<E>, A>>((resolve) => {
+			const startEpoch = epoch;
+			const deferred = task(signal);
 
-				deferred.then((result) => {
-					if (signal?.aborted) {
-						resolve(result);
-						return;
-					}
-
-					if (epoch !== startEpoch || currentKind !== "Closed") {
-						resolve(result);
-						return;
-					}
-
-					if (Result.is.ok(result)) {
-						consecutiveFailures = 0;
-						resolve(result);
-						return;
-					}
-
-					const err = result.error;
-					const trips = shouldTrip(err as E);
-					const tripped = trips && recordClosedFailure(err as E);
-
+			deferred.then((result) => {
+				if (signal?.aborted) {
 					resolve(result);
-					if (tripped) { notifySubscribers(); }
-				});
-			}),
-		);
+					return;
+				}
+
+				if (epoch !== startEpoch || currentKind !== "Closed") {
+					resolve(result);
+					return;
+				}
+
+				if (Result.is.ok(result)) {
+					consecutiveFailures = 0;
+					resolve(result);
+					return;
+				}
+
+				const err = result.error;
+				const trips = shouldTrip(err as E);
+				const tripped = trips && recordClosedFailure(err as E);
+
+				resolve(result);
+				if (tripped) { notifySubscribers(); }
+			});
+		}));
 
 	const executeProbe = <EIn extends E, A>(
 		task: Task.Result<EIn, A>,
 		probe: object,
 		signal?: AbortSignal,
 	): Deferred<Result<EIn | CircuitBreaker.OpenError<E>, A>> =>
-		Deferred.from.Promise(
-			new Promise<Result<EIn | CircuitBreaker.OpenError<E>, A>>((resolve) => {
-				const deferred = task(signal);
+		Deferred.from.Promise(new Promise<Result<EIn | CircuitBreaker.OpenError<E>, A>>((resolve) => {
+			const deferred = task(signal);
 
-				const onAbort = () => {
-					if (activeProbe === probe) {
-						activeProbe = undefined;
-						notifySubscribers();
-					}
-				};
+			const onAbort = () => {
+				if (activeProbe === probe) {
+					activeProbe = undefined;
+					notifySubscribers();
+				}
+			};
 
+			if (signal) {
+				if (signal.aborted) {
+					onAbort();
+				} else {
+					signal.addEventListener("abort", onAbort, { once: true });
+				}
+			}
+
+			deferred.then((result) => {
 				if (signal) {
-					if (signal.aborted) {
-						onAbort();
-					} else {
-						signal.addEventListener("abort", onAbort, { once: true });
+					signal.removeEventListener("abort", onAbort);
+				}
+
+				if (activeProbe !== probe) {
+					resolve(result);
+					return;
+				}
+
+				activeProbe = undefined;
+
+				if (Result.is.ok(result)) {
+					consecutiveSuccesses++;
+					if (consecutiveSuccesses >= successThreshold) {
+						currentKind = "Closed";
+						epoch++;
+						consecutiveFailures = 0;
+						failureTimestamps = [];
+						lastError = undefined;
+						consecutiveSuccesses = 0;
+					}
+					resolve(result);
+					notifySubscribers();
+					return;
+				}
+
+				const err = result.error;
+				const trips = shouldTrip(err as E);
+
+				if (trips) {
+					currentKind = "Open";
+					epoch++;
+					openedAt = Date.now();
+					lastError = err as E;
+					consecutiveSuccesses = 0;
+				} else {
+					consecutiveSuccesses++;
+					if (consecutiveSuccesses >= successThreshold) {
+						currentKind = "Closed";
+						epoch++;
+						consecutiveFailures = 0;
+						failureTimestamps = [];
+						lastError = undefined;
+						consecutiveSuccesses = 0;
 					}
 				}
 
-				deferred.then((result) => {
-					if (signal) {
-						signal.removeEventListener("abort", onAbort);
-					}
-
-					if (activeProbe !== probe) {
-						resolve(result);
-						return;
-					}
-
-					activeProbe = undefined;
-
-					if (Result.is.ok(result)) {
-						consecutiveSuccesses++;
-						if (consecutiveSuccesses >= successThreshold) {
-							currentKind = "Closed";
-							epoch++;
-							consecutiveFailures = 0;
-							failureTimestamps = [];
-							lastError = undefined;
-							consecutiveSuccesses = 0;
-						}
-						resolve(result);
-						notifySubscribers();
-						return;
-					}
-
-					const err = result.error;
-					const trips = shouldTrip(err as E);
-
-					if (trips) {
-						currentKind = "Open";
-						epoch++;
-						openedAt = Date.now();
-						lastError = err as E;
-						consecutiveSuccesses = 0;
-					} else {
-						consecutiveSuccesses++;
-						if (consecutiveSuccesses >= successThreshold) {
-							currentKind = "Closed";
-							epoch++;
-							consecutiveFailures = 0;
-							failureTimestamps = [];
-							lastError = undefined;
-							consecutiveSuccesses = 0;
-						}
-					}
-
-					resolve(result);
-					notifySubscribers();
-				});
-			}),
-		);
+				resolve(result);
+				notifySubscribers();
+			});
+		}));
 
 	const run = <EIn extends E = E, A = unknown>(
 		task: Task.Result<EIn, A>,

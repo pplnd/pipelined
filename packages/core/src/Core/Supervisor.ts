@@ -280,11 +280,9 @@ const makeSupervisor = <E>(
 		}
 
 		const resolution: { resolve?: (result: Result<E, Supervisor.Stopped>) => void; } = {};
-		const deferred = Deferred.from.Promise(
-			new Promise<Result<E, Supervisor.Stopped>>((resolve) => {
-				resolution.resolve = resolve;
-			}),
-		);
+		const deferred = Deferred.from.Promise(new Promise<Result<E, Supervisor.Stopped>>((resolve) => {
+			resolution.resolve = resolve;
+		}));
 
 		const source = options?.signal;
 		const onSourceAbort = (): void => {

@@ -188,13 +188,10 @@ const reactExamples = [{
 	symbols: reactExampleSymbols,
 }];
 
-const packages: readonly PackageSnapshot[] = [{
-	package: corePackage,
-	version: core.version,
-	api: core.api,
-	guides,
-	examples,
-}, { package: reactPackage, version: react.version, api: react.api, guides: reactGuides, examples: reactExamples }];
+const packages: readonly PackageSnapshot[] = [
+	{ package: corePackage, version: core.version, api: core.api, guides, examples },
+	{ package: reactPackage, version: react.version, api: react.api, guides: reactGuides, examples: reactExamples },
+];
 // Cross-package lookups assume an ID names exactly one thing: a duplicate symbol or guide would
 // make "absent means every package" ambiguous, so the build refuses it outright.
 const catalogOwners = new Map<string, string>();

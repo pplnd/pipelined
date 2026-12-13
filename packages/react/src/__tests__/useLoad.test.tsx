@@ -17,11 +17,9 @@ function deferredLoad() {
 		if (signal !== undefined) {
 			signals.push(signal);
 		}
-		return Deferred.from.Promise(
-			new Promise<Result<LoadError, number>>((resolve) => {
-				settles.push(resolve);
-			}),
-		);
+		return Deferred.from.Promise(new Promise<Result<LoadError, number>>((resolve) => {
+			settles.push(resolve);
+		}));
 	};
 	return {
 		task,

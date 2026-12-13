@@ -1,9 +1,12 @@
 {
 	"name": "pipelined",
 	"private": true,
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/pplnd/pipelined.git"
+	},
 	"license": "BSD-3-Clause",
 	"type": "module",
-	"packageManager": "pnpm@12.29.0",
 	"scripts": {
 		"test": "pnpm -r test",
 		"test:watch": "pnpm -r test:watch",
@@ -30,15 +33,17 @@
 		"check:doc-snippets": "node scripts/check-doc-snippets.ts",
 		"check:doc-fixtures": "node scripts/check-doc-fixtures.ts",
 		"check:public-jsdoc": "node scripts/check-public-jsdoc.ts",
+		"check:manifests": "node scripts/check-manifests.ts",
 		"check:docs": "pnpm format:check && pnpm size:check && pnpm check:public-jsdoc && pnpm check:doc-links && pnpm check:doc-snippets && pnpm check:doc-fixtures && pnpm docs:build && node scripts/check-doc-links.ts --post-build",
-		"check": "pnpm --filter @pplnd/core build && pnpm lint && pnpm format:check && pnpm test:types && pnpm typecheck && pnpm typecheck:min",
-		"check:pr": "pnpm check && pnpm build && pnpm test:coverage && pnpm test:compiler && pnpm test:mcp && pnpm check:docs"
+		"check": "pnpm --filter @pplnd/core build && pnpm lint && pnpm format:check && pnpm check:manifests && pnpm test:types && pnpm typecheck && pnpm typecheck:min",
+		"check:pr": "pnpm check && pnpm build && pnpm test:coverage && pnpm test:compiler && pnpm check:docs"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.11",
+		"@types/node": "catalog:",
 		"dprint": "0.66.3",
 		"oxlint": "1.97.0",
 		"oxlint-tsgolint": "7.0.2009",
-		"typescript": "7.0.2"
-	}
+		"typescript": "catalog:"
+	},
+	"packageManager": "pnpm@12.29.0"
 }

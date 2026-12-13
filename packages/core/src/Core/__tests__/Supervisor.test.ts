@@ -21,11 +21,9 @@ const makeControlledTask = <E>() => {
 	let received: AbortSignal | undefined;
 	const task = (signal?: AbortSignal) => {
 		received = signal;
-		return Deferred.from.Promise(
-			new Promise<Result<E, void>>((resolve) => {
-				settle = resolve;
-			}),
-		);
+		return Deferred.from.Promise(new Promise<Result<E, void>>((resolve) => {
+			settle = resolve;
+		}));
 	};
 	return { task, settle: (result: Result<E, void>) => settle(result), signal: () => received };
 };

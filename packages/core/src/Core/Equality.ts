@@ -169,10 +169,8 @@ export const Equality = {
 	 * ```
 	 */
 	tuple:
-		<T extends readonly unknown[]>(...equalities: { [K in keyof T]: Equality<T[K]>; }): Equality<T> => (
-			first,
-			second,
-		) => {
+		<T extends readonly unknown[]>(...equalities: { [K in keyof T]: Equality<T[K]>; }): Equality<T> =>
+		(first, second) => {
 			if (first.length !== second.length) {
 				return false;
 			}

@@ -275,9 +275,8 @@ export const These = {
 	 * ```
 	 */
 	chainSecond:
-		<B, D, A2 = never>(transform: (second: B) => These<A2, D>) => <A1 = never>(
-			these: These<A1, B>,
-		): These<A1 | A2, D> => {
+		<B, D, A2 = never>(transform: (second: B) => These<A2, D>) =>
+		<A1 = never>(these: These<A1, B>): These<A1 | A2, D> => {
 			if (isFirst(these)) { return these; }
 			return transform(these.second);
 		},

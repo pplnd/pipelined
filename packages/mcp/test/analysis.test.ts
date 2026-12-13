@@ -38,10 +38,11 @@ pipe(reading, These.mapSecond(format));
 pipe(These.make.second("warm"), These.chainSecond(update));
 function inspect(reading: Reading) { return pipe(reading, These.chainSecond(update)); }`;
 	const findings = findingsOf(analyzeUsage(code, "ts"));
-	assert.deepEqual(findings.map(({ code: finding, location }) => [finding, location?.line]), [["PPLND006", 2], [
-		"PPLND007",
-		6,
-	], ["PPLND008", 10]]);
+	assert.deepEqual(findings.map(({ code: finding, location }) => [finding, location?.line]), [
+		["PPLND006", 2],
+		["PPLND007", 6],
+		["PPLND008", 10],
+	]);
 });
 
 test("analyze_usage: distinguishes awaited delivery, graph execution and effect ownership", () => {
@@ -117,10 +118,11 @@ useEffect(() => {
 }, [bus]);
 const stop = EventBus.subscribe(bus, "tick").tap(refresh);`;
 	const findings = findingsOf(analyzeUsage(code, "ts"));
-	assert.deepEqual(findings.map(({ code: finding, location }) => [finding, location?.line]), [["PPLND016", 4], [
-		"PPLND016",
-		5,
-	], ["PPLND017", 10]]);
+	assert.deepEqual(findings.map(({ code: finding, location }) => [finding, location?.line]), [
+		["PPLND016", 4],
+		["PPLND016", 5],
+		["PPLND017", 10],
+	]);
 });
 
 test("analyze_usage: recovers from semantic errors and reports structural damage with a position", () => {
@@ -160,19 +162,22 @@ test("migrate: rewrites a nullish fallback and skips suspended right-hand sides"
 	const plain = migrationsOf(migrate('input ?? "default"', "ts"));
 	const [rewrite] = plain;
 	assert.ok(rewrite);
-	assert.deepEqual({
-		pattern: rewrite.pattern,
-		imports: rewrite.imports,
-		replacement: rewrite.replacement,
-		guide: rewrite.guide,
-		location: rewrite.location,
-	}, {
-		pattern: "nullish-fallback",
-		imports: ["Maybe", "pipe"],
-		replacement: 'pipe(Maybe.from.nullable((input)), Maybe.getOrElse(() => ("default")))',
-		guide: "guides/maybe",
-		location: { line: 1, column: 1 },
-	});
+	assert.deepEqual(
+		{
+			pattern: rewrite.pattern,
+			imports: rewrite.imports,
+			replacement: rewrite.replacement,
+			guide: rewrite.guide,
+			location: rewrite.location,
+		},
+		{
+			pattern: "nullish-fallback",
+			imports: ["Maybe", "pipe"],
+			replacement: 'pipe(Maybe.from.nullable((input)), Maybe.getOrElse(() => ("default")))',
+			guide: "guides/maybe",
+			location: { line: 1, column: 1 },
+		},
+	);
 	assert.deepEqual(migrationsOf(migrate("value ?? await load()", "ts")), []);
 });
 

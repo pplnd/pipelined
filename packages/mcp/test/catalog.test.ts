@@ -8,34 +8,35 @@ const guideMarkdown = "## Core Behavior\nbody\n## Example\nexample body";
 const snapshot: PackageSnapshot = {
 	package: "@pplnd/core",
 	version: "1.0.0",
-	api: [{
-		symbol: "Task.Result.tryCatch",
-		importName: "Task",
-		declarations: [],
-		signatures: ["tryCatch<A, E>(start: (signal: AbortSignal) => Deferred<E, A>, options): Task.Result<E, A>"],
-		documentation: "Wraps a lazy asynchronous operation that can fail.".repeat(20),
-		members: [],
-		source: { path: "src/Core/Task.ts", line: 12 },
-	}, {
-		symbol: "pipe",
-		importName: "pipe",
-		declarations: [],
-		signatures: [],
-		documentation: "Compose functions.",
-		members: [],
-		source: { path: "src/index.ts", line: 1 },
-	}],
+	api: [
+		{
+			symbol: "Task.Result.tryCatch",
+			importName: "Task",
+			declarations: [],
+			signatures: ["tryCatch<A, E>(start: (signal: AbortSignal) => Deferred<E, A>, options): Task.Result<E, A>"],
+			documentation: "Wraps a lazy asynchronous operation that can fail.".repeat(20),
+			members: [],
+			source: { path: "src/Core/Task.ts", line: 12 },
+		},
+		{
+			symbol: "pipe",
+			importName: "pipe",
+			declarations: [],
+			signatures: [],
+			documentation: "Compose functions.",
+			members: [],
+			source: { path: "src/index.ts", line: 1 },
+		},
+	],
 	guides: [{
 		id: "guides/op",
 		title: "Op",
 		description: "Restartable request managers.",
 		markdown: guideMarkdown,
-		sections: [{ id: "core-behavior", title: "Core Behavior", start: 0, end: guideMarkdown.indexOf("## Example") }, {
-			id: "example",
-			title: "Example",
-			start: guideMarkdown.indexOf("## Example"),
-			end: guideMarkdown.length,
-		}],
+		sections: [
+			{ id: "core-behavior", title: "Core Behavior", start: 0, end: guideMarkdown.indexOf("## Example") },
+			{ id: "example", title: "Example", start: guideMarkdown.indexOf("## Example"), end: guideMarkdown.length },
+		],
 		source: { path: "docs/guides/op.md" },
 	}],
 	examples: [{
@@ -54,12 +55,10 @@ test("search: ranks an exact id above word and keyword matches", () => {
 	const results = catalog.search("task.result.tryCatch");
 	const [exact] = results;
 	assert.ok(exact);
-	assert.deepEqual({ rank: exact.rank, kind: exact.kind, id: exact.id, package: exact.package }, {
-		rank: 3,
-		kind: "api",
-		id: "Task.Result.tryCatch",
-		package: "@pplnd/core",
-	});
+	assert.deepEqual(
+		{ rank: exact.rank, kind: exact.kind, id: exact.id, package: exact.package },
+		{ rank: 3, kind: "api", id: "Task.Result.tryCatch", package: "@pplnd/core" },
+	);
 	// The checked example references the symbol, so it keyword-matches below the exact hit.
 	assert.ok(results.every(({ rank }) => rank === 1 || rank === 3));
 	const word = catalog.search("op guides");

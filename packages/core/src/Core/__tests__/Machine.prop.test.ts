@@ -40,9 +40,11 @@ const counterMachine = Machine.make<CounterState, CounterEvents>({
 	},
 });
 
-const arbEvent = fc.constantFrom<Machine.EventMessage<CounterEvents>>({ kind: "INC" }, { kind: "DEC" }, {
-	kind: "RESET",
-});
+const arbEvent = fc.constantFrom<Machine.EventMessage<CounterEvents>>(
+	{ kind: "INC" },
+	{ kind: "DEC" },
+	{ kind: "RESET" },
+);
 
 const arbEventsList = fc.array(arbEvent, { maxLength: 50 });
 

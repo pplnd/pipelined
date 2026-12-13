@@ -451,9 +451,8 @@ export const Maybe = {
 	 * ```
 	 */
 	recover:
-		<B = never>(fallback: () => Maybe<B>) => <A = never>(
-			maybe: Maybe<A>,
-		): Maybe<A | B> => (isSome(maybe) ? maybe : fallback()),
+		<B = never>(fallback: () => Maybe<B>) =>
+		<A = never>(maybe: Maybe<A>): Maybe<A | B> => (isSome(maybe) ? maybe : fallback()),
 
 	/**
 	 * Applies a function wrapped in a Maybe to a value wrapped in a Maybe.

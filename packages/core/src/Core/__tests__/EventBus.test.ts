@@ -706,10 +706,10 @@ test("collect: delivers completed payload snapshot in ordered sequence", () => {
 	EventBus.emit(s, { kind: "A", value: { value: 20 } });
 	EventBus.emit(s, { kind: "B", value: { text: "second" } });
 
-	expect(snapshots).toStrictEqual([{ A: { value: 10 }, B: { text: "first" } }, {
-		A: { value: 20 },
-		B: { text: "second" },
-	}]);
+	expect(snapshots).toStrictEqual([
+		{ A: { value: 10 }, B: { text: "first" } },
+		{ A: { value: 20 }, B: { text: "second" } },
+	]);
 });
 
 test("collect: clears buffer on strict mismatch", () => {
@@ -995,10 +995,11 @@ test("subscribe: schema-wide tap observes all events on bus", () => {
 	EventBus.emit(s, { kind: "B", value: { text: "hello" } });
 	EventBus.emit(s, { kind: "C", value: { flag: true } });
 
-	expect(received).toStrictEqual([{ kind: "A", value: { value: 10 } }, { kind: "B", value: { text: "hello" } }, {
-		kind: "C",
-		value: { flag: true },
-	}]);
+	expect(received).toStrictEqual([
+		{ kind: "A", value: { value: 10 } },
+		{ kind: "B", value: { text: "hello" } },
+		{ kind: "C", value: { flag: true } },
+	]);
 
 	unsubscribe();
 	EventBus.emit(s, { kind: "A", value: { value: 20 } });

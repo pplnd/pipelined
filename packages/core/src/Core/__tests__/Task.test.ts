@@ -481,11 +481,9 @@ test("timeout: uses onTimeout return value as error", async () => {
 
 test("timeout: returns the deadline error when abort completes the inner task", async () => {
 	const task: Task<number> = (signal) =>
-		Deferred.from.Promise(
-			new Promise((resolve) => {
-				signal?.addEventListener("abort", () => resolve(42), { once: true });
-			}),
-		);
+		Deferred.from.Promise(new Promise((resolve) => {
+			signal?.addEventListener("abort", () => resolve(42), { once: true });
+		}));
 	const result = await pipe(
 		task,
 		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(1), onTimeout: () => "deadline" })),

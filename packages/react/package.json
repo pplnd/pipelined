@@ -2,12 +2,6 @@
 	"name": "@pplnd/react",
 	"version": "0.112.0",
 	"description": "React hooks for @pplnd/core loads, state subscriptions, and resource cleanup.",
-	"homepage": "https://pplnd.dev/",
-	"bugs": {
-		"url": "https://github.com/pplnd/pipelined/issues"
-	},
-	"license": "BSD-3-Clause",
-	"author": "Nikita Lozgachev",
 	"keywords": [
 		"error-handling",
 		"react",
@@ -16,20 +10,19 @@
 		"typed-errors",
 		"typescript"
 	],
+	"homepage": "https://pplnd.dev/",
+	"bugs": {
+		"url": "https://github.com/pplnd/pipelined/issues"
+	},
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/pplnd/pipelined.git",
 		"directory": "packages/react"
 	},
-	"files": [
-		"dist"
-	],
-	"type": "module",
-	"engines": {
-		"node": ">=18.0.0"
-	},
+	"license": "BSD-3-Clause",
+	"author": "Nikita Lozgachev",
 	"sideEffects": false,
-	"types": "./dist/index.d.ts",
+	"type": "module",
 	"exports": {
 		".": {
 			"import": {
@@ -42,36 +35,45 @@
 			}
 		}
 	},
+	"types": "./dist/index.d.ts",
+	"files": [
+		"dist"
+	],
 	"scripts": {
 		"build": "tsdown",
+		"check": "pnpm test:types && pnpm typecheck",
 		"test": "vitest run",
 		"test:coverage": "vitest run --coverage",
-		"test:types": "vitest run --typecheck.only",
 		"test:compiler": "vitest run --config vitest.compiler.config.ts && vitest run --config vitest.compiler-swc.config.ts",
-		"typecheck": "tsc --noEmit",
-		"check": "pnpm typecheck"
-	},
-	"peerDependencies": {
-		"@pplnd/core": "workspace:^",
-		"react": ">=19.0.0"
+		"test:types": "vitest run --typecheck.only",
+		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
+		"@arethetypeswrong/core": "0.18.5",
 		"@babel/core": "8.1.5",
 		"@pplnd/core": "workspace:^",
 		"@swc/core": "1.16.30",
 		"@testing-library/react": "16.3.3",
 		"@types/convert-source-map": "2.0.3",
-		"@types/node": "26.6.11",
+		"@types/node": "catalog:",
 		"@types/react": "19.3.3",
 		"@types/react-dom": "19.3.0",
-		"@vitest/coverage-v8": "5.1.2",
+		"@vitest/coverage-v8": "catalog:",
 		"babel-plugin-react-compiler": "1.0.0",
 		"jsdom": "31.0.1",
+		"publint": "0.3.25",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
-		"tsdown": "0.23.9",
-		"typescript": "7.0.2",
+		"tsdown": "catalog:",
+		"typescript": "catalog:",
 		"vite": "8.4.2",
-		"vitest": "5.1.2"
+		"vitest": "catalog:"
+	},
+	"peerDependencies": {
+		"@pplnd/core": "workspace:^",
+		"react": ">=19.0.0"
+	},
+	"engines": {
+		"node": ">=18.0.0"
 	}
 }

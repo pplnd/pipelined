@@ -266,54 +266,52 @@ export const makeRestartable = <Args extends readonly unknown[], E, A>(
 	};
 
 	const run = (...args: Args): Deferred<Op.Outcome<E, A>> =>
-		Deferred.from.Promise(
-			new Promise<Op.Outcome<E, A>>((resolve) => {
-				// Cancel any in-progress wait and the previous invocation.
-				waitController?.abort();
-				waitController = undefined;
-				currentController?.abort();
-				const prev = currentResolve;
-				currentResolve = resolve;
-				currentController = new AbortController();
-				const controller = currentController;
-				prev?.(_replacedNil); // resolve previous after updating state
+		Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+			// Cancel any in-progress wait and the previous invocation.
+			waitController?.abort();
+			waitController = undefined;
+			currentController?.abort();
+			const prev = currentResolve;
+			currentResolve = resolve;
+			currentController = new AbortController();
+			const controller = currentController;
+			prev?.(_replacedNil); // resolve previous after updating state
 
-				const startExecution = (): void => {
-					if (currentController !== controller || controller.signal.aborted) { return; }
-					// Only the minInterval gate reads the start timestamp.
-					if (minInterval !== undefined) { lastStartTime = Date.now(); }
-					emit(_pending);
-					if (currentController !== controller || controller.signal.aborted) { return; }
+			const startExecution = (): void => {
+				if (currentController !== controller || controller.signal.aborted) { return; }
+				// Only the minInterval gate reads the start timestamp.
+				if (minInterval !== undefined) { lastStartTime = Date.now(); }
+				emit(_pending);
+				if (currentController !== controller || controller.signal.aborted) { return; }
 
-					// Passing emit directly is safe: superseding or aborting calls controller.abort(),
-					// causing runWithRetry to exit early before onRetrying is ever invoked.
-					const onRetrying = retryOptions ? emit : undefined;
+				// Passing emit directly is safe: superseding or aborting calls controller.abort(),
+				// causing runWithRetry to exit early before onRetrying is ever invoked.
+				const onRetrying = retryOptions ? emit : undefined;
 
-					execute(op, args, controller, retryOptions, timeoutOptions, onRetrying).then((outcome) => {
-						if (currentController !== controller) { return; // superseded — already resolved by next run()
-						 }
-						const r = currentResolve;
-						currentResolve = undefined;
-						currentController = undefined;
-						r?.(outcome);
-						emit(outcome);
-					});
-				};
+				execute(op, args, controller, retryOptions, timeoutOptions, onRetrying).then((outcome) => {
+					if (currentController !== controller) { return; // superseded — already resolved by next run()
+					 }
+					const r = currentResolve;
+					currentResolve = undefined;
+					currentController = undefined;
+					r?.(outcome);
+					emit(outcome);
+				});
+			};
 
-				const gap = minInterval !== undefined ? Math.max(0, getMs(minInterval) - (Date.now() - lastStartTime)) : 0;
+			const gap = minInterval !== undefined ? Math.max(0, getMs(minInterval) - (Date.now() - lastStartTime)) : 0;
 
-				if (gap > 0) {
-					waitController = new AbortController();
-					const wc = waitController;
-					void cancellableWait(Duration.milliseconds(gap), wc.signal).then(() => {
-						if (waitController === wc) { waitController = undefined; }
-						startExecution();
-					});
-				} else {
+			if (gap > 0) {
+				waitController = new AbortController();
+				const wc = waitController;
+				void cancellableWait(Duration.milliseconds(gap), wc.signal).then(() => {
+					if (waitController === wc) { waitController = undefined; }
 					startExecution();
-				}
-			}),
-		);
+				});
+			} else {
+				startExecution();
+			}
+		}));
 
 	const abort = (): void => {
 		const hadWork = currentController !== undefined || waitController !== undefined;
@@ -386,38 +384,36 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 			// In-flight or in cooldown — drop this call immediately.
 			return droppedDeferred;
 		}
-		return Deferred.from.Promise(
-			new Promise<Op.Outcome<E, A>>((resolve) => {
-				currentResolve = resolve;
-				currentController = new AbortController();
-				const controller = currentController;
-				emit(_pending);
-				if (currentController !== controller || controller.signal.aborted) { return; }
+		return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+			currentResolve = resolve;
+			currentController = new AbortController();
+			const controller = currentController;
+			emit(_pending);
+			if (currentController !== controller || controller.signal.aborted) { return; }
 
-				// Passing emit directly is safe: exclusive drops overlapping runs, and abort()
-				// calls controller.abort(), causing runWithRetry to exit before onRetrying fires.
-				const onRetrying = retryOptions ? emit : undefined;
+			// Passing emit directly is safe: exclusive drops overlapping runs, and abort()
+			// calls controller.abort(), causing runWithRetry to exit before onRetrying fires.
+			const onRetrying = retryOptions ? emit : undefined;
 
-				execute(op, args, controller, retryOptions, timeoutOptions, onRetrying).then((outcome) => {
-					if (currentController !== controller) { return; }
-					const r = currentResolve;
-					currentResolve = undefined;
-					currentController = undefined;
-					r?.(outcome);
+			execute(op, args, controller, retryOptions, timeoutOptions, onRetrying).then((outcome) => {
+				if (currentController !== controller) { return; }
+				const r = currentResolve;
+				currentResolve = undefined;
+				currentController = undefined;
+				r?.(outcome);
 
-					if (cooldown !== undefined) {
-						const rawCooldown = getMs(cooldown);
-						if (rawCooldown > 0) {
-							cooldownTimer = setTimeout(() => {
-								cooldownTimer = undefined;
-							}, clampTimerDelay(rawCooldown));
-						}
+				if (cooldown !== undefined) {
+					const rawCooldown = getMs(cooldown);
+					if (rawCooldown > 0) {
+						cooldownTimer = setTimeout(() => {
+							cooldownTimer = undefined;
+						}, clampTimerDelay(rawCooldown));
 					}
+				}
 
-					emit(outcome);
-				});
-			}),
-		);
+				emit(outcome);
+			});
+		}));
 	};
 
 	const abort = (): void => {
@@ -566,33 +562,27 @@ export const makeQueue = <Args extends readonly unknown[], E, A>(
 
 		// Slot available — start immediately.
 		if (inFlight < maxConcurrency && queue.length === 0) {
-			return Deferred.from.Promise(
-				new Promise<Op.Outcome<E, A>>((resolve) => {
-					startOne(args, resolve, myGeneration);
-				}),
-			);
+			return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+				startOne(args, resolve, myGeneration);
+			}));
 		}
 
 		// Queue has capacity (unbounded when maxSize is undefined).
 		if (maxQueueSize === undefined || queue.length < maxQueueSize) {
-			return Deferred.from.Promise(
-				new Promise<Op.Outcome<E, A>>((resolve) => {
-					queue.push({ input: args, resolve });
-					emit({ kind: "Queued", position: queue.length - 1 });
-				}),
-			);
+			return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+				queue.push({ input: args, resolve });
+				emit({ kind: "Queued", position: queue.length - 1 });
+			}));
 		}
 
 		// Queue is full — apply overflow policy.
 		if (overflow === "replace-last") {
-			return Deferred.from.Promise(
-				new Promise<Op.Outcome<E, A>>((resolve) => {
-					const tail = queue.pop()!;
-					tail.resolve(_evictedNil);
-					queue.push({ input: args, resolve });
-					emit({ kind: "Queued", position: queue.length - 1 });
-				}),
-			);
+			return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+				const tail = queue.pop()!;
+				tail.resolve(_evictedNil);
+				queue.push({ input: args, resolve });
+				emit({ kind: "Queued", position: queue.length - 1 });
+			}));
 		}
 
 		// Drop (default when maxSize is set).
@@ -709,23 +699,21 @@ export const makeBuffered = <Args extends readonly unknown[], E, A>(
 	};
 
 	const run = (...args: Args): Deferred<Op.Outcome<E, A>> =>
-		Deferred.from.Promise(
-			new Promise<Op.Outcome<E, A>>((resolve) => {
-				if (currentController === undefined && reserved === undefined && buffer.length === 0) {
-					startRun(args, resolve);
-				} else if (buffer.length < bufferSize) {
-					// Buffer has capacity — enqueue.
-					buffer.push({ input: args, resolve });
-					emit({ kind: "Queued", position: buffer.length - 1 });
-				} else {
-					// Buffer full — evict oldest (head) and enqueue new item.
-					const evicted = buffer.shift()!;
-					evicted.resolve(_evictedNil);
-					buffer.push({ input: args, resolve });
-					emit({ kind: "Queued", position: buffer.length - 1 });
-				}
-			}),
-		);
+		Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+			if (currentController === undefined && reserved === undefined && buffer.length === 0) {
+				startRun(args, resolve);
+			} else if (buffer.length < bufferSize) {
+				// Buffer has capacity — enqueue.
+				buffer.push({ input: args, resolve });
+				emit({ kind: "Queued", position: buffer.length - 1 });
+			} else {
+				// Buffer full — evict oldest (head) and enqueue new item.
+				const evicted = buffer.shift()!;
+				evicted.resolve(_evictedNil);
+				buffer.push({ input: args, resolve });
+				emit({ kind: "Queued", position: buffer.length - 1 });
+			}
+		}));
 
 	const abort = (): void => {
 		const hadWork = currentController !== undefined || reserved !== undefined || buffer.length > 0;
@@ -889,31 +877,29 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 		timerId !== undefined || leadingController !== undefined || trailingResolvers.size > 0;
 
 	const run = (...args: Args): Deferred<Op.Outcome<E, A>> =>
-		Deferred.from.Promise(
-			new Promise<Op.Outcome<E, A>>((resolve) => {
-				if (!inDebounceWindow()) {
-					// Fresh start.
-					firstCallAt = Date.now();
-					if (leading) {
-						const epoch = executionEpoch;
-						fireLeading(args, resolve);
-						if (executionEpoch === epoch + 1 && leadingController !== undefined) { scheduleTrailing(); }
-					} else {
-						pendingInput = args;
-						pendingResolve = resolve;
-						scheduleTrailing();
-					}
+		Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+			if (!inDebounceWindow()) {
+				// Fresh start.
+				firstCallAt = Date.now();
+				if (leading) {
+					const epoch = executionEpoch;
+					fireLeading(args, resolve);
+					if (executionEpoch === epoch + 1 && leadingController !== undefined) { scheduleTrailing(); }
 				} else {
-					// In debounce window — replace pending trailing call.
-					if (firstCallAt === 0) { firstCallAt = Date.now(); }
-					const prev = pendingResolve;
 					pendingInput = args;
 					pendingResolve = resolve;
-					prev?.(_evictedNil);
 					scheduleTrailing();
 				}
-			}),
-		);
+			} else {
+				// In debounce window — replace pending trailing call.
+				if (firstCallAt === 0) { firstCallAt = Date.now(); }
+				const prev = pendingResolve;
+				pendingInput = args;
+				pendingResolve = resolve;
+				prev?.(_evictedNil);
+				scheduleTrailing();
+			}
+		}));
 
 	const abort = (): void => {
 		const hadWork = leadingController !== undefined || trailingResolvers.size > 0;
@@ -1057,21 +1043,17 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 			if (!trailing) {
 				return droppedDeferred;
 			}
-			return Deferred.from.Promise(
-				new Promise<Op.Outcome<E, A>>((resolve) => {
-					const prev = pendingResolve;
-					pendingInput = args;
-					pendingResolve = resolve;
-					prev?.(_evictedNil);
-				}),
-			);
+			return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+				const prev = pendingResolve;
+				pendingInput = args;
+				pendingResolve = resolve;
+				prev?.(_evictedNil);
+			}));
 		}
-		return Deferred.from.Promise(
-			new Promise<Op.Outcome<E, A>>((resolve) => {
-				startCooldown();
-				fireOp(args, resolve);
-			}),
-		);
+		return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+			startCooldown();
+			fireOp(args, resolve);
+		}));
 	};
 
 	const abort = (): void => {
@@ -1216,23 +1198,19 @@ export const makeConcurrent = <Args extends readonly unknown[], E, A>(
 		const myGeneration = generation;
 
 		if (inflight < maxConcurrency && overflowQueue.length === 0) {
-			return Deferred.from.Promise(
-				new Promise<Op.Outcome<E, A>>((resolve) => {
-					startOne(args, resolve, myGeneration);
-				}),
-			);
+			return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+				startOne(args, resolve, myGeneration);
+			}));
 		}
 
 		if (overflow === "drop") {
 			return droppedDeferred;
 		}
 
-		return Deferred.from.Promise(
-			new Promise<Op.Outcome<E, A>>((resolve) => {
-				overflowQueue.push({ input: args, resolve });
-				emit({ kind: "Queued", position: overflowQueue.length - 1 });
-			}),
-		);
+		return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+			overflowQueue.push({ input: args, resolve });
+			emit({ kind: "Queued", position: overflowQueue.length - 1 });
+		}));
 	};
 
 	const abort = (): void => {
@@ -1332,30 +1310,28 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 			prev(_replacedNil);
 		}
 
-		return Deferred.from.Promise(
-			new Promise<Op.Outcome<E, A>>((resolve) => {
-				const controller = new AbortController();
-				slots.set(k, { controller, resolve });
-				stateMap.set(k, _pending as PerKeyS);
-				emitSnapshot();
+		return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+			const controller = new AbortController();
+			slots.set(k, { controller, resolve });
+			stateMap.set(k, _pending as PerKeyS);
+			emitSnapshot();
 
-				if (controller.signal.aborted || slots.get(k)?.controller !== controller) {
+			if (controller.signal.aborted || slots.get(k)?.controller !== controller) {
+				return;
+			}
+
+			execute(op, args, controller, undefined, timeoutOptions).then((outcome) => {
+				const slot = slots.get(k);
+				if (!slot || slot.controller !== controller) {
+					resolve(_abortedNil);
 					return;
 				}
-
-				execute(op, args, controller, undefined, timeoutOptions).then((outcome) => {
-					const slot = slots.get(k);
-					if (!slot || slot.controller !== controller) {
-						resolve(_abortedNil);
-						return;
-					}
-					slots.delete(k);
-					stateMap.set(k, outcome as PerKeyS);
-					resolve(outcome);
-					emitSnapshot();
-				});
-			}),
-		);
+				slots.delete(k);
+				stateMap.set(k, outcome as PerKeyS);
+				resolve(outcome);
+				emitSnapshot();
+			});
+		}));
 	};
 
 	const abort = (...abortArgs: [key?: K]): void => {
@@ -1442,28 +1418,26 @@ export const makeOnce = <Args extends readonly unknown[], E, A>(
 		if (currentState.kind !== "Idle") {
 			return droppedDeferred;
 		}
-		return Deferred.from.Promise(
-			new Promise<Op.Outcome<E, A>>((resolve) => {
-				currentResolve = resolve;
-				currentController = new AbortController();
-				const controller = currentController;
-				emit(_pending);
-				if (currentController !== controller || controller.signal.aborted) { return; }
+		return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
+			currentResolve = resolve;
+			currentController = new AbortController();
+			const controller = currentController;
+			emit(_pending);
+			if (currentController !== controller || controller.signal.aborted) { return; }
 
-				// Passing emit directly is safe: once drops subsequent runs, and abort()
-				// calls controller.abort(), causing runWithRetry to exit early before onRetrying fires.
-				const onRetrying = retryOptions ? emit : undefined;
+			// Passing emit directly is safe: once drops subsequent runs, and abort()
+			// calls controller.abort(), causing runWithRetry to exit early before onRetrying fires.
+			const onRetrying = retryOptions ? emit : undefined;
 
-				execute(op, args, controller, retryOptions, timeoutOptions, onRetrying).then((outcome) => {
-					if (currentController !== controller) { return; }
-					const r = currentResolve;
-					currentResolve = undefined;
-					currentController = undefined;
-					r?.(outcome);
-					emit(outcome);
-				});
-			}),
-		);
+			execute(op, args, controller, retryOptions, timeoutOptions, onRetrying).then((outcome) => {
+				if (currentController !== controller) { return; }
+				const r = currentResolve;
+				currentResolve = undefined;
+				currentController = undefined;
+				r?.(outcome);
+				emit(outcome);
+			});
+		}));
 	};
 
 	const abort = (): void => {

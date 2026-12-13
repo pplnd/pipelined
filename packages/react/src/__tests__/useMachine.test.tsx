@@ -25,10 +25,7 @@ const countingMachine = Machine.make<
 	CountingEvents
 >({
 	counting: {
-		on: {
-			BUMP: ({ value }) => Machine.state("counting", { n: value.n + 1 }),
-			HALT: () => Machine.state("halted"),
-		},
+		on: { BUMP: ({ value }) => Machine.state("counting", { n: value.n + 1 }), HALT: () => Machine.state("halted") },
 	},
 	halted: { on: {} },
 });
