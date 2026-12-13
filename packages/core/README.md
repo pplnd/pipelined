@@ -25,7 +25,7 @@ work reads top to bottom in a `pipe`.
 <!-- BUNDLE_OVERVIEW:START -->
 
 It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–6.99 kB
-gzipped for individual modules and 28.94 kB for the entire package.
+gzipped for individual modules and 28.81 kB for the entire package.
 
 <!-- BUNDLE_OVERVIEW:END -->
 
@@ -267,7 +267,7 @@ from several modules, read the [recipes](https://pplnd.dev/recipes/request-lifec
 | In-memory typed event dispatching, sequence funnels & queue safety | [`EventBus`](https://pplnd.dev/guides/event-bus/)                                         |
 | Setup and reverse-order cleanup of connections and locks           | [`Resource`](https://pplnd.dev/guides/resource/)                                          |
 | Type-safe finite state machines & validated transitions            | [`Machine`](https://pplnd.dev/guides/machine/)                                            |
-| Declarative DAG task scheduling & cycle detection                  | [`Graph`](https://pplnd.dev/guides/graph/)                                                |
+| Declarative DAG task scheduling                                    | [`Graph`](https://pplnd.dev/guides/graph/)                                                |
 | Infallible async synchronization latch for tasks                   | [`Deferred`](https://pplnd.dev/guides/deferred/)                                          |
 | Circuit breaker pattern for protecting failing upstream services   | [`CircuitBreaker`](https://pplnd.dev/guides/circuit-breaker/)                             |
 | Multi-step workflows with optional reverse-order compensation      | [`Transaction`](https://pplnd.dev/guides/transaction/)                                    |
@@ -368,7 +368,7 @@ These measurements include each listed import and its dependencies, minified and
 | `RateLimiter`    | **2.60 kB**        |
 | `Resource`       | **2.35 kB**        |
 | `Pool`           | **2.99 kB**        |
-| `Graph`          | **2.96 kB**        |
+| `Graph`          | **2.82 kB**        |
 | `Task`           | **4.95 kB**        |
 | `Transaction`    | **2.66 kB**        |
 | `Op`             | **6.55 kB**        |

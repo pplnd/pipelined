@@ -20,7 +20,8 @@ const _internalGraph = Symbol("Graph.internalGraph");
 /**
  * A validated plan for running a target node and its dependencies.
  *
- * The plan checks for cycles when constructed and schedules each node after its dependencies succeed.
+ * The plan schedules each node after its dependencies succeed. A node reads its dependencies when it
+ * is created, so they cannot form a cycle.
  */
 export type Graph<E = unknown, Out = unknown, Input = void> = WithKind<"Graph"> & {
 	readonly [_graphBrand]: {
@@ -157,7 +158,6 @@ type InternalNode<Id extends string, E, Out, Input> = Graph.Node<Id, E, Out, Inp
 
 type InternalGraphState = {
 	readonly target: Graph.AnyNode;
-	readonly nodes: readonly Graph.AnyNode[];
 	readonly rootNodes: readonly Graph.AnyNode[];
 	readonly dependentsMap: Map<Graph.AnyNode, Graph.AnyNode[]>;
 	readonly dependencyCountMap: Map<Graph.AnyNode, number>;
@@ -181,7 +181,9 @@ const toInternalGraph = <E, Out, Input>(graph: Graph<E, Out, Input>): InternalGr
 /**
  * Creates an individual node descriptor for inclusion in a DAG.
  *
- * Dependencies are declared as an object dictionary of upstream nodes.
+ * Dependencies are declared as an object dictionary of upstream nodes and are read when the node is
+ * created. A later change to that record has no effect on the node, and a dependency has to exist
+ * before the node that declares it, so dependencies cannot form a cycle.
  * The `run` callback receives the per-run input in `ctx` and dependency outputs in `deps`.
  *
  * @see {@link Graph.make} to compile declared nodes into a validated execution graph.
@@ -239,7 +241,7 @@ function makeNode(
 /**
  * Builds a reusable execution plan for a target node and its dependencies.
  *
- * Checks for duplicate node IDs and cycles when called. Invalid graphs throw an error.
+ * Checks for duplicate node IDs when called. Two reachable nodes that share an ID throw an error.
  *
  * @see {@link Graph.node} for defining upstream DAG nodes.
  * @see {@link Graph.run} for executing compiled graphs.
@@ -260,11 +262,10 @@ const makeGraph = <Id extends string, E, Out, Input>(
 
 	const dependentsMap = new Map<Graph.AnyNode, Graph.AnyNode[]>();
 	const dependencyCountMap = new Map<Graph.AnyNode, number>();
-	const inDegrees = new Map<Graph.AnyNode, number>();
 	const depKeysMap = new Map<Graph.AnyNode, readonly [string, Graph.AnyNode][]>();
 	const readyQueue: Graph.AnyNode[] = [];
 
-	// 1. Single-pass discovery: DFS reachability traversal, ID uniqueness check,
+	// Single-pass discovery: DFS reachability traversal, ID uniqueness check,
 	// dependency count initialization, dependents adjacency building, and root node identification:
 	while (stack.length > 0) {
 		const current = stack.pop()!;
@@ -288,7 +289,6 @@ const makeGraph = <Id extends string, E, Out, Input>(
 				depKeysMap.set(current, entries);
 				const count = entries.length;
 				dependencyCountMap.set(current, count);
-				inDegrees.set(current, count);
 
 				if (count === 0) {
 					readyQueue.push(current);
@@ -307,46 +307,16 @@ const makeGraph = <Id extends string, E, Out, Input>(
 			} else {
 				depKeysMap.set(current, []);
 				dependencyCountMap.set(current, 0);
-				inDegrees.set(current, 0);
 				readyQueue.push(current);
 			}
 		}
 	}
 
-	const rootNodes = Object.freeze(readyQueue.slice());
-
-	// 2. Kahn's Algorithm for cycle validation & topological sorting:
-	let head = 0;
-	while (head < readyQueue.length) {
-		const current = readyQueue[head++];
-		const dependents = dependentsMap.get(current)!;
-		for (let i = 0; i < dependents.length; i++) {
-			const dep = dependents[i];
-			const rem = inDegrees.get(dep)! - 1;
-			inDegrees.set(dep, rem);
-			if (rem === 0) {
-				readyQueue.push(dep);
-			}
-		}
-	}
-
-	if (readyQueue.length !== reachableSet.size) {
-		throw new Error(
-			`[Graph.make] Cycle detected in Graph targeting node '${target.id}'. Dependencies must form a Directed Acyclic Graph.`,
-		);
-	}
+	const rootNodes = Object.freeze(readyQueue);
 
 	const graphObj = {
 		kind: "Graph" as const,
-		[_internalGraph]: {
-			target: anyTarget,
-			nodes: Object.freeze(readyQueue),
-			rootNodes,
-			dependentsMap,
-			dependencyCountMap,
-			depKeysMap,
-			options,
-		},
+		[_internalGraph]: { target: anyTarget, rootNodes, dependentsMap, dependencyCountMap, depKeysMap, options },
 	};
 
 	return graphObj as unknown as Graph<E, Out, Input>;

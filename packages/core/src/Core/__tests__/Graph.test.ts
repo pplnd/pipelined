@@ -52,6 +52,17 @@ test("node: supports empty deps object", async () => {
 	expect(result).toStrictEqual(Result.make.ok(123));
 });
 
+test("node: reads the dependency record when created, so a later change to it is ignored", async () => {
+	const leaf = Graph.node("leaf", () => Task.Result.make.ok(1));
+	const record: { leaf?: typeof leaf; } = {};
+	const node = Graph.node("node", record, ({ deps }) => Task.Result.make.ok(Object.keys(deps)));
+	record.leaf = leaf;
+
+	const result = await Graph.run()(Graph.make(node));
+
+	expect(result).toStrictEqual(Result.make.ok([]));
+});
+
 // -----------------------------------------------------------------------------
 // Graph.make validation
 // -----------------------------------------------------------------------------
@@ -62,21 +73,6 @@ test("make: throws Error on duplicate node ids", () => {
 	const target = Graph.node("target", { dep1, dep2 }, () => Task.Result.make.ok(1));
 
 	expect(() => Graph.make(target)).toThrow(/Duplicate node id 'sharedId'/u);
-});
-
-test("make: throws Error on cyclic dependency graph", () => {
-	const nodeA = Graph.node("A", () => Task.Result.make.ok(1));
-
-	// Manually inject a cycle for verification
-	const [internalSymbol] = Object.getOwnPropertySymbols(nodeA);
-	const internalA: unknown = Reflect.get(nodeA, internalSymbol);
-	if (typeof internalA !== "object" || internalA === null) {
-		throw new Error("Node internal state is missing");
-	}
-	const nodeB = Graph.node("B", { a: nodeA }, () => Task.Result.make.ok(2));
-	Reflect.set(internalA, "deps", { b: nodeB });
-
-	expect(() => Graph.make(nodeB)).toThrow(/Cycle detected in Graph/u);
 });
 
 // -----------------------------------------------------------------------------

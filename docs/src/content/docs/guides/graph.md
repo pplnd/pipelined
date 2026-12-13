@@ -17,8 +17,8 @@ asynchronous tasks.
 - The first node error settles the graph with that error and aborts the signal passed to active
   nodes.
 - A caller abort settles the graph with `Aborted`, even when active tasks keep working.
-- Node ids and cycles are checked when the graph is built, so a bad plan fails before any work
-  starts.
+- Node ids are checked when the graph is built, so a bad plan fails before any work starts.
+  Dependencies are read when a node is created, so they cannot form a cycle.
 
 Reach for `Graph` when several asynchronous computations share inputs and only some depend on
 others. A single lazy operation needs only [`Task`](/guides/task/). The [type model](/basics/types/)
@@ -121,7 +121,7 @@ returning the failure. See [`Transaction`](/guides/transaction/) for the full st
 | `Graph.nodeFactory<Input>()`   | Creates a node constructor with a shared input contract. | Infers dependency outputs and errors.   |
 | `Graph.node(id, run)`          | Defines a node without dependencies.                     | The callback receives `ctx`.            |
 | `Graph.node(id, deps, run)`    | Defines a node with named dependencies.                  | The callback receives `ctx` and `deps`. |
-| `Graph.make(target, options?)` | Collects the target and its reachable dependencies.      | Throws on duplicate ids or a cycle.     |
+| `Graph.make(target, options?)` | Collects the target and its reachable dependencies.      | Throws on duplicate ids.                |
 
 ### Running Graphs
 
@@ -153,9 +153,10 @@ A caller signal settles the graph with [`Aborted`](/guides/aborted/) immediately
 node starts. A caller abort also aborts the signal passed to each node.
 
 `Graph.node` throws a `TypeError` for an empty id or a missing run callback. `Graph.make` throws for
-duplicate ids and for cycles among reachable nodes. Node callbacks and the tasks they return must
-not throw or reject; a rejected node task leaves the run pending because the scheduler never
-observes a settlement. Wrap fallible work in `Task.Result.tryCatch`.
+duplicate ids among reachable nodes. Dependencies cannot form a cycle: a node reads its dependency
+record when it is created, so a later change to that record does not reach the node. Node callbacks
+and the tasks they return must not throw or reject; a rejected node task leaves the run pending
+because the scheduler never observes a settlement. Wrap fallible work in `Task.Result.tryCatch`.
 
 A graph with no input is run as `Graph.run()(graph)`. When that graph also needs run options, pass
 `undefined` in the input position: `Graph.run(undefined, { signal })(graph)`.
