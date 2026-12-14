@@ -204,7 +204,7 @@ reverse acquisition order. Acquisitions into one scope serialize FIFO, so LIFO o
 Disposal is idempotent, and disposal racing an in-flight acquisition is deterministic: the
 acquisition settles normally and the resource is released immediately, so no asset is ever held past
 disposal. The scope implements the async-disposal protocol, so
-`using await scope = Resource.Scope.make()` releases everything at block exit.
+`await using scope = Resource.Scope.make()` releases everything at block exit.
 
 ## Failure Behavior and Edge Cases
 

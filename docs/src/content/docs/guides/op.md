@@ -154,8 +154,7 @@ arrives when the state map is not empty.
 `queue` starts one call at a time and clamps a nonpositive or non-integer `concurrency` or `maxSize`
 to 1. `buffered` clamps `maxSize` to 1. `concurrent` defaults to one call and drops the overflow
 unless `overflow` is `queue`. `keyed` uses the first argument as the key and `exclusive` per key
-unless configured otherwise. Retry is available for every strategy except `keyed`; timeout is
-available for all of them.
+unless configured otherwise. Retry and timeout are available for every strategy.
 
 ### Reading and Transforming Outcomes
 
@@ -204,8 +203,8 @@ is honored at full length, including values longer than the platform's single-ti
 24.8 days, which are delivered by chaining timers; the environment delivers each repeat at or after
 its boundary. A non-finite, sub-millisecond, zero, or negative `every` schedules no repeat: the
 initial run still executes, and that once. Stopping the poll prevents future runs; the active run
-continues unless `abort` is called. For `keyed`, `abort()` aborts every key while `abort(undefined)`
-aborts only the key `undefined`.
+continues unless `abort` is called. For `keyed`, `abort()` aborts every key, and `abort(undefined)`
+(a forwarded optional key) does the same.
 
 The retry predicate, `onRetry` callback, timeout handler, key function, and subscribers must not
 throw. Subscriber callbacks run inside the manager's state transition, so a throw can skip the rest

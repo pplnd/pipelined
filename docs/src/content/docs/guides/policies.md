@@ -136,6 +136,9 @@ an error is retryable — the budget decides whether there is time.
 
 `RepeatPolicy.spacing` cannot overlap attempts because the delay starts only after the current one
 settles, so the effective interval is at least `every`. `RepeatPolicy.cadence` anchors the grid to
-the lifetime's start and applies `jitter` as a fixed random phase per policy instance. Aborting a
-[`Supervisor`](/guides/supervisor/) lifetime clears the armed repeat timer immediately — see
-[Aborted](/guides/aborted/) for cooperative cancellation inside the attempt itself.
+the lifetime's start and applies `jitter` as a fixed random phase per policy instance. Both
+factories return `null` from `getDelay` when `every` is non-positive, which ends the lifetime after
+the first success; a zero delay from `cadence` landing on a grid boundary means an immediate repeat,
+not termination. Aborting a [`Supervisor`](/guides/supervisor/) lifetime clears the armed repeat
+timer immediately — see [Aborted](/guides/aborted/) for cooperative cancellation inside the attempt
+itself.

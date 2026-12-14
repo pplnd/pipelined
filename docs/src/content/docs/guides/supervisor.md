@@ -199,7 +199,8 @@ or `"aborted"`. `Failed` carries `attempts` and the final error.
 An attempt that returns `Ok` ends the lifetime, so a task that swallows its failures will look
 healthy and stop the supervisor from restarting it. Report expected failures as `Err`. Under a
 `repeat` policy the lifetime does not end on success at all — it ends on `abort()`, or as `Failed`
-when the restart policy is exhausted; `Stopped("completed")` is only reachable without `repeat`.
+when the restart policy is exhausted; `Stopped("completed")` is only reachable without `repeat` or
+when the repeat policy returns `null` (a non-positive `every`).
 
 An attempt that fails under `repeat` still routes into the restart policy, and a success resets the
 restart counter — an occasional failure never exhausts `attempts` over a long lifetime.

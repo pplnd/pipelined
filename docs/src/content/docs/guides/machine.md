@@ -184,7 +184,7 @@ have provided: omit a step and the pipe fails to compile at that position, namin
 const withPayment = Machine.block<
 	PayingState | FaultState,
 	PaymentEvents,
-	{ readonly RESET: void },
+	{ readonly RESET: void }
 >({
 	selecting: { on: { CARD_INSERTED: () => Machine.state("paying", { session: "t-1" }) } },
 	paying: { on: { PAYMENT_APPROVED: () => Machine.state("paying", { session: "approved" }) } },
