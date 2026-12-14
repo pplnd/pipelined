@@ -44,7 +44,7 @@ function collectSources(directory: string, files: string[] = []): string[] {
 				continue;
 			}
 			collectSources(full, files);
-		} else if (entry.name.endsWith(".ts") && entry.name !== "index.ts") {
+		} else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts") && entry.name !== "index.ts") {
 			files.push(full);
 		}
 	}
@@ -148,9 +148,13 @@ interface Diagnostic {
 	readonly message: string;
 }
 
-function runTsc(configPath: string, cwd: string): Diagnostic[] {
+type TscRun = { readonly diagnostics: Diagnostic[]; };
+
+export function runTsc(configPath: string, cwd: string): TscRun {
 	const tsc = path.join(ROOT, "node_modules/typescript/bin/tsc");
 	let output = "";
+	let status = 0;
+	let spawnFailure: string | undefined;
 	try {
 		execFileSync(process.execPath, [tsc, "-p", configPath, "--pretty", "false"], {
 			cwd,
@@ -158,11 +162,23 @@ function runTsc(configPath: string, cwd: string): Diagnostic[] {
 			stdio: "pipe",
 		});
 	} catch (error) {
-		const failure = error as { readonly stdout?: string; readonly stderr?: string; };
+		const failure = error as {
+			readonly status?: number;
+			readonly code?: string;
+			readonly stdout?: string;
+			readonly stderr?: string;
+			readonly message?: string;
+		};
+		status = failure.status ?? 1;
 		output = `${failure.stdout ?? ""}${failure.stderr ?? ""}`;
+		if (failure.code !== undefined || (failure.status === undefined && output.trim() === "")) {
+			spawnFailure = `tsc could not run: ${failure.message ?? String(error)}`;
+		}
 	}
 	const diagnostics: Diagnostic[] = [];
-	for (const line of output.split(/\r?\n/u)) {
+	const positionedLines = new Set<number>();
+	const lines = output.split(/\r?\n/u);
+	for (const [index, line] of lines.entries()) {
 		const match = /^(?<file>.+?)\((?<line>\d+),\d+\): error (?<code>TS\d+): (?<message>.*)$/u.exec(line);
 		if (match?.groups?.file && match.groups.code && match.groups.message) {
 			diagnostics.push({
@@ -171,9 +187,162 @@ function runTsc(configPath: string, cwd: string): Diagnostic[] {
 				code: match.groups.code,
 				message: match.groups.message,
 			});
+			positionedLines.add(index);
 		}
 	}
-	return diagnostics;
+	// A failure without a file position is still a failure: never let the gate report clean
+	// because its own compiler invocation broke.
+	for (const [index, line] of lines.entries()) {
+		if (positionedLines.has(index)) {
+			continue;
+		}
+		const match = /^(?<location>[^:]*):? ?(?<category>error|message) (?<code>TS\d+): (?<message>.*)$/u.exec(line);
+		if (match?.groups?.code && match.groups.message) {
+			diagnostics.push({ file: configPath, line: 1, code: match.groups.code, message: match.groups.message });
+		}
+	}
+	if (diagnostics.length === 0 && status !== 0) {
+		diagnostics.push({
+			file: configPath,
+			line: 1,
+			code: "TS0000",
+			message: spawnFailure
+				?? `tsc exited with status ${status} without a diagnostic${output.trim() === "" ? "" : `: ${output.trim()}`}`,
+		});
+	} else if (spawnFailure !== undefined) {
+		diagnostics.push({ file: configPath, line: 1, code: "TS0000", message: spawnFailure });
+	}
+	return { diagnostics };
+}
+
+interface StatementRange {
+	readonly start: number;
+	readonly end: number;
+	readonly text: string;
+	readonly declared: readonly string[];
+}
+
+const CONTINUATION_END = /(?:=>|=|\(|\[|\{|,|\.|\?|:|&&|\|\||\?\?|[+\-*/%<>&|^])$/u;
+const CONTINUATION_START = /^[.)\]}?:,]/u;
+
+/** Splits example source into top-level statements with line ranges, for stub attribution. */
+function statementRanges(source: string): StatementRange[] {
+	const lines = source.split(/\r?\n/u);
+	const ranges: StatementRange[] = [];
+	let startLine = 0;
+	let depth = 0;
+	let inBlockComment = false;
+	const pushRange = (endLine: number): void => {
+		if (endLine < startLine) {
+			return;
+		}
+		const text = lines.slice(startLine, endLine + 1).join("\n");
+		const declared: string[] = [];
+		const declaration = /^(?:export\s+)?(?:const|let|var)\s+(?<name>[A-Za-z_$][\w$]*)/u.exec(text.trimStart());
+		if (declaration?.groups?.name) {
+			declared.push(declaration.groups.name);
+		}
+		const functionDeclaration = /^(?:export\s+)?(?:async\s+)?(?:function|class)\s+(?<name>[A-Za-z_$][\w$]*)/u.exec(
+			text.trimStart(),
+		);
+		if (functionDeclaration?.groups?.name) {
+			declared.push(functionDeclaration.groups.name);
+		}
+		const destructured = /^(?:export\s+)?(?:const|let|var)\s*[[{](?<names>[^\]=]+)[\]}]*\s*=/u.exec(text.trimStart());
+		if (destructured?.groups?.names) {
+			for (const name of destructured.groups.names.matchAll(/[A-Za-z_$][\w$]*/gu)) {
+				declared.push(name[0]);
+			}
+		}
+		ranges.push({ start: startLine + 1, end: endLine + 1, text, declared });
+	};
+	const lineContent = (line: string): string => {
+		let stripped = "";
+		let i = 0;
+		let quote: string | null = null;
+		while (i < line.length) {
+			const ch = line[i]!;
+			const next = line[i + 1];
+			if (inBlockComment) {
+				if (ch === "*" && next === "/") {
+					inBlockComment = false;
+					i += 2;
+					continue;
+				}
+				i++;
+				continue;
+			}
+			if (quote !== null) {
+				if (ch === "\\") {
+					i += 2;
+					continue;
+				}
+				if (ch === quote) {
+					quote = null;
+				}
+				i++;
+				continue;
+			}
+			if (ch === "/" && next === "*") {
+				inBlockComment = true;
+				i += 2;
+				continue;
+			}
+			if (ch === "/" && next === "/") {
+				break;
+			}
+			if (ch === '"' || ch === "'" || ch === "`") {
+				quote = ch;
+				i++;
+				continue;
+			}
+			stripped += ch;
+			i++;
+		}
+		return stripped;
+	};
+	const lineStartsStatement = (index: number): boolean => {
+		const line = lines[index]?.trimStart() ?? "";
+		return /^(?:export\s+)?(?:const|let|var|function|class|interface|type|import|return|if|for|while|switch|try|throw|await|async)\b/u
+			.test(line);
+	};
+	const lineEndsStatement = (line: string): boolean => {
+		const trimmed = line.trimEnd();
+		return trimmed.endsWith(";") || trimmed.endsWith("}") || trimmed.endsWith(")") || trimmed.endsWith("]");
+	};
+	for (let index = 0; index < lines.length; index++) {
+		const raw = lines[index]!;
+		const line = lineContent(raw);
+		for (const ch of line) {
+			if (ch === "(" || ch === "[" || ch === "{") {
+				depth++;
+			} else if (ch === ")" || ch === "]" || ch === "}") {
+				depth = Math.max(0, depth - 1);
+			}
+		}
+		const nextLine = lines[index + 1]?.trimStart() ?? "";
+		const shouldEnd = depth === 0
+			&& (raw.trim().length === 0
+				|| lineEndsStatement(line)
+				|| (index + 1 < lines.length && raw.trim().length > 0
+					&& !CONTINUATION_END.test(line.trimEnd())
+					&& !CONTINUATION_START.test(nextLine)
+					&& (lineStartsStatement(index + 1)
+						|| (!lineStartsStatement(index + 1) && !CONTINUATION_END.test(raw.trimEnd()) && raw.trim().length > 0))));
+		if (shouldEnd) {
+			if (raw.trim().length === 0) {
+				pushRange(index - 1);
+				startLine = index + 1;
+			} else {
+				pushRange(index);
+				startLine = index + 1;
+			}
+		}
+	}
+	if (startLine < lines.length) {
+		pushRange(lines.length - 1);
+	}
+	return ranges;
 }
 
 /** Compiles the examples, stubbing domain identifiers until only real errors remain. */
@@ -221,8 +390,11 @@ export function compileDocExamples(root: string, examples: readonly ExampleFile[
 		fs.writeFileSync(configPath, JSON.stringify(tsconfig, null, 2), "utf8");
 
 		const knownExports = new Set<string>([...ROOT_EXPORTS.values()].flatMap((set) => [...set]));
+		const stubbedFiles = new Map<string, Set<string>>();
+		let lastRun: TscRun = { diagnostics: [] };
 		for (let round = 0; round < MAX_STUB_ROUNDS; round++) {
-			const diagnostics = runTsc(configPath, tempDirectory);
+			lastRun = runTsc(configPath, tempDirectory);
+			const { diagnostics } = lastRun;
 			const stubs = new Map<string, { values: Set<string>; types: Set<string>; }>();
 			for (const diagnostic of diagnostics) {
 				const match = /'(?<name>[^']+)'/u.exec(diagnostic.message);
@@ -246,30 +418,66 @@ export function compileDocExamples(root: string, examples: readonly ExampleFile[
 					...[...entry.values].map((name) => `declare var ${name}: any;`),
 					...[...entry.types].map((name) => `type ${name} = any;`),
 				].join("\n");
-				const current = fs.readFileSync(file, "utf8");
-				const marker = "export {};\n";
-				const index = current.indexOf(marker);
-				fs.writeFileSync(
-					file,
-					`${current.slice(0, index + marker.length)}${declarations}\n${current.slice(index + marker.length)}`,
-					"utf8",
-				);
+				fs.appendFileSync(file, `\n${declarations}\n`, "utf8");
+				const names = stubbedFiles.get(file) ?? new Set<string>();
+				for (const name of [...entry.values, ...entry.types]) {
+					names.add(name);
+				}
+				stubbedFiles.set(file, names);
 			}
 		}
-		return runTsc(configPath, tempDirectory).filter((diagnostic) => {
-			// Domain identifiers are stubbed as `any`, so generic callbacks infer unknown/never
-			// and property reads on those stub-derived values fail. Drop that cascade class;
-			// syntax errors, unresolved library names, wrong arities, and member misses stay.
-			const stubCascade = /unknown|never|void/u.test(diagnostic.message)
-				&& (diagnostic.code === "TS18046" || diagnostic.code === "TS2339" || diagnostic.code === "TS2345"
-					|| diagnostic.code === "TS2322" || diagnostic.code === "TS2571");
-			// Callback parameters over stubbed domain values infer implicit any; a callback
-			// whose input is a real library type infers its parameters and never reports TS7006.
-			const stubImplicitAny = diagnostic.code === "TS7006";
-			// A generic constraint written against a stubbed domain type fails before its real
-			// shape matters (e.g. `<States extends AnyMachineState>`).
-			const stubGenericConstraint = diagnostic.code === "TS2344" && /'States' does not satisfy/u.test(diagnostic.message);
-			return !stubCascade && !stubImplicitAny && !stubGenericConstraint;
+		const relatedStatements = new Map<string, StatementRange[]>();
+		for (const [file, stubNames] of stubbedFiles) {
+			const source = fs.readFileSync(file, "utf8");
+			const ranges = statementRanges(source);
+			const names = new Set<string>(stubNames);
+			let changed = true;
+			while (changed) {
+				changed = false;
+				for (const range of ranges) {
+					if (range.text.includes("declare var ") || range.text.includes("declare type ")) {
+						continue;
+					}
+					const matches = [...names].some((name) =>
+						new RegExp(`\\b${name.replace(/\$/gu, "\\$")}\\b`, "u").test(range.text)
+					);
+					if (!matches) {
+						continue;
+					}
+					for (const declared of range.declared) {
+						if (!names.has(declared)) {
+							names.add(declared);
+							changed = true;
+						}
+					}
+				}
+			}
+			relatedStatements.set(
+				file,
+				ranges.filter((range) =>
+					[...names].some((name) => new RegExp(`\\b${name.replace(/\$/gu, "\\$")}\\b`, "u").test(range.text))
+				),
+			);
+		}
+		return lastRun.diagnostics.filter((diagnostic) => {
+			if (diagnostic.code === "TS0000") {
+				return true;
+			}
+			const stubbed = stubbedFiles.has(diagnostic.file);
+			if (!stubbed) {
+				return true;
+			}
+			const cascade =
+				(diagnostic.code === "TS18046" || diagnostic.code === "TS2339"
+					|| diagnostic.code === "TS2345" || diagnostic.code === "TS2322" || diagnostic.code === "TS2571")
+					&& /unknown|never|void/u.test(diagnostic.message)
+				|| diagnostic.code === "TS7006"
+				|| (diagnostic.code === "TS2344" && /'States' does not satisfy/u.test(diagnostic.message));
+			if (!cascade) {
+				return true;
+			}
+			const ranges = relatedStatements.get(diagnostic.file) ?? [];
+			return !ranges.some((range) => diagnostic.line >= range.start && diagnostic.line <= range.end);
 		});
 	} finally {
 		fs.rmSync(tempDirectory, { recursive: true, force: true });

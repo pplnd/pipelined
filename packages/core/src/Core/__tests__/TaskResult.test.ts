@@ -771,6 +771,16 @@ test("struct: copies symbol-keyed fields and short-circuits on a symbol-keyed Er
 	expect(failing).toStrictEqual(Result.make.err("boom"));
 });
 
+test("struct: skips explicitly undefined optional fields", async () => {
+	const fields: { readonly name: Task.Result<string, string>; readonly avatar?: Task.Result<string, string>; } = {
+		name: Task.Result.make.ok("Alice"),
+		avatar: undefined,
+	};
+	const result = await Task.Result.struct(fields)();
+
+	expect(result).toStrictEqual(Result.make.ok({ name: "Alice" }));
+});
+
 // --- retry ---
 
 test("retry: returns Ok on first attempt without retrying", async () => {

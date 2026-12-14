@@ -445,6 +445,13 @@ test("compact: returns empty record when all values are None", () => {
 	expect(result).toStrictEqual({});
 });
 
+test("compact: ignores explicitly undefined optional fields", () => {
+	const fields: { readonly a: Maybe<number>; readonly b?: Maybe<string>; } = { a: Maybe.make.some(1), b: undefined };
+	const result = Rec.compact(fields);
+
+	expect(result).toStrictEqual({ a: 1 });
+});
+
 test("compact: returns all values when none are None", () => {
 	const result = Rec.compact({ a: Maybe.make.some(10), b: Maybe.make.some(20) });
 
@@ -699,6 +706,13 @@ test("sequence.Maybe: returns None if any is None", () => {
 	expect(result).toStrictEqual(Maybe.make.none());
 });
 
+test("sequence.Maybe: ignores explicitly undefined optional fields", () => {
+	const fields: { readonly a: Maybe<number>; readonly b?: Maybe<string>; } = { a: Maybe.make.some(1), b: undefined };
+	const result = Rec.sequence.Maybe(fields);
+
+	expect(result).toStrictEqual(Maybe.make.some({ a: 1 }));
+});
+
 test("traverse.Result: traverses record with Ok values", () => {
 	const result = pipe(
 		{ a: 1, b: 2 },
@@ -734,6 +748,16 @@ test("sequence.Result: returns Err if any is Err", () => {
 	const result = Rec.sequence.Result({ a: Result.make.ok(1), b: Result.make.err("oops") });
 
 	expect(result).toStrictEqual(Result.make.err("oops"));
+});
+
+test("sequence.Result: ignores explicitly undefined optional fields", () => {
+	const fields: { readonly a: Result<string, number>; readonly b?: Result<string, string>; } = {
+		a: Result.make.ok(1),
+		b: undefined,
+	};
+	const result = Rec.sequence.Result(fields);
+
+	expect(result).toStrictEqual(Result.make.ok({ a: 1 }));
 });
 
 // =============================================================================

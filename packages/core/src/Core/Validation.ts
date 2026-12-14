@@ -112,6 +112,14 @@ function apply<E2 = never, A = never>(
 
 type StructErrorOf<T> = T extends Validation.Failed<infer E> ? E : never;
 type StructValueOf<T> = T extends Validation.Passed<infer A> ? A : never;
+type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
+type StructOutput<T> = T extends unknown
+	? StructSimplify<
+		& { [K in keyof T as undefined extends T[K] ? never : K]: StructValueOf<T[K]>; }
+		& { [K in keyof T as undefined extends T[K] ? K : never]?: StructValueOf<NonNullable<T[K]>>; }
+	>
+	: never;
+type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 function makeKeyed<const Validators extends Record<PropertyKey, (value: any) => Validation<any, any>>>(
 	validators: Validators,
@@ -563,17 +571,21 @@ export const Validation = {
 	 * }); // Failed(["Name required", "Age must be >= 0"])
 	 * ```
 	 */
-	struct: <T extends { readonly [K in keyof T]: Validation<unknown, unknown>; }>(
-		fields: T,
-	): Validation<StructErrorOf<T[keyof T]>, { [K in keyof T]: StructValueOf<T[K]>; }> => {
-		type ErrUnion = StructErrorOf<T[keyof T]>;
-		type Out = { [K in keyof T]: StructValueOf<T[K]>; };
+	struct: <T extends object>(
+		fields: T extends readonly unknown[] ? never
+			: T & { readonly [K in keyof T]: Validation<unknown, unknown> | undefined; },
+	): Validation<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
+		type ErrUnion = StructErrorOf<StructFieldsOf<T>>;
+		type Out = StructOutput<T>;
 		const record = {} as Out;
 		const errors: ErrUnion[] = [];
 		const keys = Reflect.ownKeys(fields);
 		for (let i = 0; i < keys.length; i++) {
 			const key = keys[i];
-			const val = fields[key as keyof T];
+			const val = fields[key as keyof T] as Validation<unknown, unknown> | undefined;
+			if (val === undefined) {
+				continue;
+			}
 			if (isPassed(val)) {
 				record[key as keyof Out] = val.value as Out[keyof Out];
 			} else {

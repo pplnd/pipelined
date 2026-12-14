@@ -8,10 +8,10 @@ import process from "node:process";
 import { emitKeypressEvents } from "node:readline";
 import * as readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import { compareVersions, type ParsedVersion, parseVersion } from "./release-version.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PREFIX = "[release]";
-const SEMVER = /^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-(?<prerelease>[0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/u;
 const BUMP_KINDS = ["patch", "minor", "major"] as const;
 
 type BumpKind = (typeof BUMP_KINDS)[number];
@@ -21,13 +21,6 @@ interface Manifest {
 	readonly name: string;
 	readonly source: string;
 	readonly version: string;
-}
-
-interface ParsedVersion {
-	readonly major: number;
-	readonly minor: number;
-	readonly patch: number;
-	readonly prerelease: string | null;
 }
 
 interface KeypressEvent {
@@ -46,36 +39,6 @@ function fail(message: string): never {
 }
 
 const git = (...args: readonly string[]): string => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
-
-const parseVersion = (version: string): ParsedVersion | undefined => {
-	const groups = SEMVER.exec(version)?.groups;
-	if (groups === undefined) {
-		return undefined;
-	}
-	const { major, minor, patch, prerelease } = groups;
-	if (major === undefined || minor === undefined || patch === undefined) {
-		return undefined;
-	}
-	return { major: Number(major), minor: Number(minor), patch: Number(patch), prerelease: prerelease ?? null };
-};
-
-const compareVersions = (left: ParsedVersion, right: ParsedVersion): number => {
-	for (const part of ["major", "minor", "patch"] as const) {
-		if (left[part] !== right[part]) {
-			return left[part] < right[part] ? -1 : 1;
-		}
-	}
-	if (left.prerelease === right.prerelease) {
-		return 0;
-	}
-	if (left.prerelease === null) {
-		return 1;
-	}
-	if (right.prerelease === null) {
-		return -1;
-	}
-	return left.prerelease < right.prerelease ? -1 : 1;
-};
 
 const bumpVersion = (current: ParsedVersion, kind: BumpKind): string => {
 	if (kind === "major") {
@@ -329,4 +292,6 @@ const main = async (): Promise<void> => {
 	process.stdout.write(`${tag} is ready for release! You can push the changes now.\n`);
 };
 
-await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	await main();
+}

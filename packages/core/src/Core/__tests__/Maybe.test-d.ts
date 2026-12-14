@@ -379,3 +379,10 @@ test("negative: matchValue cases must be exhaustive", () => {
 	// @ts-expect-error Missing 'none' handler in matchValue cases
 	expectTypeOf(Maybe.matchValue(naturalUnion, { some: (value) => value })).toBeNumber();
 });
+
+test("struct: marks required fields that can be undefined as optional in the output", () => {
+	const avatar: Maybe<string> | undefined = constTruthyBool() ? Maybe.make.some("url") : undefined;
+	const structured = Maybe.struct({ avatar, name: Maybe.make.some("Alice") });
+
+	expectTypeOf(structured).toEqualTypeOf<Maybe<{ avatar?: string | undefined; name: string; }>>();
+});

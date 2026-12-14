@@ -76,6 +76,14 @@ const isSuccess = <E, A>(remoteData: RemoteData<E, A>): remoteData is RemoteData
 
 type StructErrorOf<T> = T extends RemoteData.Failure<infer E> ? E : never;
 type StructValueOf<T> = T extends RemoteData.Success<infer A> ? A : never;
+type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
+type StructOutput<T> = T extends unknown
+	? StructSimplify<
+		& { [K in keyof T as undefined extends T[K] ? never : K]: StructValueOf<T[K]>; }
+		& { [K in keyof T as undefined extends T[K] ? K : never]?: StructValueOf<NonNullable<T[K]>>; }
+	>
+	: never;
+type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 // =============================================================================
 // Public Export
@@ -312,20 +320,24 @@ export const RemoteData = {
 	 * }); // Loading
 	 * ```
 	 */
-	struct: <T extends { readonly [K in keyof T]: RemoteData<unknown, unknown>; }>(
-		fields: T,
-	): RemoteData<StructErrorOf<T[keyof T]>, { [K in keyof T]: StructValueOf<T[K]>; }> => {
-		type Out = { [K in keyof T]: StructValueOf<T[K]>; };
+	struct: <T extends object>(
+		fields: T extends readonly unknown[] ? never
+			: T & { readonly [K in keyof T]: RemoteData<unknown, unknown> | undefined; },
+	): RemoteData<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
+		type Out = StructOutput<T>;
 		const result = {} as Out;
 		const keys = Reflect.ownKeys(fields);
-		let failure: RemoteData.Failure<StructErrorOf<T[keyof T]>> | undefined;
+		let failure: RemoteData.Failure<StructErrorOf<StructFieldsOf<T>>> | undefined;
 		let loading = false;
 		let notAsked = false;
 		for (let i = 0; i < keys.length; i++) {
 			const key = keys[i];
-			const field = fields[key as keyof T];
+			const field = fields[key as keyof T] as RemoteData<unknown, unknown> | undefined;
+			if (field === undefined) {
+				continue;
+			}
 			if (isFailure(field)) {
-				failure = field as RemoteData.Failure<StructErrorOf<T[keyof T]>>;
+				failure = field as RemoteData.Failure<StructErrorOf<StructFieldsOf<T>>>;
 				break;
 			}
 			if (isSuccess(field)) {

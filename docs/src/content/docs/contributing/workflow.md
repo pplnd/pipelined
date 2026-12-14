@@ -112,7 +112,8 @@ as the placeholder version it creates for a brand-new package, so release versio
 
 To cut a release, a maintainer sets the version in the manifests that ship, commits, and pushes a
 `vX.Y.Z` tag. The publish workflow validates the tag, packs each workspace package, and stages them
-on npm with provenance: stable versions under `latest`, the react pre-release under `stage`. A
+on npm with provenance: stable versions under `latest`, and any prerelease version — a tag with a
+prerelease suffix, or the react/mcp `0.0.1-stage` history — under `stage` for every package. A
 maintainer then approves the staged packages with 2FA, approving `@pplnd/core` before `@pplnd/react`
 so the pre-release peer dependency resolves. Install the pre-release with
 `npm install @pplnd/react@stage`. Contributors do not edit version fields. Breaking API changes are

@@ -14,6 +14,15 @@ const makeFailedAll = <E>(errors: NonEmptyArr<E>): Task.Validation<E, never> =>
 	Task.make(CoreValidation.make.failedAll(errors));
 
 type TaskValidationErrOf<T> = T extends Task.Validation<infer E, unknown> ? E : never;
+type TaskValidationValueOf<T> = T extends Task.Validation<unknown, infer A> ? A : never;
+type TaskValidationFieldsOf<T> = T extends object ? T[keyof T] : never;
+type TaskValidationStructOutput<T> = T extends unknown
+	? StructSimplify<
+		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskValidationValueOf<T[K]>; }
+		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskValidationValueOf<NonNullable<T[K]>>; }
+	>
+	: never;
+type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 const matchTaskValidationCases =
 	<E, A, B>(cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; }) =>
@@ -404,21 +413,19 @@ export const TaskValidation = {
 	 * ```
 	 */
 	struct:
-		<T extends { readonly [K in keyof T]: Task.Validation<unknown, unknown>; }>(
-			fields: T,
-		): Task.Validation<
-			TaskValidationErrOf<T[keyof T]>,
-			{ [K in keyof T]: T[K] extends Task.Validation<unknown, infer A> ? A : never; }
-		> =>
+		<T extends object>(
+			fields: T extends readonly unknown[] ? never
+				: T & { readonly [K in keyof T]: Task.Validation<unknown, unknown> | undefined; },
+		): Task.Validation<TaskValidationErrOf<TaskValidationFieldsOf<T>>, TaskValidationStructOutput<T>> =>
 		(signal) =>
 			Deferred.from.Promise((() => {
-				type E = TaskValidationErrOf<T[keyof T]>;
-				type R = { [K in keyof T]: T[K] extends Task.Validation<unknown, infer A> ? A : never; };
-				const keys = Reflect.ownKeys(fields);
+				type E = TaskValidationErrOf<TaskValidationFieldsOf<T>>;
+				type R = TaskValidationStructOutput<T>;
+				const keys = Reflect.ownKeys(fields).filter((key) => (fields as Record<PropertyKey, unknown>)[key] !== undefined);
 				const len = keys.length;
 				const promises = new Array<Promise<Validation<unknown, unknown>>>(len);
 				for (let i = 0; i < len; i++) {
-					promises[i] = Deferred.to.Promise(fields[keys[i] as keyof T](signal));
+					promises[i] = Deferred.to.Promise((fields[keys[i] as keyof T] as Task.Validation<unknown, unknown>)(signal));
 				}
 				return Promise.all(promises).then((results) => {
 					const record = {} as R;

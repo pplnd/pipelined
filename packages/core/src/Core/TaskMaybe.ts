@@ -5,6 +5,14 @@ import { type Result, Result as CoreResult } from "./Result.ts";
 import { Task } from "./Task.ts";
 
 const makeSome = <A>(value: A): Task.Maybe<A> => Task.make(CoreMaybe.make.some(value));
+type TaskMaybeValueOf<T> = T extends Task.Maybe<infer A> ? A : never;
+type TaskMaybeStructOutput<T> = T extends unknown
+	? StructSimplify<
+		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskMaybeValueOf<T[K]>; }
+		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskMaybeValueOf<NonNullable<T[K]>>; }
+	>
+	: never;
+type StructSimplify<T> = { [K in keyof T]: T[K]; };
 const makeNone = <A = never>(): Task.Maybe<A> => Task.make(CoreMaybe.make.none());
 
 const mapTaskMaybe = <A, B>(transform: (value: A) => B) => (task: Task.Maybe<A>): Task.Maybe<B> =>
@@ -370,17 +378,17 @@ export const TaskMaybe = {
 	 * ```
 	 */
 	struct:
-		<T extends { readonly [K in keyof T]: Task.Maybe<unknown>; }>(
-			fields: T,
-		): Task.Maybe<{ [K in keyof T]: T[K] extends Task.Maybe<infer A> ? A : never; }> =>
+		<T extends object>(
+			fields: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: Task.Maybe<unknown> | undefined; },
+		): Task.Maybe<TaskMaybeStructOutput<T>> =>
 		(signal) =>
 			Deferred.from.Promise((() => {
-				type R = { [K in keyof T]: T[K] extends Task.Maybe<infer A> ? A : never; };
-				const keys = Reflect.ownKeys(fields);
+				type R = TaskMaybeStructOutput<T>;
+				const keys = Reflect.ownKeys(fields).filter((key) => (fields as Record<PropertyKey, unknown>)[key] !== undefined);
 				const len = keys.length;
 				const promises = new Array<Promise<Maybe<unknown>>>(len);
 				for (let i = 0; i < len; i++) {
-					promises[i] = Deferred.to.Promise(fields[keys[i] as keyof T](signal));
+					promises[i] = Deferred.to.Promise((fields[keys[i] as keyof T] as Task.Maybe<unknown>)(signal));
 				}
 				return Promise.all(promises).then((results) => {
 					const record = {} as R;

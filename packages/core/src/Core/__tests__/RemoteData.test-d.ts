@@ -376,3 +376,10 @@ test("negative: matchValue cases must be exhaustive", () => {
 	// @ts-expect-error Missing 'success' handler in matchValue cases
 	expectTypeOf(RemoteData.matchValue(data, { notAsked: () => 0, loading: () => 0, failure: (e) => e })).toBeNumber();
 });
+
+test("struct: marks required fields that can be undefined as optional in the output", () => {
+	const avatar: RemoteData<string, string> | undefined = constTruthyBool() ? RemoteData.make.success("url") : undefined;
+	const structured = RemoteData.struct({ avatar, name: RemoteData.make.success("Alice") });
+
+	expectTypeOf(structured).toEqualTypeOf<RemoteData<never, { avatar?: string | undefined; name: string; }>>();
+});

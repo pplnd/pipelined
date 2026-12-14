@@ -1167,3 +1167,151 @@ test("acquire: rollback of a failing composite skips when the scope was disposed
 
 	expect(Result.is.err(outcome)).toBe(true);
 });
+
+test("acquire: scope disposal drains the remaining finalizers after an in-progress rollback", async () => {
+	const events: string[] = [];
+	let finishSecondChild!: () => void;
+	const parent = Resource.make(Task.Result.make.ok("parent"), (value) =>
+		Task.tryCatch(() => {
+			events.push(`release:${value}`);
+			return Promise.resolve();
+		}, { onError: () => undefined }));
+	const firstChild = Resource.make(Task.Result.make.ok("first"), (value) =>
+		Task.tryCatch(() => {
+			events.push(`release:${value}`);
+			return Promise.resolve();
+		}, { onError: () => undefined }));
+	const middleChild = Resource.make(Task.Result.make.ok("middle"), (value) =>
+		Task.tryCatch(() => {
+			events.push(`release:${value}`);
+			return Promise.resolve();
+		}, { onError: () => undefined }));
+	const secondChild = Resource.make(Task.Result.make.ok("second"), (value) =>
+		Task.tryCatch(() => {
+			events.push(`start:${value}`);
+			return new Promise<void>((resolve) => {
+				finishSecondChild = () => {
+					events.push(`end:${value}`);
+					resolve();
+				};
+			});
+		}, { onError: () => undefined }));
+	const failing = Resource.make(Task.Result.make.err("boom"), () => Task.make(undefined));
+	const scope = Resource.Scope.make();
+	const parentOutcome = await Deferred.to.Promise(Resource.acquire(parent, scope));
+
+	expect(Result.is.ok(parentOutcome)).toBe(true);
+
+	const composite = Resource.acquire(Resource.all([firstChild, middleChild, secondChild, failing]), scope);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	let disposed = false;
+	const disposal = Deferred.to.Promise(scope.dispose()).then(() => {
+		disposed = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(disposed).toBe(false);
+	expect(events).toStrictEqual(["start:second"]);
+
+	finishSecondChild();
+	await disposal;
+	const outcome = await Deferred.to.Promise(composite);
+
+	expect(Result.is.err(outcome)).toBe(true);
+	expect(events).toStrictEqual(["start:second", "end:second", "release:middle", "release:first", "release:parent"]);
+});
+
+test("acquire: scope disposal waits for an in-progress rollback release to finish", async () => {
+	const events: string[] = [];
+	let finishChildRelease!: () => void;
+	const parent = Resource.make(Task.Result.make.ok("parent"), (value) =>
+		Task.tryCatch(() => {
+			events.push(`release:${value}`);
+			return Promise.resolve();
+		}, { onError: () => undefined }));
+	const child = Resource.make(Task.Result.make.ok("child"), (value) =>
+		Task.tryCatch(() => {
+			events.push(`start:${value}`);
+			return new Promise<void>((resolve) => {
+				finishChildRelease = () => {
+					events.push(`end:${value}`);
+					resolve();
+				};
+			});
+		}, { onError: () => undefined }));
+	const failing = Resource.make(Task.Result.make.err("boom"), () => Task.make(undefined));
+	const scope = Resource.Scope.make();
+	const parentOutcome = await Deferred.to.Promise(Resource.acquire(parent, scope));
+
+	expect(Result.is.ok(parentOutcome)).toBe(true);
+
+	const composite = Resource.acquire(Resource.all([child, failing]), scope);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	let disposed = false;
+	const disposal = Deferred.to.Promise(scope.dispose()).then(() => {
+		disposed = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(disposed).toBe(false);
+	expect(events).toStrictEqual(["start:child"]);
+
+	finishChildRelease();
+	await disposal;
+	const outcome = await Deferred.to.Promise(composite);
+
+	expect(Result.is.err(outcome)).toBe(true);
+	expect(events).toStrictEqual(["start:child", "end:child", "release:parent"]);
+});
+
+test("acquire: disposal triggered by a finalizer waits for the parent release", async () => {
+	const events: string[] = [];
+	const scope = Resource.Scope.make();
+	let releaseParent!: () => void;
+	const parent = Resource.make(
+		Task.Result.make.ok("parent"),
+		() => () =>
+			Deferred.from.Promise(new Promise<void>((resolve) => {
+				events.push("start:parent");
+				releaseParent = () => {
+					events.push("end:parent");
+					resolve();
+				};
+			})),
+	);
+	const child = Resource.make(Task.Result.make.ok("child"), () => () => {
+		events.push("start:child");
+		void scope.dispose();
+		events.push("end:child");
+		return Task.make(undefined)();
+	});
+	const failing = Resource.make(Task.Result.make.err("boom"), () => Task.make(undefined));
+	const parentOutcome = await Deferred.to.Promise(Resource.acquire(parent, scope));
+
+	expect(Result.is.ok(parentOutcome)).toBe(true);
+
+	const composite = Resource.acquire(Resource.all([child, failing]), scope);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(events).toStrictEqual(["start:child", "end:child", "start:parent"]);
+
+	let outerSettled = false;
+	const outer = Deferred.to.Promise(scope.dispose()).then(() => {
+		outerSettled = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(outerSettled).toBe(false);
+
+	releaseParent();
+	await outer;
+
+	expect(events).toStrictEqual(["start:child", "end:child", "start:parent", "end:parent"]);
+
+	const outcome = await Deferred.to.Promise(composite);
+
+	expect(Result.is.err(outcome)).toBe(true);
+});

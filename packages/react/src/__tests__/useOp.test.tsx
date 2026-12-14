@@ -1,6 +1,6 @@
 import { Deferred, Op, Result, Task } from "@pplnd/core";
 import { act, render, renderHook } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useLayoutEffect } from "react";
 import { expect, test } from "vitest";
 import { useOp } from "../useOp.ts";
 
@@ -219,4 +219,52 @@ test("useOp: binds a keyed manager's per-key state map", () => {
 	const { result } = renderHook(() => useOp(manager));
 
 	expect(result.current.state.size).toBe(0);
+});
+
+test("useOp: a reset between render and subscription is reflected after mounting", async () => {
+	const manager = Op.interpret(Op.make(() => Task.Result.make.ok(42)), { strategy: "once" });
+	await Deferred.to.Promise(manager.run());
+	let observed = "";
+	function Probe() {
+		const { state } = useOp(manager);
+		observed = state.kind;
+		useLayoutEffect(() => {
+			manager.reset();
+		}, []);
+		return null;
+	}
+	const { unmount } = render(<Probe />);
+
+	expect(observed).toBe("Idle");
+	expect(manager.state.kind).toBe("Idle");
+
+	unmount();
+});
+
+test("useOp: keyed state snapshots stay stable between transitions and update on each transition", async () => {
+	const load = deferredLoad();
+	const manager = Op.interpret(Op.make((_id: string) => load.task), {
+		strategy: "keyed",
+		keyBy: (id: string) => id,
+		perKey: "exclusive",
+	});
+	const first = manager.state;
+	const second = manager.state;
+
+	expect(first).toBe(second);
+
+	const pending = manager.run("a");
+	const duringPending = manager.state;
+
+	expect(duringPending).not.toBe(first);
+	expect(manager.state).toBe(duringPending);
+
+	await act(async () => {
+		load.resolve(7);
+		await Promise.resolve();
+	});
+
+	await expect(pending).resolves.toStrictEqual({ kind: "OpOk", value: 7 });
+	expect(manager.state).not.toBe(duringPending);
+	expect(manager.state.get("a")).toStrictEqual({ kind: "OpOk", value: 7 });
 });

@@ -386,6 +386,18 @@ const load = (fetch: (u: string) => Promise<Response>) => Deferred.from.Promise(
 	assert.deepEqual(findings, []);
 });
 
+test("analyze_usage: a method named fetch does not shadow the global fetch inside its body", () => {
+	const methodCode = `import { Deferred } from "@pplnd/core";
+class Loader {
+	fetch() { return Deferred.from.Promise(fetch("/")); }
+}`;
+	assert.deepEqual(findingsOf(analyzeUsage(methodCode, "ts")).map(({ code }) => code), ["PPLND012"]);
+
+	const objectCode = `import { Deferred } from "@pplnd/core";
+const loader = { fetch() { return Deferred.from.Promise(fetch("/")); } };`;
+	assert.deepEqual(findingsOf(analyzeUsage(objectCode, "ts")).map(({ code }) => code), ["PPLND012"]);
+});
+
 test("analyze_usage: an object method or catch binding does not leak to the enclosing block", () => {
 	const objectMethod = `import { Result } from "@pplnd/core";
 const h = { m() { const Result = 1; return Result; } };

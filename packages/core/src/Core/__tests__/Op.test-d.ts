@@ -262,6 +262,42 @@ test("interpret: infers strategy-specific state unions and manager run return ty
 	onceManager.run("wrong_type");
 });
 
+test("keyed states: Retrying is present only when a retry policy is configured", () => {
+	const retry: RetryPolicy<string> = RetryPolicy.constant({ attempts: 2, delay: Duration.milliseconds(10) });
+	const withoutRetry = Op.interpret(delayedOp, { strategy: "keyed", perKey: "exclusive" });
+
+	expectTypeOf(withoutRetry.state).toEqualTypeOf<ReadonlyMap<number, Op.KeyedExclusivePerKey<string, number>>>();
+	expectTypeOf<Extract<Op.KeyedExclusivePerKey<string, number>, Op.Retrying<string>>>().toBeNever();
+
+	const withRetry = Op.interpret(delayedOp, { strategy: "keyed", keyBy: (n: number) => n, retry });
+
+	expectTypeOf(withRetry.state).toEqualTypeOf<
+		ReadonlyMap<number, Op.KeyedExclusivePerKey<string, number> | Op.Retrying<string>>
+	>();
+
+	const optionalRetry: RetryPolicy<string> | undefined = constTruthyBool() ? retry : undefined;
+	const withOptionalRetry = Op.interpret(delayedOp, {
+		strategy: "keyed",
+		keyBy: (n: number) => n,
+		retry: optionalRetry,
+	});
+
+	expectTypeOf(withOptionalRetry.state).toEqualTypeOf<
+		ReadonlyMap<number, Op.KeyedExclusivePerKey<string, number> | Op.Retrying<string>>
+	>();
+
+	const restartableWithRetry = Op.interpret(delayedOp, {
+		strategy: "keyed",
+		keyBy: (n: number) => n,
+		perKey: "restartable",
+		retry,
+	});
+
+	expectTypeOf(restartableWithRetry.state).toEqualTypeOf<
+		ReadonlyMap<number, Op.KeyedRestartablePerKey<string, number> | Op.Retrying<string>>
+	>();
+});
+
 test("interpret options: widens state union with Retrying and widens error with timeout", () => {
 	const typedRetry: RetryPolicy<string> = RetryPolicy.constant({
 		attempts: 2,
@@ -700,4 +736,49 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 	const out = Op.Outcome.matchValue(outcome, { ok: (v) => v, err: (e) => e, nil: (r) => r });
 
 	expectTypeOf(out).toEqualTypeOf<number | "ERR_A" | Op.NilReason>();
+});
+
+test("keyed states: Retrying uses the operation error when retry and timeout are combined", () => {
+	const op = Op.make((id: string) =>
+		Task.Result.tryCatch(() => Promise.resolve(id), { onError: () => "Offline" as const })
+	);
+	const retry: RetryPolicy<"Offline"> = RetryPolicy.constant({
+		attempts: 2,
+		delay: Duration.milliseconds(10),
+		when: (error) => error === "Offline",
+	});
+	const timeout = TimeoutPolicy.after({ duration: Duration.milliseconds(50), onTimeout: () => "Timeout" as const });
+	const exclusive = Op.interpret(op, { strategy: "keyed", keyBy: (id: string) => id, retry, timeout });
+
+	expectTypeOf(exclusive.state).toEqualTypeOf<
+		ReadonlyMap<string, Op.KeyedExclusivePerKey<"Offline" | "Timeout", string> | Op.Retrying<"Offline">>
+	>();
+	expectTypeOf(exclusive.run("a")).toEqualTypeOf<
+		Deferred<Op.Ok<string> | Op.Err<"Offline" | "Timeout"> | Op.AbortedNil | Op.DroppedNil>
+	>();
+
+	const restartable = Op.interpret(op, {
+		strategy: "keyed",
+		keyBy: (id: string) => id,
+		perKey: "restartable",
+		retry,
+		timeout,
+	});
+
+	expectTypeOf(restartable.state).toEqualTypeOf<
+		ReadonlyMap<string, Op.KeyedRestartablePerKey<"Offline" | "Timeout", string> | Op.Retrying<"Offline">>
+	>();
+});
+
+test("keyed states: timeout alone adds the timeout error without Retrying", () => {
+	const op = Op.make((id: string) =>
+		Task.Result.tryCatch(() => Promise.resolve(id), { onError: () => "Offline" as const })
+	);
+	const timeout = TimeoutPolicy.after({ duration: Duration.milliseconds(50), onTimeout: () => "Timeout" as const });
+	const exclusive = Op.interpret(op, { strategy: "keyed", keyBy: (id: string) => id, timeout });
+
+	expectTypeOf(exclusive.state).toEqualTypeOf<
+		ReadonlyMap<string, Op.KeyedExclusivePerKey<"Offline" | "Timeout", string>>
+	>();
+	expectTypeOf<Extract<Op.KeyedExclusivePerKey<"Offline" | "Timeout", string>, Op.Retrying<"Offline">>>().toBeNever();
 });

@@ -527,7 +527,7 @@ test("subscribe: a listener never receives a stale state after a newer one was d
 	});
 });
 
-test("run: cadence grid tick fires immediately instead of ending the lifetime", async () => {
+test("run: cadence schedules the next attempt at the next grid boundary", async () => {
 	await withFakeTimers(async () => {
 		let calls = 0;
 		const supervisor = Supervisor.make(
@@ -542,17 +542,56 @@ test("run: cadence grid tick fires immediately instead of ending the lifetime", 
 		);
 
 		const lifetime = supervisor.run();
-		// First success settles synchronously with elapsed 0 — a grid boundary.
+
 		await vi.advanceTimersByTimeAsync(0);
 
-		expect(calls).toBeGreaterThanOrEqual(2);
+		expect(calls).toBe(1);
 
-		const settledEarly = await Promise.race([
-			lifetime.then(() => "settled"),
-			vi.advanceTimersByTimeAsync(0).then(() => "running"),
-		]);
+		await vi.advanceTimersByTimeAsync(49);
 
-		expect(settledEarly).toBe("running");
+		expect(calls).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(calls).toBe(2);
+
+		supervisor.abort();
+		await vi.advanceTimersByTimeAsync(0);
+
+		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+	});
+});
+
+test("run: cadence skips a tick missed during an overrun and resumes on the grid", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const task = Task.Result.tryCatch(() => {
+			calls++;
+			if (calls === 1) {
+				return new Promise<undefined>((resolve) => {
+					setTimeout(() => resolve(undefined), 75);
+				});
+			}
+			return Promise.resolve(undefined);
+		}, { onError: () => "boom" as const });
+		const supervisor = Supervisor.make(task, {
+			restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+			repeat: RepeatPolicy.cadence({ every: Duration.milliseconds(50) }),
+		});
+
+		const lifetime = supervisor.run();
+
+		await vi.advanceTimersByTimeAsync(75);
+
+		expect(calls).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(24);
+
+		expect(calls).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(calls).toBe(2);
 
 		supervisor.abort();
 		await vi.advanceTimersByTimeAsync(0);
@@ -647,4 +686,34 @@ test("run: a pre-aborted signal passed to a second run call stops the shared lif
 	controlled.settle(Result.make.ok(undefined));
 
 	await expect(first).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+});
+
+test("run: fractional jitter schedules one attempt per cadence boundary", async () => {
+	await withFakeTimers(async () => {
+		const random = vi.spyOn(Math, "random").mockReturnValue(0.217);
+		try {
+			const starts: number[] = [];
+			const t0 = Date.now();
+			const supervisor = Supervisor.make(
+				Task.Result.tryCatch(() => {
+					starts.push(Date.now() - t0);
+					return Promise.resolve(undefined);
+				}, { onError: () => "boom" as const }),
+				{
+					restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+					repeat: RepeatPolicy.cadence({ every: Duration.milliseconds(100), jitter: true }),
+				},
+			);
+			const lifetime = supervisor.run();
+
+			await vi.advanceTimersByTimeAsync(260);
+			supervisor.abort();
+			await vi.advanceTimersByTimeAsync(0);
+			await lifetime;
+
+			expect(starts).toStrictEqual([0, 22, 122, 222]);
+		} finally {
+			random.mockRestore();
+		}
+	});
 });

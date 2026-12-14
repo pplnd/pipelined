@@ -203,8 +203,8 @@ is honored at full length, including values longer than the platform's single-ti
 24.8 days, which are delivered by chaining timers; the environment delivers each repeat at or after
 its boundary. A non-finite, sub-millisecond, zero, or negative `every` schedules no repeat: the
 initial run still executes, and that once. Stopping the poll prevents future runs; the active run
-continues unless `abort` is called. For `keyed`, `abort()` aborts every key, and `abort(undefined)`
-(a forwarded optional key) does the same.
+continues unless `abort` is called. For `keyed`, `abort()` aborts every key, while `abort(key)`
+aborts only that key — including an `undefined` key when the key type allows it.
 
 The retry predicate, `onRetry` callback, timeout handler, key function, and subscribers must not
 throw. Subscriber callbacks run inside the manager's state transition, so a throw can skip the rest

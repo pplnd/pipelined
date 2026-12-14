@@ -321,4 +321,32 @@ test("server: a version filter hides a sibling package whose bundle version diff
 	const sibling = await client.callTool({ name: "get_api", arguments: { symbol: "useOp", package: "@pplnd/core" } });
 
 	assert.equal(errorShape.parse(sibling.structuredContent).error.availableIn, "@pplnd/react");
+
+	const searched = z.looseObject({
+		package: z.string(),
+		version: z.string(),
+		results: z.array(z.looseObject({ id: z.string(), package: z.string() })),
+	}).parse(
+		(await client.callTool({ name: "search", arguments: { query: "useOp", limit: 1, version: "2.0.0" } }))
+			.structuredContent,
+	);
+	assert.equal(searched.package, "@pplnd/react");
+	assert.equal(searched.version, "2.0.0");
+});
+
+test("server: implicit lookup consults only the available catalogs of a partial snapshot", async ({ onTestFinished }) => {
+	const coreOnly: Snapshot = { packages: snapshot.packages.filter((entry) => entry.package === corePackage) };
+	const client = await connect({ onTestFinished }, { kind: "http" }, coreOnly);
+	const searched = z.looseObject({
+		package: z.string(),
+		version: z.string(),
+		results: z.array(z.looseObject({ id: z.string(), package: z.string() })),
+	}).parse((await client.callTool({ name: "search", arguments: { query: "Result", limit: 1 } })).structuredContent);
+	assert.equal(searched.package, "@pplnd/core");
+	assert.equal(searched.results[0]?.package, "@pplnd/core");
+
+	const api = loose.parse(
+		(await client.callTool({ name: "get_api", arguments: { symbol: "Result" } })).structuredContent,
+	);
+	assert.equal(api.package, "@pplnd/core");
 });

@@ -54,6 +54,14 @@ const isErr = <E, A>(result: Result<E, A>): result is Result.Err<E> => result.ki
 
 type StructErrorOf<T> = T extends Result.Err<infer E> ? E : never;
 type StructValueOf<T> = T extends Result.Ok<infer A> ? A : never;
+type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
+type StructOutput<T> = T extends unknown
+	? StructSimplify<
+		& { [K in keyof T as undefined extends T[K] ? never : K]: StructValueOf<T[K]>; }
+		& { [K in keyof T as undefined extends T[K] ? K : never]?: StructValueOf<NonNullable<T[K]>>; }
+	>
+	: never;
+type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 // =============================================================================
 // Public Export
@@ -536,17 +544,20 @@ export const Result = {
 	 * }); // Ok({ name: "Alice", age: 30 })
 	 * ```
 	 */
-	struct: <T extends { readonly [K in keyof T]: Result<unknown, unknown>; }>(
-		fields: T,
-	): Result<StructErrorOf<T[keyof T]>, { [K in keyof T]: StructValueOf<T[K]>; }> => {
-		type Out = { [K in keyof T]: StructValueOf<T[K]>; };
+	struct: <T extends object>(
+		fields: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: Result<unknown, unknown> | undefined; },
+	): Result<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
+		type Out = StructOutput<T>;
 		const result = {} as Out;
 		const keys = Reflect.ownKeys(fields);
 		for (let i = 0; i < keys.length; i++) {
 			const key = keys[i];
-			const res = fields[key as keyof T];
+			const res = fields[key as keyof T] as Result<unknown, unknown> | undefined;
+			if (res === undefined) {
+				continue;
+			}
 			if (isErr(res)) {
-				return res as unknown as Result<StructErrorOf<T[keyof T]>, Out>;
+				return res as unknown as Result<StructErrorOf<StructFieldsOf<T>>, Out>;
 			}
 			result[key as keyof Out] = res.value as Out[keyof Out];
 		}

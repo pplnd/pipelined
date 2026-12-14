@@ -148,3 +148,25 @@ test("struct: accepts an interface-typed record of tasks", () => {
 
 	expectTypeOf(Task.Maybe.struct(fields)).toEqualTypeOf<Task.Maybe<{ readonly name: string; readonly age: number; }>>();
 });
+
+test("struct: preserves the success type of optional task fields and rejects arrays", () => {
+	interface Fields {
+		readonly name: Task.Maybe<string>;
+		readonly avatar?: Task.Maybe<string>;
+	}
+	const fields: Fields = { name: Task.Maybe.make.some("a") };
+
+	expectTypeOf(Task.Maybe.struct(fields)).toEqualTypeOf<
+		Task.Maybe<{ readonly name: string; readonly avatar?: string; }>
+	>();
+
+	// @ts-expect-error arrays are not records of tasks
+	Task.Maybe.struct([Task.Maybe.make.some("a")]);
+});
+
+test("struct: marks required task fields that can be undefined as optional in the output", () => {
+	const avatar: Task.Maybe<string> | undefined = constTruthyBool() ? Task.Maybe.make.some("url") : undefined;
+	const structured = Task.Maybe.struct({ avatar, name: Task.Maybe.make.some("Alice") });
+
+	expectTypeOf(structured).toEqualTypeOf<Task.Maybe<{ avatar?: string | undefined; name: string; }>>();
+});

@@ -425,3 +425,36 @@ test("negative: matchValue cases must be exhaustive", () => {
 	// @ts-expect-error Missing 'err' handler in matchValue cases
 	expectTypeOf(Result.matchValue(result, { ok: (value) => value })).toBeObject();
 });
+
+test("struct: marks required fields that can be undefined as optional in the output", () => {
+	const avatar: Result<string, string> | undefined = constTruthyBool() ? Result.make.ok("url") : undefined;
+	const structured = Result.struct({ avatar, name: Result.make.ok("Alice") });
+
+	expectTypeOf(structured).toEqualTypeOf<Result<never, { avatar?: string | undefined; name: string; }>>();
+});
+
+test("struct: union record inputs keep branch-specific values and errors", () => {
+	type Disjoint = { readonly email: Result<"bad-email", string>; } | { readonly age: Result<"bad-age", number>; };
+	const disjoint: Disjoint = constTruthyBool() ? { email: Result.make.ok("a@b.c") } : { age: Result.make.ok(42) };
+	const disjointResult = Result.struct(disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<
+		Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
+	>();
+
+	type Shared = { readonly shared: Result<"bad", string>; readonly email: Result<"bad-email", string>; } | {
+		readonly shared: Result<"bad", string>;
+		readonly age: Result<"bad-age", number>;
+	};
+	const shared: Shared = constTruthyBool()
+		? { shared: Result.make.ok("s"), email: Result.make.ok("e") }
+		: { shared: Result.make.ok("s"), age: Result.make.ok(1) };
+	const sharedResult = Result.struct(shared);
+
+	expectTypeOf(sharedResult).toEqualTypeOf<
+		Result<
+			"bad" | "bad-email" | "bad-age",
+			{ readonly shared: string; readonly email: string; } | { readonly shared: string; readonly age: number; }
+		>
+	>();
+});

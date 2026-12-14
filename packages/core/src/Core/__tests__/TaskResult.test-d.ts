@@ -368,3 +368,54 @@ test("struct: accepts an interface-typed record of tasks", () => {
 		Task.Result<string, { readonly name: string; readonly age: number; }>
 	>();
 });
+
+test("struct: preserves the success type of optional task fields, omitted or present", () => {
+	interface Fields {
+		readonly name: Task.Result<string, string>;
+		readonly avatar?: Task.Result<string, string>;
+	}
+	const fields: Fields = { name: Task.Result.make.ok("a") };
+	const structured = Task.Result.struct(fields);
+
+	expectTypeOf(structured).toEqualTypeOf<Task.Result<string, { readonly name: string; readonly avatar?: string; }>>();
+
+	// @ts-expect-error arrays are not records of tasks
+	Task.Result.struct([Task.Result.make.ok("a")]);
+});
+
+test("struct: marks required task fields that can be undefined as optional in the output", () => {
+	const avatar: Task.Result<string, string> | undefined = constTruthyBool() ? Task.Result.make.ok("url") : undefined;
+	const structured = Task.Result.struct({ avatar, name: Task.Result.make.ok("Alice") });
+
+	expectTypeOf(structured).toEqualTypeOf<Task.Result<string, { avatar?: string | undefined; name: string; }>>();
+});
+
+test("struct: union record inputs keep branch-specific values and errors", () => {
+	type Disjoint = { readonly email: Task.Result<"bad-email", string>; } | {
+		readonly age: Task.Result<"bad-age", number>;
+	};
+	const disjoint: Disjoint = constTruthyBool()
+		? { email: Task.Result.make.ok("a@b.c") }
+		: { age: Task.Result.make.ok(42) };
+	const disjointResult = Task.Result.struct(disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<
+		Task.Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
+	>();
+
+	type Shared = { readonly shared: Task.Result<"bad", string>; readonly email: Task.Result<"bad-email", string>; } | {
+		readonly shared: Task.Result<"bad", string>;
+		readonly age: Task.Result<"bad-age", number>;
+	};
+	const shared: Shared = constTruthyBool()
+		? { shared: Task.Result.make.ok("s"), email: Task.Result.make.ok("e") }
+		: { shared: Task.Result.make.ok("s"), age: Task.Result.make.ok(1) };
+	const sharedResult = Task.Result.struct(shared);
+
+	expectTypeOf(sharedResult).toEqualTypeOf<
+		Task.Result<
+			"bad" | "bad-email" | "bad-age",
+			{ readonly shared: string; readonly email: string; } | { readonly shared: string; readonly age: number; }
+		>
+	>();
+});

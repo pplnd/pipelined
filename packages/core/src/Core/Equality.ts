@@ -180,7 +180,10 @@ export const Equality = {
 			for (let i = 0; i < len; i++) {
 				const equality = equalities[i];
 				if (equality === undefined) {
-					return Object.is(first[i], second[i]);
+					if (!Object.is(first[i], second[i])) {
+						return false;
+					}
+					continue;
 				}
 				if (!equality(first[i], second[i])) {
 					return false;

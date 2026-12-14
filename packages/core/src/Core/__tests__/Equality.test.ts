@@ -210,4 +210,6 @@ test("tuple: falls back to Object.is for present positions beyond optional equal
 
 	expect(eq(["a", 1], ["a", 1])).toBe(true);
 	expect(eq(["a", 1], ["a", 2])).toBe(false);
+	expect(eq(["a", 1, "x"], ["a", 1, "x"])).toBe(true);
+	expect(eq(["a", 1, "x"], ["a", 1, "y"])).toBe(false);
 });

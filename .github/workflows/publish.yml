@@ -35,49 +35,27 @@ jobs:
           # Tag pushes carry their tag; manual dispatches name it explicitly so the pipeline
           # can publish an already-pushed tag without pushing it again.
           ref: ${{ inputs.tag || github.ref }}
+      # The planner runs from the workflow revision, not the checked-out release tree: a manual
+      # dispatch of an older tag predates scripts/release-plan.ts. Manifests still come from
+      # the release tree through RELEASE_ROOT.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha || github.sha }}
+          path: .workflow
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       # @pplnd/core carries the release version, so the tag must match it exactly. @pplnd/react
       # and @pplnd/mcp start their published history at the 0.0.1-stage pre-release and adopt
       # the tag version when they join the stable line — mcp shares the line because its
       # documentation snapshot describes the exact core and react APIs of that release. The
-      # root manifest is private and versionless on purpose.
+      # root manifest is private and versionless on purpose. A tag with a prerelease suffix
+      # stages every package under the `stage` dist-tag instead of `latest`.
       - name: Resolve release plan
         id: plan
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const tag = process.env.TAG.replace(/^v/, "");
-            const read = (path) => JSON.parse(fs.readFileSync(path, "utf8"));
-            const core = read("packages/core/package.json");
-            const react = read("packages/react/package.json");
-            const mcp = read("packages/mcp/package.json");
-            const preRelease = "0.0.1-stage";
-            const errors = [];
-            if (core.version !== tag) {
-              errors.push(`packages/core/package.json has version ${core.version}; the tag says ${tag}`);
-            }
-            if (react.version !== tag && react.version !== preRelease) {
-              errors.push(`packages/react/package.json has version ${react.version}; expected ${tag} or ${preRelease}`);
-            }
-            if (mcp.version !== tag && mcp.version !== preRelease) {
-              errors.push(`packages/mcp/package.json has version ${mcp.version}; expected ${tag} or ${preRelease}`);
-            }
-            if (errors.length > 0) {
-              for (const error of errors) console.error(error);
-              process.exit(1);
-            }
-            const channel = (version) => (version === tag ? "latest" : "stage");
-            console.log(`@pplnd/core@${core.version} -> latest`);
-            console.log(`@pplnd/react@${react.version} -> ${channel(react.version)}`);
-            console.log(`@pplnd/mcp@${mcp.version} -> ${channel(mcp.version)}`);
-            fs.appendFileSync(
-              process.env.GITHUB_OUTPUT,
-              `core_version=${core.version}\nreact_channel=${channel(react.version)}\nreact_version=${react.version}\nmcp_channel=${channel(mcp.version)}\nmcp_version=${mcp.version}\n`,
-            );
-          '
+          RELEASE_ROOT: ${{ github.workspace }}
+        run: node .workflow/scripts/release-plan.ts
 
       - name: Get pnpm store directory
         shell: bash
@@ -109,6 +87,7 @@ jobs:
       # picks them up.
       - name: Stage packages on npm registry
         env:
+          CORE_CHANNEL: ${{ steps.plan.outputs.core_channel }}
           CORE_VERSION: ${{ steps.plan.outputs.core_version }}
           REACT_CHANNEL: ${{ steps.plan.outputs.react_channel }}
           REACT_VERSION: ${{ steps.plan.outputs.react_version }}
@@ -123,13 +102,14 @@ jobs:
               npm stage publish "$tarball" --provenance --access public --tag "$tag"
             fi
           }
-          stage_if_new @pplnd/core "$GITHUB_WORKSPACE"/artifacts/pplnd-core-*.tgz "$CORE_VERSION" latest
+          stage_if_new @pplnd/core "$GITHUB_WORKSPACE"/artifacts/pplnd-core-*.tgz "$CORE_VERSION" "$CORE_CHANNEL"
           stage_if_new @pplnd/react "$GITHUB_WORKSPACE"/artifacts/pplnd-react-*.tgz "$REACT_VERSION" "$REACT_CHANNEL"
           stage_if_new @pplnd/mcp "$GITHUB_WORKSPACE"/artifacts/pplnd-mcp-*.tgz "$MCP_VERSION" "$MCP_CHANNEL"
 
       - name: Output staging summary
         if: success()
         env:
+          CORE_CHANNEL: ${{ steps.plan.outputs.core_channel }}
           REACT_CHANNEL: ${{ steps.plan.outputs.react_channel }}
           MCP_CHANNEL: ${{ steps.plan.outputs.mcp_channel }}
         run: |
@@ -142,7 +122,7 @@ jobs:
               channel === "stage"
                 ? `- \`${pkg.name}@${pkg.version}\` (stage; skipped if already published)`
                 : `- \`${pkg.name}@${pkg.version}\` (latest)`;
-            const rows = [row(core, "latest"), row(react, process.env.REACT_CHANNEL), row(mcp, process.env.MCP_CHANNEL)];
+            const rows = [row(core, process.env.CORE_CHANNEL), row(react, process.env.REACT_CHANNEL), row(mcp, process.env.MCP_CHANNEL)];
             const summary = [
               "### 📦 npm Staged Release",
               "",

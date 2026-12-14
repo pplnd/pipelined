@@ -27,6 +27,46 @@ const numberOrd: Ordering<number> = (first, second) => {
 };
 const dateOrd: Ordering<Date> = (first, second) => numberOrd(first.getTime(), second.getTime());
 
+const fallbackRank = (value: unknown): number => {
+	if (value === undefined) { return 0; }
+	if (value === null) { return 1; }
+	const type = typeof value;
+	if (type === "number") { return 2; }
+	if (type === "bigint") { return 3; }
+	if (type === "string") { return 4; }
+	if (type === "boolean") { return 5; }
+	return 6;
+};
+
+const fallbackOrdering = (left: unknown, right: unknown): number | undefined => {
+	if (Object.is(left, right)) {
+		return undefined;
+	}
+	const leftRank = fallbackRank(left);
+	const rightRank = fallbackRank(right);
+	if (leftRank !== rightRank) {
+		return leftRank < rightRank ? -1 : 1;
+	}
+	if (leftRank === 2) {
+		const first = left as number;
+		const second = right as number;
+		if (Number.isNaN(first)) { return 1; }
+		if (Number.isNaN(second)) { return -1; }
+		if (first < second) { return -1; }
+		return first > second ? 1 : undefined;
+	}
+	if (leftRank === 3) {
+		return (left as bigint) < (right as bigint) ? -1 : 1;
+	}
+	if (leftRank === 4) {
+		return (left as string) < (right as string) ? -1 : 1;
+	}
+	if (leftRank === 5) {
+		return left ? 1 : -1;
+	}
+	return undefined;
+};
+
 export const Ordering = {
 	/**
 	 * Alphabetical ordering for strings.
@@ -137,6 +177,10 @@ export const Ordering = {
 	/**
 	 * Derives a lexicographical tuple ordering from positional `Ordering` comparators.
 	 *
+	 * Positions without a supplied comparator use a type-precedence fallback:
+	 * `undefined < null < number < bigint < string < boolean < other`, with `NaN` after
+	 * valid numbers. Equal fallback positions continue to the next position.
+	 *
 	 * @see {@link Ordering.byFields} for ordering homogenous values with multiple comparators.
 	 *
 	 * @example
@@ -154,7 +198,10 @@ export const Ordering = {
 			for (let i = 0; i < len; i++) {
 				const ordering = orderings[i];
 				if (ordering === undefined) {
-					if (first[i] !== second[i]) { return first[i]! < second[i]! ? -1 : 1; }
+					const fallback = fallbackOrdering(first[i], second[i]);
+					if (fallback !== undefined) {
+						return fallback;
+					}
 					continue;
 				}
 				const res = ordering(first[i], second[i]);

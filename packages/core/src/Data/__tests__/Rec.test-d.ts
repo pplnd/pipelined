@@ -230,3 +230,70 @@ test("compact and sequence: interface records of Maybe/Result preserve value ext
 		Maybe<Readonly<Record<string, { readonly name: string; } | number>>>
 	>();
 });
+
+test("compact and sequence: accept optional wrapper fields", () => {
+	interface OptionalMaybeFields {
+		readonly name: Maybe<string>;
+		readonly email?: Maybe<string>;
+	}
+	const maybeFields: OptionalMaybeFields = { name: Maybe.make.some("Alice") };
+
+	expectTypeOf(Rec.compact(maybeFields)).toEqualTypeOf<Readonly<Record<string, string>>>();
+	expectTypeOf(Rec.sequence.Maybe(maybeFields)).toEqualTypeOf<Maybe<Readonly<Record<string, string>>>>();
+
+	interface OptionalResultFields {
+		readonly name: Result<string, string>;
+		readonly email?: Result<boolean, string>;
+	}
+	const resultFields: OptionalResultFields = { name: Result.make.ok("Alice") };
+
+	expectTypeOf(Rec.sequence.Result(resultFields)).toEqualTypeOf<
+		Result<string | boolean, Readonly<Record<string, string>>>
+	>();
+});
+
+test("compact and sequence: reject unwrapped fields and arrays", () => {
+	expectTypeOf(Rec.compact({ name: Maybe.make.some("Alice") })).toEqualTypeOf<Readonly<Record<string, string>>>();
+
+	// @ts-expect-error mixed record includes a raw string field
+	Rec.compact({ name: Maybe.make.some("Alice"), email: "a@b.c" });
+	// @ts-expect-error mixed record includes a raw string field
+	Rec.sequence.Maybe({ name: Maybe.make.some("Alice"), email: "a@b.c" });
+	// @ts-expect-error mixed record includes a raw string field
+	Rec.sequence.Result({ name: Result.make.ok("Alice"), email: "a@b.c" });
+	// @ts-expect-error arrays are not records
+	Rec.compact([Maybe.make.some("Alice")]);
+	// @ts-expect-error arrays are not records
+	Rec.sequence.Maybe([Maybe.make.some("Alice")]);
+	// @ts-expect-error arrays are not records
+	Rec.sequence.Result([Result.make.ok("Alice")]);
+});
+
+test("compact and sequence: union records preserve every branch's fields", () => {
+	type ResultFields = { readonly email: Result<"bad-email", string>; } | { readonly age: Result<"bad-age", number>; };
+	const fields: ResultFields = constTruthyBool() ? { email: Result.make.ok("a") } : { age: Result.make.ok(1) };
+	const sequenced = Rec.sequence.Result(fields);
+
+	expectTypeOf(sequenced).toEqualTypeOf<Result<"bad-email" | "bad-age", Readonly<Record<string, string | number>>>>();
+
+	type MaybeFields = { readonly email: Maybe<string>; } | { readonly age: Maybe<number>; };
+	const maybeFields: MaybeFields = constTruthyBool() ? { email: Maybe.make.some("a") } : { age: Maybe.make.some(1) };
+	const compacted = Rec.compact(maybeFields);
+
+	expectTypeOf(compacted).toEqualTypeOf<Readonly<Record<string, string | number>>>();
+});
+
+test("sequence and compact: union records with shared and branch-specific keys keep shared fields", () => {
+	type ResultFields = { readonly shared: Result<"bad", string>; readonly email: Result<"bad-email", string>; } | {
+		readonly shared: Result<"bad", string>;
+		readonly age: Result<"bad-age", number>;
+	};
+	const fields: ResultFields = constTruthyBool()
+		? { shared: Result.make.ok("s"), email: Result.make.ok("e") }
+		: { shared: Result.make.ok("s"), age: Result.make.ok(1) };
+	const sequenced = Rec.sequence.Result(fields);
+
+	expectTypeOf(sequenced).toEqualTypeOf<
+		Result<"bad" | "bad-email" | "bad-age", Readonly<Record<string, string | number>>>
+	>();
+});

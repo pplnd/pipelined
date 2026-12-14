@@ -9,7 +9,7 @@ dist/
 
 .astro/
 
-api/
+docs/src/content/docs/api/
 
 docs/public/typedoc.json
 

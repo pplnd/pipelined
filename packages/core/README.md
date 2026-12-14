@@ -24,8 +24,8 @@ work reads top to bottom in a `pipe`.
 
 <!-- BUNDLE_OVERVIEW:START -->
 
-It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.00 kB
-gzipped for individual modules and 29.49 kB for the entire package.
+It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.03 kB
+gzipped for individual modules and 29.94 kB for the entire package.
 
 <!-- BUNDLE_OVERVIEW:END -->
 
@@ -342,18 +342,18 @@ These measurements include each listed import and its dependencies, minified and
 | `Brand`          | **27 B**           |
 | `Duration`       | **150 B**          |
 | `RetryPolicy`    | **536 B**          |
-| `RepeatPolicy`   | **396 B**          |
+| `RepeatPolicy`   | **435 B**          |
 | `TimeoutPolicy`  | **50 B**           |
-| `Maybe`          | **1.61 kB**        |
-| `Result`         | **1.61 kB**        |
-| `Validation`     | **1.61 kB**        |
-| `RemoteData`     | **2.08 kB**        |
-| `These`          | **2.05 kB**        |
-| `Equality`       | **334 B**          |
-| `Ordering`       | **319 B**          |
+| `Maybe`          | **1.63 kB**        |
+| `Result`         | **1.63 kB**        |
+| `Validation`     | **1.63 kB**        |
+| `RemoteData`     | **2.09 kB**        |
+| `These`          | **2.07 kB**        |
+| `Equality`       | **340 B**          |
+| `Ordering`       | **471 B**          |
 | `Predicate`      | **195 B**          |
-| `Refinement`     | **1.68 kB**        |
-| `Combinable`     | **1.86 kB**        |
+| `Refinement`     | **1.70 kB**        |
+| `Combinable`     | **1.88 kB**        |
 | `Pair`           | **144 B**          |
 | `State`          | **229 B**          |
 | `Reader`         | **153 B**          |
@@ -362,28 +362,28 @@ These measurements include each listed import and its dependencies, minified and
 | `Logged`         | **310 B**          |
 | `Machine`        | **2.42 kB**        |
 | `EventBus`       | **1.62 kB**        |
-| `Batcher`        | **3.19 kB**        |
-| `Cache`          | **2.50 kB**        |
-| `CircuitBreaker` | **2.94 kB**        |
-| `RateLimiter`    | **2.63 kB**        |
-| `Resource`       | **2.48 kB**        |
-| `Pool`           | **3.24 kB**        |
-| `Graph`          | **2.84 kB**        |
-| `Task`           | **4.97 kB**        |
-| `Transaction`    | **2.67 kB**        |
+| `Batcher`        | **3.20 kB**        |
+| `Cache`          | **2.51 kB**        |
+| `CircuitBreaker` | **2.95 kB**        |
+| `RateLimiter`    | **2.64 kB**        |
+| `Resource`       | **2.61 kB**        |
+| `Pool`           | **3.32 kB**        |
+| `Graph`          | **2.85 kB**        |
+| `Task`           | **4.99 kB**        |
+| `Transaction`    | **2.69 kB**        |
 | `Op`             | **6.76 kB**        |
-| `Supervisor`     | **2.92 kB**        |
-| `Optional`       | **1.92 kB**        |
+| `Supervisor`     | **2.93 kB**        |
+| `Optional`       | **1.94 kB**        |
 | `Lens`           | **233 B**          |
-| `Arr`            | **7.00 kB**        |
-| `Rec`            | **3.36 kB**        |
-| `Dict`           | **2.53 kB**        |
-| `Uniq`           | **2.10 kB**        |
-| `Str`            | **2.51 kB**        |
-| `Num`            | **2.14 kB**        |
-| `BigNum`         | **1.95 kB**        |
-| `Bool`           | **1.93 kB**        |
-| `Json`           | **1.79 kB**        |
+| `Arr`            | **7.03 kB**        |
+| `Rec`            | **3.40 kB**        |
+| `Dict`           | **2.54 kB**        |
+| `Uniq`           | **2.12 kB**        |
+| `Str`            | **2.52 kB**        |
+| `Num`            | **2.16 kB**        |
+| `BigNum`         | **1.97 kB**        |
+| `Bool`           | **1.95 kB**        |
+| `Json`           | **1.81 kB**        |
 
 <!-- BUNDLE_TABLE:END -->
 

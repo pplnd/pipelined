@@ -218,3 +218,75 @@ test("tuple: orders extra present positions when orderings are shorter", () => {
 	expect(ord(["a", 1, 2], ["a", 1, 2])).toBe(0);
 	expect(ord(["a", 2], ["a", 1])).toBeGreaterThan(0);
 });
+
+test("tuple: fallback is antisymmetric for missing values and NaN", () => {
+	type OptionalPair = readonly [string, number?];
+	const ord = Ordering.tuple<OptionalPair>(Ordering.string);
+
+	const forward = ord(["a", undefined], ["a", 2]);
+	const backward = ord(["a", 2], ["a", undefined]);
+
+	expect(Math.sign(forward)).toBe(-Math.sign(backward));
+	expect(forward).toBeLessThan(0);
+	expect(ord(["a", Number.NaN], ["a", 2])).toBeGreaterThan(0);
+	expect(ord(["a", 2], ["a", Number.NaN])).toBeLessThan(0);
+	expect(ord(["a", Number.NaN], ["a", Number.NaN])).toBe(0);
+
+	type StringPair = readonly [string, string?];
+	const stringOrd = Ordering.tuple<StringPair>(Ordering.string);
+
+	expect(stringOrd(["a", "x"], ["a", "y"])).toBeLessThan(0);
+	expect(stringOrd(["a", "y"], ["a", "x"])).toBeGreaterThan(0);
+	expect(stringOrd(["a", "x"], ["a", "x"])).toBe(0);
+
+	const pairA = { value: 1 };
+	const pairB = { value: 2 };
+	type UnknownPair = readonly [string, unknown?];
+	const unknownOrd = Ordering.tuple<UnknownPair>(Ordering.string);
+
+	expect(unknownOrd(["a", pairA], ["a", pairB])).toBe(0);
+
+	type Mixed = readonly [string, unknown?];
+	const mixedOrd = Ordering.tuple<Mixed>(Ordering.string);
+
+	expect(mixedOrd(["a", null], ["a", 1])).toBeLessThan(0);
+	expect(mixedOrd(["a", 1], ["a", null])).toBeGreaterThan(0);
+	expect(mixedOrd(["a", 1n], ["a", 2n])).toBeLessThan(0);
+	expect(mixedOrd(["a", 2n], ["a", 1n])).toBeGreaterThan(0);
+	expect(mixedOrd(["a", false], ["a", true])).toBeLessThan(0);
+	expect(mixedOrd(["a", true], ["a", false])).toBeGreaterThan(0);
+	expect(mixedOrd(["a", undefined], ["a", null])).toBeLessThan(0);
+});
+
+test("tuple: fallback gives mixed domains a consistent type precedence", () => {
+	type Mixed = readonly [string, (number | string)?];
+	const ord = Ordering.tuple<Mixed>(Ordering.string);
+	const strings = ["x", "10"] as const;
+	const two = ["x", "2"] as const;
+	const three = ["x", 3] as const;
+
+	expect(ord(strings, two)).toBeLessThan(0);
+	expect(ord(two, three)).toBeGreaterThan(0);
+	expect(ord(three, strings)).toBeLessThan(0);
+
+	const values: Array<readonly [string, number | string]> = [["x", 3], ["x", "2"], ["x", "10"]];
+	const sorted = values.toSorted((left, right) => ord(left, right));
+
+	expect(sorted).toStrictEqual([["x", 3], ["x", "10"], ["x", "2"]]);
+});
+
+test("tuple: fallback continues after a signed-zero tie to later fields", () => {
+	type Pair = readonly [string, number, number?];
+	const ord = Ordering.tuple<Pair>(Ordering.string, Ordering.number);
+
+	expect(ord(["x", 0, 1], ["x", -0, 2])).toBeLessThan(0);
+	expect(ord(["x", -0, 1], ["x", 0, 2])).toBeLessThan(0);
+});
+
+test("tuple: fallback continues past signed-zero ties using only the supplied comparators", () => {
+	type OptionalTail = readonly [string, number?, number?];
+	const ord = Ordering.tuple<OptionalTail>(Ordering.string);
+
+	expect(ord(["x", 0, 1], ["x", -0, 2])).toBeLessThan(0);
+	expect(ord(["x", -0, 1], ["x", 0, 2])).toBeLessThan(0);
+});

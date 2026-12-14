@@ -349,9 +349,9 @@ export namespace Op {
 		| AbortedNil
 		| DroppedNil;
 	/** The state of one key under `perKey: "exclusive"`. */
-	export type KeyedExclusivePerKey<E, A> = Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	export type KeyedExclusivePerKey<E, A> = Pending | Ok<A> | Err<E> | AbortedNil | DroppedNil;
 	/** The state of one key under `perKey: "restartable"`. */
-	export type KeyedRestartablePerKey<E, A> = Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | ReplacedNil;
+	export type KeyedRestartablePerKey<E, A> = Pending | Ok<A> | Err<E> | AbortedNil | ReplacedNil;
 
 	/**
 	 * Execution strategy for `Op.interpret`.
@@ -415,9 +415,9 @@ type ConcurrentStates<E, A, O> =
 	| (Extract<OverflowOf<O>, "queue"> extends never ? never : Op.ConcurrentQueueState<E, A>)
 	| (Extract<OverflowOf<O>, "drop" | undefined> extends never ? never : Op.ConcurrentDropState<E, A>);
 
-type KeyedPerKeyStates<E, A, O> =
-	| (Extract<PerKeyOf<O>, "restartable"> extends never ? never : Op.KeyedRestartablePerKey<E, A>)
-	| (Extract<PerKeyOf<O>, "exclusive" | undefined> extends never ? never : Op.KeyedExclusivePerKey<E, A>)
+type KeyedPerKeyStates<E, C, A, O> =
+	| (Extract<PerKeyOf<O>, "restartable"> extends never ? never : Op.KeyedRestartablePerKey<C, A>)
+	| (Extract<PerKeyOf<O>, "exclusive" | undefined> extends never ? never : Op.KeyedExclusivePerKey<C, A>)
 	| MaybeRetry<E, O>;
 
 type OptionValue<O, K extends PropertyKey> = K extends keyof O ? O[K] : never;
@@ -446,7 +446,7 @@ type DispatchStrategy<Args extends readonly unknown[], E, A, O> = O extends { st
 	: O extends { strategy: "concurrent"; }
 		? Op.Manager<Args, CombinedError<E, O>, A, ConcurrentStates<CombinedError<E, O>, A, O> | MaybeRetry<E, O>>
 	: O extends { strategy: "keyed"; }
-		? Op.KeyedManager<Args, KeyType<Args, O>, CombinedError<E, O>, KeyedPerKeyStates<CombinedError<E, O>, A, O>>
+		? Op.KeyedManager<Args, KeyType<Args, O>, CombinedError<E, O>, KeyedPerKeyStates<E, CombinedError<E, O>, A, O>>
 	: O extends { strategy: "once"; }
 		? Op.Manager<Args, CombinedError<E, O>, A, Op.OnceState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
 	: O extends { strategy: "restartable"; }

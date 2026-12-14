@@ -278,7 +278,7 @@
 			"name": "Cache",
 			"import": "{ Cache }",
 			"path": "dist/index.mjs",
-			"limit": "2.5 KB",
+			"limit": "3 KB",
 			"gzip": true
 		},
 		{
@@ -334,7 +334,7 @@
 			"name": "Ordering",
 			"import": "{ Ordering }",
 			"path": "dist/index.mjs",
-			"limit": "350 B",
+			"limit": "500 B",
 			"gzip": true
 		},
 		{

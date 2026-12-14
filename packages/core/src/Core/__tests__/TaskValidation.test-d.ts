@@ -204,3 +204,27 @@ test("struct: accepts an interface-typed record of tasks", () => {
 		Task.Validation<string, { readonly name: string; readonly age: number; }>
 	>();
 });
+
+test("struct: preserves the success type of optional task fields and rejects arrays", () => {
+	interface Fields {
+		readonly name: Task.Validation<string, string>;
+		readonly avatar?: Task.Validation<string, string>;
+	}
+	const fields: Fields = { name: Task.Validation.make.passed("a") };
+
+	expectTypeOf(Task.Validation.struct(fields)).toEqualTypeOf<
+		Task.Validation<string, { readonly name: string; readonly avatar?: string; }>
+	>();
+
+	// @ts-expect-error arrays are not records of tasks
+	Task.Validation.struct([Task.Validation.make.passed("a")]);
+});
+
+test("struct: marks required task fields that can be undefined as optional in the output", () => {
+	const avatar: Task.Validation<string, string> | undefined = constTruthyBool()
+		? Task.Validation.make.passed("url")
+		: undefined;
+	const structured = Task.Validation.struct({ avatar, name: Task.Validation.make.passed("Alice") });
+
+	expectTypeOf(structured).toEqualTypeOf<Task.Validation<string, { avatar?: string | undefined; name: string; }>>();
+});

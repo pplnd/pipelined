@@ -796,6 +796,16 @@ test("struct: ignores inherited prototype properties", () => {
 	expect(res).toStrictEqual(Validation.make.passed({ a: 1 }));
 });
 
+test("struct: skips explicitly undefined optional fields", () => {
+	const fields: { readonly a: Validation<string, number>; readonly b?: Validation<string, string>; } = {
+		a: Validation.make.passed(1),
+		b: undefined,
+	};
+	const res = Validation.struct(fields);
+
+	expect(res).toStrictEqual(Validation.make.passed({ a: 1 }));
+});
+
 test("struct: returns passed({}) when given an empty object", () => {
 	const res = Validation.struct({});
 

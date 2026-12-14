@@ -189,9 +189,9 @@ export const These = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe(These.make.first(5), These.mapFirst(n => n * 2));           // First(10)
-	 * pipe(These.make.both(5, "warn"), These.mapFirst(n => n * 2));    // Both(10, "warn")
-	 * pipe(These.make.second("warn"), These.mapFirst(n => n * 2));     // Second("warn")
+	 * pipe(These.make.first(5), These.mapFirst((n: number) => n * 2));           // First(10)
+	 * pipe(These.make.both(5, "warn"), These.mapFirst((n: number) => n * 2));    // Both(10, "warn")
+	 * pipe(These.make.second("warn"), These.mapFirst((n: number) => n * 2));     // Second("warn")
 	 * ```
 	 */
 	mapFirst: <A, C>(transform: (first: A) => C) => <B = never>(these: These<A, B>): These<C, B> => {

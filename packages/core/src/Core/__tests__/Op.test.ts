@@ -1798,19 +1798,25 @@ test("interpret: keyed exclusive abort cancels all keys", async () => {
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
-test("interpret: keyed abort(undefined) aborts every key like a zero-argument abort", async () => {
-	const manager = Op.interpret(delayedOp(50), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
-	const p1 = manager.run(1);
-	const p2 = manager.run(2);
-	manager.abort(undefined); // forwarded optional key: aborts every key
+test("interpret: keyed abort(undefined) targets the undefined key, not every key", async () => {
+	const op = Op.make((key: string | undefined) =>
+		Task.Result.tryCatch(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 30));
+			return key ?? "default";
+		}, { onError: String })
+	);
+	const manager = Op.interpret(op, { strategy: "keyed", perKey: "exclusive" });
+	const defaultKey = manager.run(undefined);
+	const named = manager.run("named");
+	manager.abort(undefined);
 
-	await expect(p1).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
-	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	await expect(defaultKey).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	await expect(named).resolves.toStrictEqual({ kind: "OpOk", value: "named" });
 
-	const p3 = manager.run(3);
+	const second = manager.run("second");
 	manager.abort(); // zero arguments: aborts every key
 
-	await expect(p3).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	await expect(second).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
 test("interpret: keyed exclusive abort on inactive key is a no-op", async () => {
@@ -3950,4 +3956,39 @@ test("subscribe: a keyed manager abort from a Pending subscriber delivers no sta
 
 	expect(outcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(seenByLater.at(-1)).toBe("OpNil");
+});
+
+test("interpret: keyed retry and timeout emit Retrying and settle with the timeout error", async () => {
+	let calls = 0;
+	const op = Op.make((_input: string) =>
+		Task.Result.tryCatch(() => {
+			calls++;
+			return new Promise<string>((_, reject) => {
+				setTimeout(() => reject(new Error("offline")), 10);
+			});
+		}, { onError: () => "Offline" as const })
+	);
+	const manager = Op.interpret(op, {
+		strategy: "keyed",
+		keyBy: (input: string) => input,
+		retry: RetryPolicy.constant<"Offline">({
+			attempts: 3,
+			delay: Duration.milliseconds(5),
+			when: (error) => error === "Offline",
+		}),
+		timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(25), onTimeout: () => "Timeout" as const }),
+	});
+	const kinds: string[] = [];
+	manager.subscribe((snapshot) => {
+		const state = snapshot.get("a");
+		if (state !== undefined && kinds.at(-1) !== state.kind) {
+			kinds.push(state.kind);
+		}
+	});
+	const outcome = await manager.run("a");
+
+	expect(kinds).toContain("Pending");
+	expect(kinds).toContain("Retrying");
+	expect(outcome).toStrictEqual({ kind: "OpErr", error: "Timeout" });
+	expect(calls).toBeGreaterThanOrEqual(1);
 });

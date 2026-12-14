@@ -84,30 +84,37 @@ export function createServerFactory(
 			serve: (catalog: Catalog, payload: Record<string, unknown>, isError?: boolean) => Reply,
 		) => Reply,
 	) {
+		if (packageName !== undefined && !catalogs.has(packageName)) {
+			getCatalog(packageName);
+		}
 		const names = packageName ? [packageName] : [...packageNames];
 		const implicit = version === undefined;
+		const available = names.flatMap((name) => {
+			const catalog = catalogs.get(name);
+			return catalog === undefined ? [] : [catalog];
+		});
 		if (!implicit) {
-			const matching = names.filter((name) => getCatalog(name).metadata.version === version);
+			const matching = available.filter((catalog) => catalog.metadata.version === version);
 			if (matching.length === 0) {
-				const primary = getCatalog(packageName ?? packageNames[0]);
+				const primary = available[0]!;
 				return toolReply(metadataFor(primary, false), {
 					error: {
 						code: "version_unavailable",
 						message: "The requested package version is absent from this bundle.",
 						requestedVersion: version,
-						availableVersions: [...new Set(names.map((name) => getCatalog(name).metadata.version))],
+						availableVersions: [...new Set(available.map((catalog) => catalog.metadata.version))],
 					},
 				}, true);
 			}
 			return get(
-				matching.map(getCatalog),
-				getCatalog(packageName ?? packageNames[0]),
+				matching,
+				matching[0]!,
 				(catalog, payload, isError) => toolReply(metadataFor(catalog, false), payload, isError),
 			);
 		}
 		return get(
-			names.map(getCatalog),
-			getCatalog(packageName ?? packageNames[0]),
+			available,
+			available[0]!,
 			(catalog, payload, isError) => toolReply(metadataFor(catalog, implicit), payload, isError),
 		);
 	}

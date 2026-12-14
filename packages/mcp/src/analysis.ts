@@ -94,9 +94,6 @@ function buildScopes(program: unknown): ReadonlyMap<Node, ReadonlySet<string>> {
 			if (!methodLike.test(value.type)) {
 				bindingNames(value.id, scope);
 			}
-			if (methodLike.test(value.type)) {
-				bindingNames(value.key, scope);
-			}
 		}
 		if (value.type === "Program" || value.type === "BlockStatement" || value.type === "StaticBlock") {
 			for (const statement of value.body as readonly Node[]) {

@@ -107,10 +107,10 @@ after each success, so an occasional failure does not exhaust the policy over a 
 `abort()` clears the armed delay and shuts down after the in-flight batch, and `Running` reports
 `completed`, the number of successful attempts so far. `RepeatPolicy.cadence` is the alternative
 cadence: it aligns attempt starts to fixed multiples of `every` from the lifetime's start, and a
-tick missed during a long attempt fires once immediately instead of catching up in a burst.
-Hand-rolling this loop with `setInterval` and a busy flag re-solves overlap, drift, and timer
-cleanup at every call site; cooperative cancellation inside one attempt stays with
-[Aborted](/guides/aborted/).
+tick missed during a long attempt is skipped so the next attempt starts on the next grid boundary
+instead of catching up in a burst. Hand-rolling this loop with `setInterval` and a busy flag
+re-solves overlap, drift, and timer cleanup at every call site; cooperative cancellation inside one
+attempt stays with [Aborted](/guides/aborted/).
 
 ### Reading the State
 

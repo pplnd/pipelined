@@ -105,9 +105,13 @@ const disposeScope = (state: ScopeState, options?: { readonly signal?: AbortSign
 const makeScope = (): Resource.Scope => {
 	const finalizers: Finalizer[] = [];
 	let closed = false;
+	let closeStarted = false;
 	let closeSignal: AbortSignal | undefined;
-	let closeTail: Promise<void> | undefined;
 	let tail: Promise<void> = Promise.resolve();
+	const queue: Array<
+		{ readonly run: () => Promise<void>; readonly resolve: () => void; readonly markDone: () => void; }
+	> = [];
+	let processing = false;
 
 	const waitTail = async (): Promise<void> => {
 		while (true) {
@@ -119,20 +123,54 @@ const makeScope = (): Resource.Scope => {
 		}
 	};
 
+	const startNext = (): void => {
+		if (processing || queue.length === 0) {
+			return;
+		}
+		processing = true;
+		const next = queue.shift() as (typeof queue)[number];
+		const running = next.run();
+		void running.then(() => {
+			processing = false;
+			next.resolve();
+			next.markDone();
+			startNext();
+		});
+	};
+
+	const enqueue = (run: () => Promise<void>): Promise<void> => {
+		let resolveOutcome!: () => void;
+		const outcome = new Promise<void>((resolve) => {
+			resolveOutcome = resolve;
+		});
+		let markDone!: () => void;
+		const done = new Promise<void>((resolve) => {
+			markDone = resolve;
+		});
+		tail = done;
+		queue.push({ run, resolve: resolveOutcome, markDone });
+		startNext();
+		return outcome;
+	};
+
+	const chainRelease = (finalizer: Finalizer, signal?: AbortSignal): Promise<void> =>
+		enqueue(async () => {
+			await Deferred.to.Promise(finalizer(signal));
+		});
+
 	const close = (signal?: AbortSignal): Promise<void> => {
-		if (closeTail === undefined) {
+		if (!closeStarted) {
+			closeStarted = true;
 			closed = true;
 			closeSignal = signal;
-			// Start the drain synchronously so an unmount consumes already-acquired resources in
-			// the same turn; late finalizers chain after it.
-			const drain = (async (): Promise<void> => {
+			// Reserve the queue slot before a finalizer can re-enter; the drain starts
+			// synchronously when no release is already running.
+			void enqueue(async () => {
 				while (finalizers.length > 0) {
 					const finalizer = finalizers.pop() as Finalizer;
 					await Deferred.to.Promise(finalizer(signal));
 				}
-			})();
-			tail = drain;
-			closeTail = drain;
+			});
 		}
 		return waitTail();
 	};
@@ -144,10 +182,7 @@ const makeScope = (): Resource.Scope => {
 				// mount → unmount → remount). The finalizer joins the disposal chain, so it is
 				// sequenced after the earlier releases and carries the disposal signal; the
 				// returned promise lets the acquisition wait for its own release.
-				tail = tail.then(async () => {
-					await Deferred.to.Promise(finalizer(closeSignal));
-				});
-				return tail.then(() => undefined);
+				return chainRelease(finalizer, closeSignal);
 			}
 			finalizers.push(finalizer);
 		},
@@ -160,8 +195,13 @@ const makeScope = (): Resource.Scope => {
 				return;
 			}
 			while (finalizers.length > mark) {
+				if (closed) {
+					// Disposal took over while a rollback release was in flight; its drain owns
+					// the remaining finalizers and callers wait on that chain.
+					return;
+				}
 				const finalizer = finalizers.pop() as Finalizer;
-				await Deferred.to.Promise(finalizer(signal));
+				await chainRelease(finalizer, signal);
 			}
 		},
 	};

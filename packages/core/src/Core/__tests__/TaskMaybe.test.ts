@@ -503,6 +503,16 @@ test("struct: assigns to interface type", async () => {
 	expect(result).toStrictEqual(Maybe.make.some({ name: "Alice", age: 30 }));
 });
 
+test("struct: skips explicitly undefined optional fields", async () => {
+	const fields: { readonly name: Task.Maybe<string>; readonly avatar?: Task.Maybe<string>; } = {
+		name: Task.Maybe.make.some("Alice"),
+		avatar: undefined,
+	};
+	const result = await Task.Maybe.struct(fields)();
+
+	expect(result).toStrictEqual(Maybe.make.some({ name: "Alice" }));
+});
+
 test("make: creates some and none tasks", async () => {
 	const someTask = Task.Maybe.make.some(42);
 	const noneTask = Task.Maybe.make.none();

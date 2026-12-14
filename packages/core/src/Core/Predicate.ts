@@ -217,11 +217,11 @@ export const Predicate = {
 		 * ```ts
 		 * type NonEmptyString = string & { readonly _tag: "NonEmpty" };
 		 * const isNonEmpty: Refinement<string, NonEmptyString> =
-		 *   Refinement.from.Predicate(s => s.length > 0);
+		 *   Refinement.from.Predicate((s: string) => s.length > 0);
 		 *
 		 * const isValidUsername: Predicate<string> = pipe(
 		 *   Predicate.from.Refinement(isNonEmpty),
-		 *   Predicate.and(s => s.length <= 20)
+		 *   Predicate.and((s: string) => s.length <= 20)
 		 * );
 		 *
 		 * isValidUsername("alice");  // true

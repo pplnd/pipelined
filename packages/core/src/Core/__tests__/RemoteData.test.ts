@@ -707,6 +707,16 @@ test("filter: preserves falsy values when predicate passes", () => {
 		.toStrictEqual({ kind: "Success", value: false });
 });
 
+test("struct: skips explicitly undefined optional fields", () => {
+	const fields: { readonly a: RemoteData<string, number>; readonly b?: RemoteData<string, string>; } = {
+		a: RemoteData.make.success(1),
+		b: undefined,
+	};
+	const res = RemoteData.struct(fields);
+
+	expect(res).toStrictEqual(RemoteData.make.success({ a: 1 }));
+});
+
 test("struct: combines success fields into a success record", () => {
 	expect(RemoteData.struct({ user: RemoteData.make.success({ id: "u_1" }), alerts: RemoteData.make.success(2) }))
 		.toStrictEqual({ kind: "Success", value: { user: { id: "u_1" }, alerts: 2 } });

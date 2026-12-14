@@ -616,6 +616,18 @@ test("acquire: a successful creation with a live signal removes its abort listen
 	}
 });
 
+test("close: repeated calls share the same close deferred", async () => {
+	const { pool } = makePool();
+	const first = pool.close();
+	const second = pool.close();
+
+	expect(second).not.toBe(first);
+
+	await Promise.all([Deferred.to.Promise(first), Deferred.to.Promise(second)]);
+
+	expect(pool.state()).toStrictEqual({ kind: "PoolClosed" });
+});
+
 test("close: a re-entrant close during release notification leaves the pool closed", async () => {
 	const pool = Pool.make<"offline", string>({
 		acquire: Task.Result.tryCatch(() => Promise.resolve("db"), { onError: () => "offline" as const }),
@@ -662,4 +674,170 @@ test("acquire: aborting during a creation that later fails settles Aborted witho
 	await new Promise((resolve) => setTimeout(resolve, 0));
 
 	expect(pool.state().kind).toBe("PoolIdle");
+});
+
+test("subscribe: removing a later listener during notification does not skip the rest or stall close", async () => {
+	let destroyed = 0;
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve("db"), { onError: () => "offline" as const }),
+		destroy: () =>
+			Task.tryCatch(() => Promise.resolve().then(() => {
+				destroyed++;
+			}), { onError: () => {} }),
+		maxSize: 1,
+	});
+	const lease = await pool.acquire();
+	if (Result.is.err(lease)) { throw new Error("expected lease"); }
+	let unsubB = () => {};
+	const seen: string[] = [];
+	pool.subscribe(() => {});
+	pool.subscribe(() => {
+		unsubB();
+	});
+	unsubB = pool.subscribe(() => {});
+	pool.subscribe((state) => seen.push(state.kind));
+	const closing = pool.close();
+	let settled = false;
+	void closing.then(() => {
+		settled = true;
+	});
+
+	await lease.value.release();
+
+	await expect(closing).resolves.toBeUndefined();
+	expect(settled).toBe(true);
+	expect(destroyed).toBe(1);
+	expect(seen.at(-1)).toBe("PoolClosed");
+});
+
+test("close: a close called from the first active notification waits for the reserved creation and its destruction", async () => {
+	let resolveCreation: ((result: Result<"offline", string>) => void) | undefined;
+	let destroyed = 0;
+	const pool = Pool.make<"offline", string>({
+		acquire: () =>
+			Deferred.from.Promise(new Promise<Result<"offline", string>>((resolve) => {
+				resolveCreation = resolve;
+			})),
+		destroy: () =>
+			Task.tryCatch(() => Promise.resolve().then(() => {
+				destroyed++;
+			}), { onError: () => {} }),
+		maxSize: 1,
+	});
+	let closeResult: Deferred<void> | undefined;
+	let closed = false;
+	pool.subscribe((state) => {
+		if (!closed && state.kind === "PoolActive") {
+			closed = true;
+			closeResult = pool.close();
+		}
+	});
+	const pending = pool.acquire();
+	if (closeResult === undefined) { throw new Error("expected close call"); }
+	let settled = false;
+	void Deferred.to.Promise(closeResult).then(() => {
+		settled = true;
+	});
+	await Promise.resolve();
+
+	expect(settled).toBe(false);
+
+	resolveCreation?.(Result.make.ok("late"));
+	const outcome = await Deferred.to.Promise(pending);
+
+	expect(outcome).toStrictEqual(Result.make.err({ kind: "PoolClosed" }));
+
+	await Deferred.to.Promise(closeResult);
+
+	expect(settled).toBe(true);
+	expect(destroyed).toBe(1);
+});
+
+test("acquire: a subscriber cannot jump ahead of a queued waiter when an item is released", async () => {
+	let created = 0;
+	let resolveSecond: ((result: Result<"offline", string>) => void) | undefined;
+	const pool = Pool.make<"offline", string>({
+		acquire: () =>
+			Deferred.from.Promise(new Promise<Result<"offline", string>>((resolve) => {
+				created++;
+				if (created === 1) {
+					resolve(Result.make.ok("db-1"));
+				} else {
+					resolveSecond = resolve;
+				}
+			})),
+		destroy: () => Task.tryCatch(() => Promise.resolve(), { onError: () => {} }),
+		maxSize: 1,
+	});
+	const first = await pool.acquire();
+	if (Result.is.err(first)) { throw new Error("expected lease"); }
+	const queued = pool.acquire();
+	let subscriberResult: Result<unknown, Pool.Lease<string>> | undefined;
+	let triggered = false;
+	pool.subscribe((state) => {
+		if (!triggered && state.kind === "PoolActive" && state.inUse === 0 && state.waiting === 1) {
+			triggered = true;
+			void pool.acquire().then((result) => {
+				subscriberResult = result;
+			});
+		}
+	});
+	await first.value.release();
+	await Promise.resolve();
+	await Promise.resolve();
+
+	expect(triggered).toBe(true);
+	expect(subscriberResult).toBeUndefined();
+	expect(created).toBe(1);
+
+	const queuedResult = await queued;
+
+	expect(Result.is.ok(queuedResult) && queuedResult.value.item).toBe("db-1");
+	expect(subscriberResult).toBeUndefined();
+
+	if (Result.is.ok(queuedResult)) {
+		await queuedResult.value.release();
+	}
+	await Promise.resolve();
+	await Promise.resolve();
+
+	expect(subscriberResult).toBeDefined();
+	expect(Result.is.ok(subscriberResult!) && subscriberResult.value.item).toBe("db-1");
+	expect(resolveSecond).toBeUndefined();
+
+	if (subscriberResult !== undefined && Result.is.ok(subscriberResult)) {
+		await subscriberResult.value.release();
+	}
+	await pool.close();
+});
+
+test("close: a factory-triggered shutdown waits for the late item to be destroyed", async () => {
+	let destroyed = 0;
+	let closeResult: Deferred<void> | undefined;
+	const pool = Pool.make<"offline", string>({
+		acquire: () => {
+			closeResult = pool.close();
+			return Deferred.from.Promise(Promise.resolve(Result.make.ok("late")));
+		},
+		destroy: () =>
+			Task.tryCatch(() => Promise.resolve().then(() => {
+				destroyed++;
+			}), { onError: () => {} }),
+		maxSize: 1,
+	});
+	const pending = pool.acquire();
+	if (closeResult === undefined) { throw new Error("expected close call"); }
+	let settled = false;
+	void Deferred.to.Promise(closeResult).then(() => {
+		settled = true;
+	});
+	const outcome = await Deferred.to.Promise(pending);
+
+	expect(outcome).toStrictEqual(Result.make.err({ kind: "PoolClosed" }));
+	expect(settled).toBe(false);
+
+	await Deferred.to.Promise(closeResult);
+
+	expect(settled).toBe(true);
+	expect(destroyed).toBe(1);
 });

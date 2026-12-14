@@ -167,3 +167,132 @@ test("useResource: StrictMode discards the aborted first mount and holds one ass
 
 	expect(released).toStrictEqual(["discarded", "held"]);
 });
+
+test("useResource: StrictMode waits for the discarded release before acquiring again", async () => {
+	const settles: Array<(result: Result<LockError, string>) => void> = [];
+	const releaseGates: Array<() => void> = [];
+	let acquisitions = 0;
+	let live = 0;
+	let peak = 0;
+	const released: string[] = [];
+	const resource: Resource<LockError, string> = Resource.make(
+		() =>
+			Deferred.from.Promise(new Promise<Result<LockError, string>>((resolve) => {
+				acquisitions++;
+				settles.push(resolve);
+			})),
+		(value) => () =>
+			Deferred.from.Promise(new Promise<void>((resolve) => {
+				releaseGates.push(() => {
+					live--;
+					released.push(value);
+					resolve();
+				});
+			})),
+	);
+	function Probe() {
+		const { state } = useResource(resource);
+		return <span>{state.kind}</span>;
+	}
+	const { unmount } = render(
+		<StrictMode>
+			<Probe />
+		</StrictMode>,
+	);
+	await act(async () => {
+		await Promise.resolve();
+	});
+
+	expect(acquisitions).toBe(1);
+
+	live++;
+	peak = Math.max(peak, live);
+	settles[0]?.(Result.make.ok("first"));
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+
+	// The first mount's release has not finished, so the remount's acquisition must wait.
+	expect(released).toStrictEqual([]);
+	expect(acquisitions).toBe(1);
+
+	releaseGates[0]?.();
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+
+	expect(acquisitions).toBe(2);
+	expect(released).toStrictEqual(["first"]);
+
+	live++;
+	peak = Math.max(peak, live);
+	settles[1]?.(Result.make.ok("second"));
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+
+	expect(peak).toBe(1);
+
+	unmount();
+	releaseGates[1]?.();
+	await act(async () => {
+		await Promise.resolve();
+	});
+
+	expect(released).toStrictEqual(["first", "second"]);
+});
+
+test("useResource: unmount while a replayed mount waits for the prior release starts no new acquisition", async () => {
+	const settles: Array<(result: Result<LockError, string>) => void> = [];
+	const releaseGates: Array<() => void> = [];
+	let acquisitions = 0;
+	const released: string[] = [];
+	const resource: Resource<LockError, string> = Resource.make(
+		() =>
+			Deferred.from.Promise(new Promise<Result<LockError, string>>((resolve) => {
+				acquisitions++;
+				settles.push(resolve);
+			})),
+		(value) => () =>
+			Deferred.from.Promise(new Promise<void>((resolve) => {
+				releaseGates.push(() => {
+					released.push(value);
+					resolve();
+				});
+			})),
+	);
+	function Probe() {
+		const { state } = useResource(resource);
+		return <span>{state.kind}</span>;
+	}
+	const first = render(
+		<StrictMode>
+			<Probe />
+		</StrictMode>,
+	);
+	await act(async () => {
+		await Promise.resolve();
+	});
+	settles[0]?.(Result.make.ok("first"));
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+
+	// StrictMode remounted, and that replay is now waiting on the first mount's release.
+	expect(acquisitions).toBe(1);
+
+	first.unmount();
+
+	releaseGates[0]?.();
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+
+	expect(acquisitions).toBe(1);
+	expect(released).toStrictEqual(["first"]);
+});

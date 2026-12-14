@@ -1,6 +1,6 @@
 import { Deferred, RemoteData, Result, type Task } from "@pplnd/core";
 import { act, render, renderHook } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { expect, test } from "vitest";
 import { useLoad } from "../useLoad.ts";
 
@@ -253,4 +253,28 @@ test("useLoad: a deps list appearing after mount triggers a run without a size-c
 	}
 
 	expect(warnings).toStrictEqual([]);
+});
+
+test("useLoad: a batched deps change and reload start one run", () => {
+	const load = deferredLoad();
+	let setId!: (id: string) => void;
+	let reload!: () => void;
+	function Probe() {
+		const [id, setIdState] = useState("a");
+		setId = setIdState;
+		const { reload: rel } = useLoad(load.task, { deps: [id] });
+		reload = rel;
+		return null;
+	}
+	render(<Probe />);
+
+	expect(load.signals).toHaveLength(1);
+
+	act(() => {
+		setId("b");
+		reload();
+	});
+
+	expect(load.signals).toHaveLength(2);
+	expect(load.signals[0]?.aborted).toBe(true);
 });

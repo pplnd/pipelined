@@ -101,6 +101,27 @@ test("useOpPoll: re-polls when the run arguments change", () => {
 	vi.useRealTimers();
 });
 
+test("useOpPoll: changing the interval and args together starts one schedule", () => {
+	vi.useFakeTimers();
+	const { manager, load } = managerUnderTest();
+	const { rerender } = renderHook(
+		({ id, every }: { readonly id: string; readonly every: Duration; }) => useOpPoll(manager, { every }, id),
+		{ initialProps: { id: "a", every: Duration.milliseconds(100) } },
+	);
+
+	expect(load.count()).toBe(1);
+
+	rerender({ id: "b", every: Duration.milliseconds(25) });
+
+	expect(load.count()).toBe(2);
+
+	vi.advanceTimersByTime(25);
+
+	expect(load.count()).toBe(3);
+
+	vi.useRealTimers();
+});
+
 test("useOpPoll: composes with useOp — polled runs drive the state union", async () => {
 	const load = deferredLoad();
 	const op = Op.make((_id: string) => load.task);

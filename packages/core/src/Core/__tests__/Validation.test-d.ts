@@ -430,3 +430,10 @@ test("negative: matchValue cases must be exhaustive", () => {
 	// @ts-expect-error Missing 'failed' handler in matchValue cases
 	expectTypeOf(Validation.matchValue(validation, { passed: (value) => value })).toBeObject();
 });
+
+test("struct: marks required fields that can be undefined as optional in the output", () => {
+	const avatar: Validation<string, string> | undefined = constTruthyBool() ? Validation.make.passed("url") : undefined;
+	const structured = Validation.struct({ avatar, name: Validation.make.passed("Alice") });
+
+	expectTypeOf(structured).toEqualTypeOf<Validation<never, { avatar?: string | undefined; name: string; }>>();
+});

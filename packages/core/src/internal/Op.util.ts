@@ -1315,22 +1315,25 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 	retryOptions?: RetryPolicy<E>,
 	timeoutOptions?: TimeoutPolicy<any>,
 	id?: string,
-): Op.KeyedManager<Args, K, E, Op.KeyedExclusivePerKey<E, A> | Op.KeyedRestartablePerKey<E, A>> => {
-	type PerKeyS = Op.KeyedExclusivePerKey<E, A> | Op.KeyedRestartablePerKey<E, A>;
+): Op.KeyedManager<Args, K, E, Op.KeyedExclusivePerKey<E, A> | Op.KeyedRestartablePerKey<E, A> | Op.Retrying<E>> => {
+	type PerKeyS = Op.KeyedExclusivePerKey<E, A> | Op.KeyedRestartablePerKey<E, A> | Op.Retrying<E>;
 	const stateMap = new Map<K, PerKeyS>();
 	const slots = new Map<K, { controller: AbortController; resolve: (o: Op.Outcome<E, A>) => void; }>();
 	const subscribers = new Set<(state: ReadonlyMap<K, PerKeyS>) => void>();
 
 	let emitVersion = 0;
+	let snapshotCache: ReadonlyMap<K, PerKeyS> | undefined;
+	const snapshot = (): ReadonlyMap<K, PerKeyS> => (snapshotCache ??= new Map(stateMap) as ReadonlyMap<K, PerKeyS>);
 	const emitSnapshot = (): void => {
-		// Copying the whole per-key map for nobody is the dominant cost of a keyed
-		// transition in subscriber-free use; the `state` getter snapshots on demand.
+		// A transition invalidates the cached map even without subscribers, so a `state` reader
+		// (like useSyncExternalStore) sees a new stable reference for the new state.
+		snapshotCache = undefined;
 		if (subscribers.size === 0) { return; }
 		const version = ++emitVersion;
-		const snapshot = new Map(stateMap) as ReadonlyMap<K, PerKeyS>;
+		const current = snapshot();
 		for (const cb of [...subscribers]) {
 			if (version !== emitVersion) { return; }
-			cb(snapshot);
+			cb(current);
 		}
 	};
 
@@ -1381,7 +1384,7 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 	};
 
 	const abort = (...abortArgs: [key?: K]): void => {
-		if (abortArgs.length > 0 && abortArgs[0] !== undefined) {
+		if (abortArgs.length > 0) {
 			const key = abortArgs[0] as K;
 			const slot = slots.get(key);
 			if (slot) {
@@ -1411,14 +1414,14 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 	return withManagerMeta(
 		{
 			get state() {
-				return new Map(stateMap) as ReadonlyMap<K, PerKeyS>;
+				return snapshot();
 			},
 			run: run as (...args: Args) => Deferred<Exclude<PerKeyS, Op.Pending | Op.Retrying<E>>>,
 			abort,
 			subscribe: (cb) => {
 				subscribers.add(cb);
 				if (stateMap.size > 0) {
-					cb(new Map(stateMap) as ReadonlyMap<K, PerKeyS>);
+					cb(snapshot());
 				}
 				return () => subscribers.delete(cb);
 			},

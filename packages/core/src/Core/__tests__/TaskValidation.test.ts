@@ -503,6 +503,14 @@ test("struct: accumulates errors from all failed branches", async () => {
 	expect(result).toStrictEqual(Validation.make.failedAll(["Name required", "Age must be positive"]));
 });
 
+test("struct: skips explicitly undefined optional fields", async () => {
+	const fields: { readonly name: Task.Validation<string, string>; readonly avatar?: Task.Validation<string, string>; } =
+		{ name: Task.Validation.make.passed("Alice"), avatar: undefined };
+	const result = await Task.Validation.struct(fields)();
+
+	expect(result).toStrictEqual(Validation.make.passed({ name: "Alice" }));
+});
+
 test("struct: infers heterogeneous error union and assigns to interface types", async () => {
 	interface ValErr {
 		field: string;

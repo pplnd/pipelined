@@ -907,6 +907,13 @@ test("struct: ignores inherited prototype properties", () => {
 	expect(res).toStrictEqual(Maybe.make.some({ a: 1 }));
 });
 
+test("struct: skips explicitly undefined optional fields", () => {
+	const fields: { readonly a: Maybe<number>; readonly b?: Maybe<string>; } = { a: Maybe.make.some(1), b: undefined };
+	const res = Maybe.struct(fields);
+
+	expect(res).toStrictEqual(Maybe.make.some({ a: 1 }));
+});
+
 test("struct: returns some({}) when given empty object", () => {
 	const res = Maybe.struct({});
 

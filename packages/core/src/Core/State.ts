@@ -212,7 +212,7 @@ export const State = {
 	 *
 	 * @example
 	 * ```ts
-	 * State.evaluate([])(pipe(
+	 * State.evaluate<string[]>([])(pipe(
 	 *   State.modify<string[]>(s => [...s, "x"]),
 	 *   State.chain(() => State.get<string[]>()),
 	 * )); // ["x"]

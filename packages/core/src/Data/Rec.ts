@@ -18,6 +18,8 @@ type NonEmptyRecord<A, K extends string = string> = Brand<InternalNonEmpty<"Rec"
 type MaybeValue<T> = T extends CoreMaybe.Some<infer A> ? A : never;
 type ResultValue<T> = T extends CoreResult.Ok<infer A> ? A : never;
 type ResultError<T> = T extends CoreResult.Err<infer E> ? E : never;
+type MaybeFieldsOf<T> = T extends object ? NonNullable<T[keyof T]> : never;
+type ResultFieldsOf<T> = T extends object ? NonNullable<T[keyof T]> : never;
 
 // =============================================================================
 // Private Helpers & Traverse/Sequence Implementations
@@ -53,10 +55,23 @@ const traverseMaybe =
 	};
 
 const sequenceMaybe = <T extends object>(
-	record: T,
-): T extends { readonly [K in keyof T]: CoreMaybe<unknown>; }
-	? CoreMaybe<Readonly<Record<string, MaybeValue<T[keyof T]>>>>
-	: never => traverseMaybe((value: CoreMaybe<unknown>) => value)(record) as never;
+	record: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: CoreMaybe<unknown> | undefined; },
+): CoreMaybe<Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>> => {
+	const result: Record<string, unknown> = {};
+	const recordKeys = Object.keys(record);
+	for (let i = 0; i < recordKeys.length; i++) {
+		const key = recordKeys[i];
+		const maybeVal = (record as Readonly<Record<string, CoreMaybe<unknown> | undefined>>)[key];
+		if (maybeVal === undefined) {
+			continue;
+		}
+		if (maybeVal.kind === "None") {
+			return maybeVal as CoreMaybe<Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>>;
+		}
+		_setKey(result, key, maybeVal.value);
+	}
+	return { kind: "Some", value: result } as CoreMaybe<Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>>;
+};
 
 const traverseResult =
 	<E = never, A = unknown, B = unknown>(transform: (value: A) => CoreResult<E, B>) =>
@@ -75,10 +90,28 @@ const traverseResult =
 	};
 
 const sequenceResult = <T extends object>(
-	record: T,
-): T extends { readonly [K in keyof T]: CoreResult<unknown, unknown>; }
-	? CoreResult<ResultError<T[keyof T]>, Readonly<Record<string, ResultValue<T[keyof T]>>>>
-	: never => traverseResult((value: CoreResult<unknown, unknown>) => value)(record) as never;
+	record: T extends readonly unknown[] ? never
+		: T & { readonly [K in keyof T]: CoreResult<unknown, unknown> | undefined; },
+): CoreResult<ResultError<ResultFieldsOf<T>>, Readonly<Record<string, ResultValue<ResultFieldsOf<T>>>>> => {
+	type SequenceResult = CoreResult<
+		ResultError<ResultFieldsOf<T>>,
+		Readonly<Record<string, ResultValue<ResultFieldsOf<T>>>>
+	>;
+	const result: Record<string, unknown> = {};
+	const recordKeys = Object.keys(record);
+	for (let i = 0; i < recordKeys.length; i++) {
+		const key = recordKeys[i];
+		const res = (record as Readonly<Record<string, CoreResult<unknown, unknown> | undefined>>)[key];
+		if (res === undefined) {
+			continue;
+		}
+		if (res.kind === "Err") {
+			return res as unknown as SequenceResult;
+		}
+		_setKey(result, key, res.value);
+	}
+	return { kind: "Ok", value: result } as unknown as SequenceResult;
+};
 
 /**
  * Functional record/object utilities that compose well with pipe.
@@ -518,23 +551,21 @@ const mapKeys =
  * ```
  */
 const compact = <T extends object>(
-	record: T,
-): T extends { readonly [K in keyof T]: CoreMaybe<unknown>; } ? Readonly<Record<string, MaybeValue<T[keyof T]>>>
-	: never =>
-{
+	record: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: CoreMaybe<unknown> | undefined; },
+): Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>> => {
 	const recKeys = Object.keys(record);
 	if (recKeys.length === 0) {
-		return {} as never;
+		return {} as Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>;
 	}
 	const result: Record<string, unknown> = {};
 	for (let i = 0; i < recKeys.length; i++) {
 		const k = recKeys[i];
-		const v = (record as Record<string, CoreMaybe<unknown>>)[k];
+		const v = (record as Record<string, CoreMaybe<unknown> | undefined>)[k];
 		if (v !== undefined && v.kind === "Some") {
 			_setKey(result, k, v.value);
 		}
 	}
-	return result as never;
+	return result as Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>;
 };
 
 /**

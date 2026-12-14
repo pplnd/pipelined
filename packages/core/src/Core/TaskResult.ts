@@ -18,6 +18,15 @@ const makeOk = <A>(value: A): Task.Result<never, A> => Task.make(CoreResult.make
 const makeErr = <const E>(error: E): Task.Result<E, never> => Task.make(CoreResult.make.err(error));
 
 type TaskErrOf<T> = T extends Task.Result<infer E, unknown> ? E : never;
+type TaskValueOf<T> = T extends Task.Result<unknown, infer A> ? A : never;
+type TaskFieldsOf<T> = T extends object ? T[keyof T] : never;
+type TaskStructOutput<T> = T extends unknown
+	? StructSimplify<
+		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskValueOf<T[K]>; }
+		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskValueOf<NonNullable<T[K]>>; }
+	>
+	: never;
+type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 type AnyErrorsOf<T extends readonly Task.Result<unknown, unknown>[]> = {
 	readonly [K in keyof T]: T[K] extends Task.Result<infer E, unknown> ? E : never;
@@ -470,19 +479,20 @@ export const TaskResult = {
 	 * ```
 	 */
 	struct:
-		<T extends { readonly [K in keyof T]: Task.Result<unknown, unknown>; }>(
-			fields: T,
-		): Task.Result<TaskErrOf<T[keyof T]>, { [K in keyof T]: T[K] extends Task.Result<unknown, infer A> ? A : never; }> =>
+		<T extends object>(
+			fields: T extends readonly unknown[] ? never
+				: T & { readonly [K in keyof T]: Task.Result<unknown, unknown> | undefined; },
+		): Task.Result<TaskErrOf<TaskFieldsOf<T>>, TaskStructOutput<T>> =>
 		(signal) =>
 			Deferred.from.Promise((() => {
-				type E = TaskErrOf<T[keyof T]>;
-				type R = { [K in keyof T]: T[K] extends Task.Result<unknown, infer A> ? A : never; };
+				type E = TaskErrOf<TaskFieldsOf<T>>;
+				type R = TaskStructOutput<T>;
 				type StructResult = Result<E, R>;
-				const keys = Reflect.ownKeys(fields);
+				const keys = Reflect.ownKeys(fields).filter((key) => (fields as Record<PropertyKey, unknown>)[key] !== undefined);
 				const len = keys.length;
 				const promises = new Array<Promise<Result<unknown, unknown>>>(len);
 				for (let i = 0; i < len; i++) {
-					promises[i] = Deferred.to.Promise(fields[keys[i] as keyof T](signal));
+					promises[i] = Deferred.to.Promise((fields[keys[i] as keyof T] as Task.Result<unknown, unknown>)(signal));
 				}
 				return Promise.all(promises).then((results) => {
 					const record = {} as R;

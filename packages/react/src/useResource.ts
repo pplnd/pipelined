@@ -46,13 +46,26 @@ export function useResource<E, A>(resource: Resource<E, A>): useResource.Result<
 	// The resource is frozen at mount: re-acquiring on identity churn would replay the
 	// acquisition; a changed asset is a remount concern (`key`).
 	const epochRef = useRef(0);
+	// A discarded mount leaves a completion promise behind so a StrictMode remount waits for
+	// its acquisition and release before starting the next one — otherwise a slow release lets
+	// two copies of the same exclusive asset be held at once.
+	const pendingRef = useRef<Promise<void> | null>(null);
 
 	useEffect(() => {
 		const epoch = ++epochRef.current;
 		const controller = new AbortController();
 		const scope = Resource.Scope.make();
 		setState(() => RemoteData.make.loading());
-		void Deferred.to.Promise(Resource.acquire(resource, scope, { signal: controller.signal })).then((result) => {
+		const previous = pendingRef.current;
+		pendingRef.current = null;
+		const flow = (async () => {
+			if (previous !== null) {
+				await previous;
+			}
+			if (epochRef.current !== epoch) {
+				return;
+			}
+			const result = await Deferred.to.Promise(Resource.acquire(resource, scope, { signal: controller.signal }));
 			// A discarded mount's acquisition (StrictMode's aborted first run) settles after a
 			// newer mount has taken over — its result is dropped here.
 			if (epochRef.current === epoch) {
@@ -63,11 +76,13 @@ export function useResource<E, A>(resource: Resource<E, A>): useResource.Result<
 					}),
 				);
 			}
-		});
+		})();
+		void flow;
 		return () => {
 			epochRef.current++;
 			controller.abort();
-			scope.dispose();
+			const disposal = Deferred.to.Promise(scope.dispose());
+			pendingRef.current = Promise.all([flow, disposal]).then(() => undefined);
 		};
 		// Acquisition runs once per mount; the resource is frozen at mount.
 	}, []);

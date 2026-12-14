@@ -1,5 +1,5 @@
 import type { Deferred, Op } from "@pplnd/core";
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 /**
  * Subscribes a component to an existing `Op.Manager`.
@@ -56,24 +56,17 @@ export function useOp(
 		| Op.Manager<readonly unknown[], unknown, unknown, Op.State<unknown, unknown>>
 		| Op.KeyedManager<readonly unknown[], unknown, unknown, unknown>,
 ): unknown {
-	// Keyed managers build a fresh snapshot Map per `state` read, so the snapshot is cached
-	// between transitions; plain managers return their stable state object and skip the cache.
-	const snapshotRef = useRef<{ readonly manager: unknown; readonly state: unknown; } | null>(null);
 	const subscribe = useCallback((onStoreChange: () => void) => {
-		const unsubscribe = (manager as { subscribe: (listener: (state: unknown) => void) => () => void; }).subscribe(
-			(state) => {
-				snapshotRef.current = { manager, state };
-				onStoreChange();
-			},
-		);
+		const unsubscribe = (manager as { subscribe: (listener: (state: unknown) => void) => () => void; }).subscribe(() => {
+			onStoreChange();
+		});
 		return unsubscribe;
 	}, [manager]);
-	const getSnapshot = useCallback(() => {
-		if (snapshotRef.current === null || snapshotRef.current.manager !== manager) {
-			snapshotRef.current = { manager, state: manager.state };
-		}
-		return snapshotRef.current.state;
-	}, [manager]);
+	// Both manager kinds expose a stable snapshot reference between transitions: plain managers
+	// return their current state object, keyed managers cache the per-key Map until the next
+	// transition. Reading the state directly also observes a reset that happened between render
+	// and subscription, which a listener-fed cache would miss.
+	const getSnapshot = useCallback(() => manager.state, [manager]);
 	const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 	return { state, run: manager.run, abort: manager.abort, reset: manager.reset };
 }

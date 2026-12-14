@@ -51,6 +51,13 @@ const isSome = <A>(maybe: Maybe<A>): maybe is Maybe.Some<A> => maybe.kind === "S
 const isNone = <A>(maybe: Maybe<A>): maybe is Maybe.None => maybe.kind === "None";
 
 type StructValueOf<T> = T extends Maybe.Some<infer A> ? A : never;
+type StructOutput<T> = T extends unknown
+	? StructSimplify<
+		& { [K in keyof T as undefined extends T[K] ? never : K]: StructValueOf<T[K]>; }
+		& { [K in keyof T as undefined extends T[K] ? K : never]?: StructValueOf<NonNullable<T[K]>>; }
+	>
+	: never;
+type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 // =============================================================================
 // Public Export
@@ -539,17 +546,20 @@ export const Maybe = {
 	 * }); // Some({ name: "Alice", age: 30 })
 	 * ```
 	 */
-	struct: <T extends { readonly [K in keyof T]: Maybe<unknown>; }>(
-		fields: T,
-	): Maybe<{ [K in keyof T]: StructValueOf<T[K]>; }> => {
-		type Out = { [K in keyof T]: StructValueOf<T[K]>; };
+	struct: <T extends object>(
+		fields: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: Maybe<unknown> | undefined; },
+	): Maybe<StructOutput<T>> => {
+		type Out = StructOutput<T>;
 		const result = {} as Out;
 		const keys = Reflect.ownKeys(fields);
 		for (let i = 0; i < keys.length; i++) {
 			const key = keys[i];
-			const res = fields[key as keyof T];
+			const res = fields[key as keyof T] as Maybe<unknown> | undefined;
+			if (res === undefined) {
+				continue;
+			}
 			if (isNone(res)) {
-				return res;
+				return res as Maybe<Out>;
 			}
 			result[key as keyof Out] = res.value as Out[keyof Out];
 		}

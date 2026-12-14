@@ -105,8 +105,11 @@ treats an invalid date the same way. Because those pairs compare as `0`, their r
 follows the sort's stability.
 
 `thenBy` consults its tiebreaker only when the first result is `0`. `byFields([])` reports every
-pair as equivalent. `tuple` compares positions up to the shorter of the comparator list and the
-values, then orders the shorter tuple first.
+pair as equivalent. `tuple` compares positions with their supplied comparators, uses a fixed type
+precedence for positions without one
+(`undefined < null < number < bigint < string < boolean <
+other`, with `NaN` after valid numbers),
+and then orders the shorter tuple first.
 
 `reverse` swaps the arguments instead of negating the result, so it reverses only a comparator that
 orders its inputs consistently.
