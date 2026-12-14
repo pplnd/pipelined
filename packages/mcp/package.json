@@ -1,6 +1,6 @@
 {
 	"name": "@pplnd/mcp",
-	"version": "0.113.0",
+	"version": "0.114.0",
 	"description": "Versioned pipelined API docs and examples for MCP clients, with local TypeScript checks.",
 	"keywords": [
 		"agents",
