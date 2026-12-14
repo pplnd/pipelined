@@ -215,15 +215,10 @@ const use = <E1, A, E2, B>(
 		const { signal } = options;
 		const scope = makeScope();
 		const state = toInternalScope(scope)[_scopeState];
-		try {
-			const acquired = await toInternal(resource)[_allocate](state, signal);
-			if (Result.is.err(acquired)) {
-				return acquired;
-			}
-			return await Deferred.to.Promise(options.run(acquired.value)(signal));
-		} finally {
-			await state.close(signal);
-		}
+		const acquired = await toInternal(resource)[_allocate](state, signal);
+		const outcome = Result.is.err(acquired) ? acquired : await Deferred.to.Promise(options.run(acquired.value)(signal));
+		await state.close(signal);
+		return outcome;
 	})());
 
 const map = <A, B>(transform: (value: A) => B) => <E = never>(resource: Resource<E, A>): Resource<E, B> =>

@@ -563,12 +563,7 @@ export const Task = {
 					currentController = null;
 				}
 			};
-			try {
-				return Deferred.from.Promise(Promise.resolve(factory(controller.signal)).finally(cleanup));
-			} catch (error) {
-				cleanup();
-				throw error;
-			}
+			return Deferred.from.Promise(Promise.resolve(factory(controller.signal)).finally(cleanup));
 		};
 
 		return { task, abort };

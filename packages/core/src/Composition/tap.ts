@@ -192,27 +192,21 @@ export const tapTime = <A>(fn: (a: A) => unknown, options: tapTime.Options) => {
 
 	return (a: A): A => {
 		const start = performance.now();
-		try {
-			const res = fn(a);
-			const thenable = res !== null && (typeof res === "object" || typeof res === "function")
-				? (res as { readonly then?: unknown; })
-				: undefined;
-			if (typeof thenable?.then === "function") {
-				thenable.then(() => {
-					const duration = Duration.milliseconds(performance.now() - start);
-					triggerFinish(duration);
-				}, () => {
-					const duration = Duration.milliseconds(performance.now() - start);
-					triggerFinish(duration);
-				});
-			} else {
+		const res = fn(a);
+		const thenable = res !== null && (typeof res === "object" || typeof res === "function")
+			? (res as { readonly then?: unknown; })
+			: undefined;
+		if (typeof thenable?.then === "function") {
+			thenable.then(() => {
 				const duration = Duration.milliseconds(performance.now() - start);
 				triggerFinish(duration);
-			}
-		} catch (err) {
+			}, () => {
+				const duration = Duration.milliseconds(performance.now() - start);
+				triggerFinish(duration);
+			});
+		} else {
 			const duration = Duration.milliseconds(performance.now() - start);
 			triggerFinish(duration);
-			throw err;
 		}
 		return a;
 	};

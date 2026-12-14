@@ -364,33 +364,11 @@ function interpretMachine<
 
 	const listeners = new Set<(state: States) => void>();
 	const queue: MachineEventMessage<Events>[] = [];
-	let pendingError: unknown;
-	let hasPendingError = false;
-
-	const reportError = (error: unknown): void => {
-		if (!hasPendingError) {
-			pendingError = error;
-			hasPendingError = true;
-		}
-	};
-
-	const flushPendingError = (): void => {
-		if (hasPendingError) {
-			const error = pendingError;
-			pendingError = undefined;
-			hasPendingError = false;
-			throw error;
-		}
-	};
 
 	const runExitHook = (state: States): void => {
 		const config = machine.states[state.kind as States["kind"]];
 		if (config?.exit) {
-			try {
-				config.exit(state as any);
-			} catch (error) {
-				reportError(error);
-			}
+			config.exit(state as any);
 		}
 	};
 
@@ -409,11 +387,7 @@ function interpretMachine<
 			return;
 		}
 		if (cleanup) {
-			try {
-				cleanup();
-			} catch (error) {
-				reportError(error);
-			}
+			cleanup();
 		}
 		runExitHook(state);
 	};
@@ -444,8 +418,6 @@ function interpretMachine<
 		try {
 			const result = config.entry(state as any, { send: guardedSend, signal: controller.signal });
 			cleanup = typeof result === "function" ? result : undefined;
-		} catch (error) {
-			reportError(error);
 		} finally {
 			isEntering = false;
 		}
@@ -455,11 +427,7 @@ function interpretMachine<
 		// cleanup → exit order. Otherwise store the disposer for the next transition or abort.
 		if (!isRunning) {
 			if (cleanup !== undefined) {
-				try {
-					cleanup();
-				} catch (error) {
-					reportError(error);
-				}
+				cleanup();
 			}
 			runExitHook(state);
 		} else if (cleanup !== undefined) {
@@ -477,21 +445,14 @@ function interpretMachine<
 			while (queue.length > 0) {
 				const nextEvent = queue.shift()!;
 				const prevState = currentState;
-				let nextState: States | null = null;
-				try {
-					nextState = Machine.transition(machine, nextEvent)(prevState);
-				} catch (error) {
-					reportError(error);
-				}
+				const nextState = Machine.transition(machine, nextEvent)(prevState);
 				if (!isRunning) {
-					flushPendingError();
 					break;
 				}
 
-				if (nextState !== null && nextState !== prevState) {
+				if (nextState !== prevState) {
 					exitState(prevState);
 					if (!isRunning) {
-						flushPendingError();
 						break;
 					}
 					currentState = nextState;
@@ -501,18 +462,12 @@ function interpretMachine<
 					for (const listener of [...listeners]) {
 						if (!isRunning) { break; }
 						if (listeners.has(listener)) {
-							try {
-								listener(nextState);
-							} catch (error) {
-								reportError(error);
-							}
+							listener(nextState);
 						}
 					}
 
 					if (isRunning) { enterState(nextState, currentGen, dispatch); }
 				}
-
-				flushPendingError();
 			}
 		} finally {
 			isProcessing = false;
@@ -542,7 +497,6 @@ function interpretMachine<
 		} finally {
 			isProcessing = false;
 		}
-		flushPendingError();
 		drain(send);
 	} catch (error) {
 		isRunning = false;
@@ -577,7 +531,6 @@ function interpretMachine<
 				busDisposer();
 				busDisposer = null;
 			}
-			flushPendingError();
 		},
 		isRunning: () => isRunning,
 	};
@@ -827,7 +780,7 @@ export const Machine = {
 	 * - Suppresses stale async dispatches from previously active states.
 	 * - Queues re-entrant `send` calls to preserve sequential transition semantics.
 	 * - Optionally synchronizes with an {@link EventBus}.
-	 * - Propagates synchronous callback errors after completing the active transition or cleanup.
+	 * - Propagates synchronous callback errors at the callback that threw.
 	 *
 	 * @see {@link Machine.transition} for pure stateless transitions.
 	 *

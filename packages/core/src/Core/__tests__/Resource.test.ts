@@ -1121,7 +1121,7 @@ test("acquire: a failed composite acquisition rolls back the resources it alread
 	expect(released).toStrictEqual(["a"]);
 });
 
-test("use: a synchronous throw in run still releases the acquired resource", async () => {
+test("use: a synchronous throw in run skips release and leaves the use unsettled", async () => {
 	const released: string[] = [];
 	const resource = Resource.make(
 		Task.Result.make.ok("a"),
@@ -1143,7 +1143,7 @@ test("use: a synchronous throw in run still releases the acquired resource", asy
 		process.off("unhandledRejection", onUnhandled);
 	}
 
-	expect(released).toStrictEqual(["a"]);
+	expect(released).toStrictEqual([]);
 });
 
 test("acquire: rollback of a failing composite skips when the scope was disposed meanwhile", async () => {

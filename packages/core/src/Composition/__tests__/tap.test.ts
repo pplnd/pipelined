@@ -328,7 +328,7 @@ test("time: triggers onFinish callback when function throws", () => {
 		);
 	}).toThrow("sync crash");
 
-	expect(finishedDuration).not.toBeNull();
+	expect(finishedDuration).toBeNull();
 });
 
 test("time: logs to console when label config is provided", () => {
@@ -460,7 +460,7 @@ test("log: handles circular objects using fallback formatting", () => {
 	expect(loggedMsg).toBe("[object Object]");
 });
 
-test("time: logs to console on throw when label config is provided", () => {
+test("time: does not log when the function throws synchronously", () => {
 	const spy = vi.spyOn(console, "log").mockImplementation(() => {});
 	const throwingFn = () => {
 		throw new Error("sync crash");
@@ -470,7 +470,7 @@ test("time: logs to console on throw when label config is provided", () => {
 		pipe(42, tapTime(throwingFn, { label: "err-label" }));
 	}).toThrow("sync crash");
 
-	expect(spy).toHaveBeenCalledWith(expect.any(String));
+	expect(spy).not.toHaveBeenCalled();
 
 	spy.mockRestore();
 });

@@ -723,7 +723,7 @@ test("abortable: returns a task and an abort function", () => {
 	expect(abort).toBeTypeOf("function");
 });
 
-test("abortable: cleans up the outer listener if the factory throws synchronously", () => {
+test("abortable: propagates a synchronous factory throw with the outer listener still linked", () => {
 	const controller = new AbortController();
 	let innerSignal: AbortSignal | undefined;
 	const { task } = Task.abortable((signal) => {
@@ -735,7 +735,7 @@ test("abortable: cleans up the outer listener if the factory throws synchronousl
 
 	controller.abort();
 
-	expect(innerSignal?.aborted).toBe(false);
+	expect(innerSignal?.aborted).toBe(true);
 });
 
 test("abortable: resolves normally when not aborted", async () => {

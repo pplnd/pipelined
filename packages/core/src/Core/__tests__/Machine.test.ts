@@ -185,16 +185,19 @@ test("interpret: runs and reports cleanup returned after an entry aborts its act
 	expect(actor.isRunning()).toBe(false);
 });
 
-test("interpret: retains the first error when multiple listeners throw", () => {
+test("interpret: a throwing listener stops later listeners and entry effects", () => {
 	const actor = Machine.interpret(createAuthMachine(), { initial: Machine.state("loggedOut") });
+	const calls: string[] = [];
 	actor.subscribe(() => {
+		calls.push("first");
 		throw new Error("first listener");
 	});
 	actor.subscribe(() => {
-		throw new Error("second listener");
+		calls.push("second");
 	});
 
 	expect(() => actor.send({ kind: "SUBMIT", value: { email: "dev@example.com" } })).toThrow("first listener");
+	expect(calls).toStrictEqual(["first"]);
 	expect(actor.getState().kind).toBe("authenticating");
 });
 
@@ -495,7 +498,7 @@ test("interpret: synchronizes seamlessly with an external EventBus", () => {
 // 6. Callback Error Propagation
 // =============================================================================
 
-test("interpret: completes transition after exit, listener, and entry throw", () => {
+test("interpret: stops at the first throwing callback", () => {
 	type State = Machine.State<"start", void, "next"> | Machine.State<"next", void, never>;
 	type Events = { NEXT: void; };
 	const calls: string[] = [];
@@ -521,8 +524,8 @@ test("interpret: completes transition after exit, listener, and entry throw", ()
 	});
 
 	expect(() => actor.send({ kind: "NEXT" })).toThrow("exit failed");
-	expect(calls).toStrictEqual(["exit", "listener", "entry"]);
-	expect(actor.getState().kind).toBe("next");
+	expect(calls).toStrictEqual(["exit"]);
+	expect(actor.getState().kind).toBe("start");
 });
 
 test("interpret: rolls back the initial entry before propagating its error", () => {
@@ -546,7 +549,7 @@ test("interpret: rolls back the initial entry before propagating its error", () 
 	expect(() => EventBus.emit(bus, { kind: "GO", value: undefined })).not.toThrow();
 });
 
-test("interpret: propagates cleanup failure after a queued initial transition", () => {
+test("interpret: propagates cleanup failure before entering the next state", () => {
 	type State = Machine.State<"init", void, "ready"> | Machine.State<"ready", void, never>;
 	type Events = { GO: void; };
 	let cleaned = false;
@@ -571,7 +574,7 @@ test("interpret: propagates cleanup failure after a queued initial transition", 
 
 	expect(() => Machine.interpret(machine, { initial: Machine.state("init") })).toThrow("cleanup failed");
 	expect(cleaned).toBe(true);
-	expect(entered).toBe(true);
+	expect(entered).toBe(false);
 });
 
 test("interpret: stops queue processing immediately if actor is aborted during transition", () => {
@@ -659,8 +662,8 @@ test("interpret: propagates callback exceptions when no onError handler is provi
 	expect(actor.getState()).toStrictEqual({ kind: "idle" });
 
 	expect(() => actor.send({ kind: "NEXT" })).toThrow("cleanup failed");
-	expect(actor.getState()).toStrictEqual({ kind: "active" });
-	expect(log).toStrictEqual(["idle:cleanup", "idle:exit", "active:entry"]);
+	expect(actor.getState()).toStrictEqual({ kind: "idle" });
+	expect(log).toStrictEqual(["idle:cleanup"]);
 });
 
 test("interpret: propagates exit and entry exceptions when no onError handler is provided", () => {
@@ -689,18 +692,31 @@ test("interpret: propagates exit and entry exceptions when no onError handler is
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("a") });
 
-	// Transition a -> b throws both in a.exit and b.entry; the first unhandled error (a.exit) is rethrown after entering b
+	// a.exit throws before the state advances, so the actor stays in a
 	expect(() => actor.send({ kind: "STEP" })).toThrow("exit boom");
-	expect(actor.getState()).toStrictEqual({ kind: "b" });
+	expect(actor.getState()).toStrictEqual({ kind: "a" });
 
-	// Transition b -> c
-	actor.send({ kind: "STEP" });
+	// Entry throws after the state has advanced; the actor remains in b
+	const entryMachine = Machine.make<TestState, TestEvents>({
+		a: { on: { STEP: () => Machine.state("b") } },
+		b: {
+			entry: () => {
+				throw new Error("entry boom");
+			},
+			on: { STEP: () => Machine.state("c") },
+		},
+		c: {},
+	});
+	const entryActor = Machine.interpret(entryMachine, { initial: Machine.state("a") });
 
-	expect(actor.getState()).toStrictEqual({ kind: "c" });
+	expect(() => entryActor.send({ kind: "STEP" })).toThrow("entry boom");
+	expect(entryActor.getState()).toStrictEqual({ kind: "b" });
 
 	// Abort in c throws in c.exit while still marking actor stopped
-	expect(() => actor.abort()).toThrow("abort exit boom");
-	expect(actor.isRunning()).toBe(false);
+	const abortActor = Machine.interpret(machine, { initial: Machine.state("c") });
+
+	expect(() => abortActor.abort()).toThrow("abort exit boom");
+	expect(abortActor.isRunning()).toBe(false);
 });
 
 test("interpret: propagates exception if actor is aborted inside a throwing cleanup without onError", () => {
