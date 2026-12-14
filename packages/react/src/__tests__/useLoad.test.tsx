@@ -228,3 +228,29 @@ test("useLoad: never applies a settled result after unmount", async () => {
 
 	expect(result.current.state.kind).toBe("Loading");
 });
+
+test("useLoad: a deps list appearing after mount triggers a run without a size-change warning", () => {
+	const load = deferredLoad();
+	const warnings: unknown[] = [];
+	const original = console.error;
+
+	console.error = (...args: unknown[]) => {
+		warnings.push(args[0]);
+	};
+	try {
+		const { rerender } = renderHook(
+			({ deps }: { readonly deps?: readonly unknown[]; }) => useLoad(load.task, deps === undefined ? undefined : { deps }),
+			{ initialProps: {} as { readonly deps?: readonly unknown[]; } },
+		);
+
+		expect(load.signals).toHaveLength(1);
+
+		rerender({ deps: [0] });
+
+		expect(load.signals).toHaveLength(2);
+	} finally {
+		console.error = original;
+	}
+
+	expect(warnings).toStrictEqual([]);
+});

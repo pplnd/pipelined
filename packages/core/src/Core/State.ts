@@ -257,8 +257,8 @@ export const State = {
 	 * @example
 	 * ```ts
 	 * pipe(
-	 *   State.make({ a: 1 }),
-	 *   State.assign("b", ({ a }) => State.make<{ a: number }, number>(a + 1))
+	 *   State.make<unknown, { a: number }>({ a: 1 }),
+	 *   State.assign("b", ({ a }) => State.make<unknown, number>(a + 1))
 	 * ); // State({ a: 1, b: 2 })
 	 * ```
 	 */

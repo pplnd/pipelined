@@ -68,9 +68,9 @@ const isBlank = (text: string): boolean => text.trim().length === 0;
 // =============================================================================
 // Public Export
 // =============================================================================
-/** Clones a caller-supplied pattern so `lastIndex` and frozen state are never touched. */
-const cloneRegex = (pattern: string | RegExp): string | RegExp =>
-	typeof pattern === "string" ? pattern : new RegExp(pattern.source, pattern.flags);
+/** Clones a pattern without the global flag so `replace` substitutes only the first match. */
+const toFirstMatchRegex = (pattern: string | RegExp): string | RegExp =>
+	typeof pattern === "string" ? pattern : new RegExp(pattern.source, pattern.flags.replace(/g/gu, ""));
 
 /** Normalizes a pattern for `replaceAll`: non-global regular expressions become global. */
 const toGlobalRegex = (pattern: string | RegExp): string | RegExp =>
@@ -174,7 +174,7 @@ export const Str = {
 	 * expressions are supported.
 	 */
 	replace: (pattern: string | RegExp, replacement: string) => (text: string): string =>
-		text.replace(cloneRegex(pattern), replacement),
+		text.replace(toFirstMatchRegex(pattern), replacement),
 
 	/**
 	 * Replaces all occurrences of a pattern in a string. Data-last: use in `pipe`.
@@ -252,7 +252,7 @@ export const Str = {
 	 * pipe("hello", Str.capitalize); // "Hello"
 	 * ```
 	 */
-	capitalize: (text: string): string => text.length === 0 ? "" : text.charAt(0).toUpperCase() + text.slice(1),
+	capitalize: (text: string): string => text.length === 0 ? "" : text.replace(/^./su, (char) => char.toUpperCase()),
 
 	/**
 	 * Splits a string into lines, normalising `\r\n` and `\r` line endings.
@@ -305,7 +305,14 @@ export const Str = {
 			return 0;
 		}
 		if (isAscii(text)) {
-			return text.length;
+			// CRLF is a single grapheme cluster even though it is two code units.
+			let crlf = 0;
+			for (let i = 0; i < text.length - 1; i++) {
+				if (text.charCodeAt(i) === 13 && text.charCodeAt(i + 1) === 10) {
+					crlf++;
+				}
+			}
+			return text.length - crlf;
 		}
 		const segmenter = getSegmenter();
 		let count = 0;
@@ -408,7 +415,7 @@ export const Str = {
 	 * pipe("", Str.uncapitalize);      // ""
 	 * ```
 	 */
-	uncapitalize: (text: string): string => text.length === 0 ? "" : text.charAt(0).toLowerCase() + text.slice(1),
+	uncapitalize: (text: string): string => text.length === 0 ? "" : text.replace(/^./su, (char) => char.toLowerCase()),
 
 	/**
 	 * Truncates a string to a maximum length, appending an optional suffix (default `"..."`).

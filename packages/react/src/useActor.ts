@@ -2,20 +2,6 @@ import type { Machine as MachineType } from "@pplnd/core";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 
 /**
- * The bound shared actor: the whole variant state, or the projected slice when a selector is
- * supplied, plus a stable typed `send`.
- */
-export type UseActorResult<States extends { readonly kind: string; }, Events extends Record<string, unknown>, S> = {
-	/** The whole variant state without a selector, or the projected slice with one. */
-	readonly state: S;
-	/**
-	 * Stable pass-through to `actor.send` — dispatching to a shared actor is a message, not
-	 * ownership. The actor outlives the component and is never aborted here.
-	 */
-	readonly send: (event: MachineType.EventMessage<Events>) => States;
-};
-
-/**
  * Subscribes a component to an externally-owned `Machine.Actor` — module-scope global
  * machines and cross-component coordinators interpreted in `Component.state.ts`.
  *
@@ -36,9 +22,10 @@ export type UseActorResult<States extends { readonly kind: string; }, Events ext
  * @example
  * ```tsx
  * // Heavy-UI guidance: sections project the slice they render, not the whole state.
+ * // Narrow by kind first — void-data states have no `value` to read.
  * function CpuSection({ actor, category }: SectionProps) {
  *   const { state: cpu, send } = useActor(actor, (s) =>
- *     "build" in s.value ? s.value.build.cpu : null,
+ *     s.kind === "build" ? s.value.build.cpu : null,
  *   );
  *
  *   return <OptionList options={category.cpuOptions()} selected={cpu}
@@ -48,17 +35,17 @@ export type UseActorResult<States extends { readonly kind: string; }, Events ext
  */
 export function useActor<States extends { readonly kind: string; }, Events extends Record<string, unknown>>(
 	actor: MachineType.Actor<States, Events>,
-): UseActorResult<States, Events, States>;
+): useActor.Result<States, Events, States>;
 export function useActor<States extends { readonly kind: string; }, Events extends Record<string, unknown>, S>(
 	actor: MachineType.Actor<States, Events>,
 	selector: (state: States) => S,
 	equality?: (left: S, right: S) => boolean,
-): UseActorResult<States, Events, S>;
+): useActor.Result<States, Events, S>;
 export function useActor<States extends { readonly kind: string; }, Events extends Record<string, unknown>, S>(
 	actor: MachineType.Actor<States, Events>,
 	selector?: (state: States) => S,
 	equality: (left: S, right: S) => boolean = Object.is,
-): UseActorResult<States, Events, S> {
+): useActor.Result<States, Events, S> {
 	// Whole-state binding reads the snapshot directly; sliced binding consults a projection
 	// cache keyed on the selector identity and the store snapshot reference — an
 	// equality-matched slice returns the previously selected reference, so
@@ -96,4 +83,20 @@ export function useActor<States extends { readonly kind: string; }, Events exten
 	}, [actor, selector, equality]);
 	const state = useSyncExternalStore(actor.subscribe, getSnapshot, getSnapshot);
 	return { state, send: actor.send };
+}
+
+export namespace useActor {
+	/**
+	 * The bound shared actor: the whole variant state, or the projected slice when a selector is
+	 * supplied, plus a stable typed `send`.
+	 */
+	export type Result<States extends { readonly kind: string; }, Events extends Record<string, unknown>, S> = {
+		/** The whole variant state without a selector, or the projected slice with one. */
+		readonly state: S;
+		/**
+		 * Stable pass-through to `actor.send` — dispatching to a shared actor is a message, not
+		 * ownership. The actor outlives the component and is never aborted here.
+		 */
+		readonly send: (event: MachineType.EventMessage<Events>) => States;
+	};
 }

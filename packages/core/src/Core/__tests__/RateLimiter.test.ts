@@ -230,3 +230,23 @@ test("make: treats a non-finite maxWait as zero", async () => {
 		expect(rejected).toStrictEqual(Result.make.err({ kind: "RateLimitExceeded", retryAfter: 100, reason: "max-wait" }));
 	});
 });
+
+test("run: a new arrival after expiry waits behind an already queued caller", async () => {
+	await withFakeTimers(async () => {
+		const order: string[] = [];
+		const limiter = RateLimiter.make({ limit: 1, window: Duration.milliseconds(100) });
+		const task = (label: string) => Task.from.sync(() => {
+			order.push(label);
+			return Result.make.ok(label);
+		});
+		await limiter.run(task("A"));
+		const b = limiter.run(task("B"));
+		// The window has elapsed, but the queued admit timer has not fired yet.
+		vi.setSystemTime(Date.now() + 101);
+		const c = limiter.run(task("C"));
+		await vi.advanceTimersByTimeAsync(200);
+		await Promise.all([b, c]);
+
+		expect(order).toStrictEqual(["A", "B", "C"]);
+	});
+});

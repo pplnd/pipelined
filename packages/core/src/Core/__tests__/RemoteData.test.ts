@@ -757,3 +757,8 @@ test("struct: preserves falsy success values", () => {
 		}),
 	).toStrictEqual({ kind: "Success", value: { zero: 0, empty: "", off: false } });
 });
+
+test("make: shared NotAsked and Loading sentinels are frozen", () => {
+	expect(Object.isFrozen(RemoteData.make.notAsked())).toBe(true);
+	expect(Object.isFrozen(RemoteData.make.loading())).toBe(true);
+});

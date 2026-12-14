@@ -146,10 +146,18 @@ export const Ordering = {
 	 * ```
 	 */
 	tuple:
-		<T extends readonly unknown[]>(...orderings: { [K in keyof T]: Ordering<T[K]>; }): Ordering<T> => (first, second) => {
-			const len = Math.min(orderings.length, first.length, second.length);
+		<const T extends readonly unknown[]>(
+			...orderings: { readonly [K in keyof T]: Ordering<T[K]>; }
+		): Ordering<readonly [...T]> =>
+		(first: readonly unknown[], second: readonly unknown[]) => {
+			const len = Math.min(first.length, second.length);
 			for (let i = 0; i < len; i++) {
-				const res = orderings[i](first[i], second[i]);
+				const ordering = orderings[i];
+				if (ordering === undefined) {
+					if (first[i] !== second[i]) { return first[i]! < second[i]! ? -1 : 1; }
+					continue;
+				}
+				const res = ordering(first[i], second[i]);
 				if (res !== 0) {
 					return res;
 				}

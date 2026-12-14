@@ -91,7 +91,7 @@ export const Combinable = {
 	 * ```
 	 */
 	array: <A>(): Combinable<readonly A[]> => ({
-		empty: [],
+		empty: Object.freeze([]) as readonly A[],
 		combine: (next) => (accumulated) => [...accumulated, ...next],
 	}),
 
@@ -129,8 +129,11 @@ export const Combinable = {
 	 * ```
 	 */
 	combineAll: <A>(combinable: Combinable<A>) => (items: readonly A[]): A => {
-		let accumulated = combinable.empty;
-		for (let i = 0; i < items.length; i++) {
+		if (items.length === 0) {
+			return combinable.empty;
+		}
+		let accumulated = combinable.combine(items[0])(combinable.empty);
+		for (let i = 1; i < items.length; i++) {
 			accumulated = combinable.combine(items[i])(accumulated);
 		}
 		return accumulated;

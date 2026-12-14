@@ -66,9 +66,12 @@ type AllInterpretOptions<Args extends readonly unknown[], E> =
 		| ({ strategy: "concurrent"; retry?: RetryPolicy<E>; overflow?: "queue" | "drop"; concurrency?: number; } & {
 			readonly timeout?: TimeoutPolicy<unknown>;
 		})
-		| ({ strategy: "keyed"; perKey?: "exclusive" | "restartable"; keyBy?: (...args: Args) => unknown; } & {
-			readonly timeout?: TimeoutPolicy<unknown>;
-		})
+		| ({
+			strategy: "keyed";
+			perKey?: "exclusive" | "restartable";
+			keyBy?: (...args: Args) => unknown;
+			retry?: RetryPolicy<E>;
+		} & { readonly timeout?: TimeoutPolicy<unknown>; })
 	)
 	& WithId;
 
@@ -346,9 +349,9 @@ export namespace Op {
 		| AbortedNil
 		| DroppedNil;
 	/** The state of one key under `perKey: "exclusive"`. */
-	export type KeyedExclusivePerKey<E, A> = Pending | Ok<A> | Err<E> | AbortedNil | DroppedNil;
+	export type KeyedExclusivePerKey<E, A> = Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | DroppedNil;
 	/** The state of one key under `perKey: "restartable"`. */
-	export type KeyedRestartablePerKey<E, A> = Pending | Ok<A> | Err<E> | AbortedNil | ReplacedNil;
+	export type KeyedRestartablePerKey<E, A> = Pending | Retrying<E> | Ok<A> | Err<E> | AbortedNil | ReplacedNil;
 
 	/**
 	 * Execution strategy for `Op.interpret`.
@@ -414,7 +417,8 @@ type ConcurrentStates<E, A, O> =
 
 type KeyedPerKeyStates<E, A, O> =
 	| (Extract<PerKeyOf<O>, "restartable"> extends never ? never : Op.KeyedRestartablePerKey<E, A>)
-	| (Extract<PerKeyOf<O>, "exclusive" | undefined> extends never ? never : Op.KeyedExclusivePerKey<E, A>);
+	| (Extract<PerKeyOf<O>, "exclusive" | undefined> extends never ? never : Op.KeyedExclusivePerKey<E, A>)
+	| MaybeRetry<E, O>;
 
 type OptionValue<O, K extends PropertyKey> = K extends keyof O ? O[K] : never;
 type QueueExtra<O> =
@@ -564,6 +568,7 @@ function interpretFn<Args extends readonly unknown[], E, A>(
 				op,
 				(options.keyBy ?? ((...args: Args) => args[0])) as (...args: Args) => unknown,
 				options.perKey ?? "exclusive",
+				retryOptions,
 				timeoutOptions,
 				id,
 			);
@@ -1027,7 +1032,9 @@ export const Op = {
 
 	/**
 	 * Subscribes to an Op manager and executes a side-effect whenever the manager emits an Ok outcome.
-	 * Returns an unsubscribe callback.
+	 * Returns an unsubscribe callback. A new subscriber receives the manager's current state
+	 * synchronously, so wiring to a manager that is already settled `Ok` runs the side effect
+	 * once immediately.
 	 *
 	 * @example
 	 * ```ts

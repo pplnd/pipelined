@@ -34,7 +34,7 @@ test("byFields and tuple: infers composite ordering types", () => {
 
 	const tupleOrd = Ordering.tuple(Ordering.string, Ordering.number);
 
-	expectTypeOf(tupleOrd).toEqualTypeOf<Ordering<[string, number]>>();
+	expectTypeOf(tupleOrd).toEqualTypeOf<Ordering<readonly [string, number]>>();
 });
 
 test("type errors: rejects invalid types in comparison and combinators", () => {

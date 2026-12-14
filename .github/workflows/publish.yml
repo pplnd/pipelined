@@ -18,6 +18,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/verify.yml
+    with:
+      ref: ${{ inputs.tag || github.ref }}
 
   stage-npm:
     name: Stage Publish to npm

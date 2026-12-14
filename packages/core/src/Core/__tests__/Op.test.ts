@@ -1798,14 +1798,14 @@ test("interpret: keyed exclusive abort cancels all keys", async () => {
 	expect(r2).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 });
 
-test("interpret: keyed exclusive abort(undefined) targets only the key undefined, not every key", async () => {
+test("interpret: keyed abort(undefined) aborts every key like a zero-argument abort", async () => {
 	const manager = Op.interpret(delayedOp(50), { strategy: "keyed", keyBy: (n) => n, perKey: "exclusive" });
 	const p1 = manager.run(1);
 	const p2 = manager.run(2);
-	manager.abort(undefined); // one argument: aborts only the key `undefined` — a no-op here
+	manager.abort(undefined); // forwarded optional key: aborts every key
 
-	await expect(p1).resolves.toStrictEqual({ kind: "OpOk", value: 1 });
-	await expect(p2).resolves.toStrictEqual({ kind: "OpOk", value: 2 });
+	await expect(p1).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	await expect(p2).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
 
 	const p3 = manager.run(3);
 	manager.abort(); // zero arguments: aborts every key
@@ -3844,4 +3844,110 @@ test("poll: a positive duration keeps repeating until stopped", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 40));
 
 	expect(calls).toBe(afterRepeats);
+});
+
+test("subscribe: a subscriber added during emit is not delivered the same state twice", async () => {
+	const manager = Op.interpret(delayedOp(5), { strategy: "restartable" });
+	const seen: string[] = [];
+	manager.subscribe((state) => {
+		if (state.kind === "Pending") {
+			manager.subscribe((nested) => seen.push(nested.kind));
+		}
+	});
+	await manager.run(1);
+
+	expect(seen.filter((kind) => kind === "Pending")).toHaveLength(1);
+});
+
+test("interpret: keyed retry policy retries a failed run for the key", async () => {
+	let calls = 0;
+	const op = Op.make((input: number) =>
+		Task.Result.tryCatch(() => {
+			calls++;
+			return calls === 1 ? Promise.reject(new Error("first")) : Promise.resolve(input);
+		}, { onError: (e) => (e instanceof Error ? e.message : String(e)) })
+	);
+	const manager = Op.interpret(op, {
+		strategy: "keyed",
+		perKey: "exclusive",
+		retry: RetryPolicy.constant({ attempts: 2, delay: Duration.milliseconds(1) }),
+	});
+	const outcome = await manager.run(7);
+
+	expect(outcome).toStrictEqual({ kind: "OpOk", value: 7 });
+	expect(calls).toBe(2);
+});
+
+test("poll: stopping synchronously from a Pending subscriber arms no further timer", async () => {
+	let calls = 0;
+	const op = Op.make(() =>
+		Task.Result.tryCatch(() => {
+			calls++;
+			return Promise.resolve(1);
+		}, { onError: (e) => String(e) })
+	);
+	const manager = Op.interpret(op, { strategy: "restartable" });
+	const stopRef: { current?: () => void; } = {};
+	let stopped = false;
+	manager.subscribe((state) => {
+		if (state.kind === "Pending" && stopRef.current !== undefined && !stopped) {
+			stopped = true;
+			stopRef.current();
+		}
+	});
+	stopRef.current = manager.poll({ every: Duration.milliseconds(10) })();
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	// The initial run plus the first repeat that stopped the poll — no third timer tick.
+	expect(calls).toBe(2);
+});
+
+test("subscribe: a manager abort triggered from a Pending subscriber does not deliver stale states", async () => {
+	const strategies = [
+		{ strategy: "once" },
+		{ strategy: "restartable" },
+		{ strategy: "exclusive" },
+		{ strategy: "queue" },
+		{ strategy: "buffered" },
+		{ strategy: "debounced", duration: Duration.milliseconds(200) },
+		{ strategy: "throttled", duration: Duration.milliseconds(20) },
+		{ strategy: "concurrent", concurrency: 2 },
+	] as const;
+	for (const options of strategies) {
+		const manager = Op.interpret(delayedOp(20), options);
+		let aborted = false;
+		const later: string[] = [];
+		manager.subscribe((state) => {
+			if (!aborted && state.kind === "Pending") {
+				aborted = true;
+				manager.abort();
+			}
+		});
+		manager.subscribe((state) => later.push(state.kind));
+		const outcome = await manager.run(1);
+
+		expect(outcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+		expect(later.at(-1)).toBe("OpNil");
+	}
+});
+
+test("subscribe: a keyed manager abort from a Pending subscriber delivers no stale map snapshot", async () => {
+	const manager = Op.interpret(delayedOp(20), { strategy: "keyed", keyBy: (input) => input });
+	let aborted = false;
+	const seenByLater: string[] = [];
+	manager.subscribe((snapshot) => {
+		const first = snapshot.get(1);
+		if (!aborted && first?.kind === "Pending") {
+			aborted = true;
+			manager.abort(1);
+		}
+	});
+	manager.subscribe((snapshot) => {
+		const second = snapshot.get(1);
+		seenByLater.push(second?.kind ?? "none");
+	});
+	const outcome = await manager.run(1);
+
+	expect(outcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(seenByLater.at(-1)).toBe("OpNil");
 });

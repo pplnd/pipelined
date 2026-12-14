@@ -160,8 +160,8 @@ export const Result = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe(Result.make.ok(5), Result.map(n => n * 2)); // Ok(10)
-	 * pipe(Result.make.err("error"), Result.map(n => n * 2)); // Err("error")
+	 * pipe(Result.make.ok(5), Result.map((n: number) => n * 2)); // Ok(10)
+	 * pipe(Result.make.err("error"), Result.map((n: number) => n * 2)); // Err("error")
 	 * ```
 	 */
 	map: <A, B>(transform: (value: A) => B) => <E = never>(result: Result<E, A>): Result<E, B> =>
@@ -252,7 +252,7 @@ export const Result = {
 	 * ```ts
 	 * pipe(Result.make.ok(5), Result.getOrElse(() => 0)); // 5
 	 * pipe(Result.make.err("error"), Result.getOrElse(() => 0)); // 0
-	 * pipe(Result.make.err("error"), Result.getOrElse(() => null)); // null — typed as number | null
+	 * pipe(Result.make.err("error"), Result.getOrElse(() => null)); // null
 	 * ```
 	 */
 	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(result: Result<E, A>): A | B =>

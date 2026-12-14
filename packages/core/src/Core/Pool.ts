@@ -150,10 +150,13 @@ type Waiter<E, A> = {
 	readonly signal: AbortSignal | undefined;
 	abortListener: (() => void) | undefined;
 	timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+	settled: boolean;
 };
 
-const poolClosed: Pool.Closed = { kind: "PoolClosed" };
-const poolTimeout: Pool.Timeout = { kind: "PoolTimeout" };
+let _poolClosed: Pool.Closed | undefined;
+let _poolTimeout: Pool.Timeout | undefined;
+const poolClosed = (): Pool.Closed => (_poolClosed ??= Object.freeze({ kind: "PoolClosed" }));
+const poolTimeout = (): Pool.Timeout => (_poolTimeout ??= Object.freeze({ kind: "PoolTimeout" }));
 
 const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 	const maxSize = toPositiveInteger(options.maxSize) ?? 1;
@@ -175,13 +178,24 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 	const waiters: Array<Waiter<E, A>> = [];
 	const creatingWaiters: Array<Waiter<E, A>> = [];
 	const subscribers = new Set<(state: Pool.State) => void>();
+	const destroyTasks = new Set<Promise<unknown>>();
+	const creationTasks = new Set<Promise<void>>();
+	let notifyVersion = 0;
+	let closePromise: Promise<void> | undefined;
 
 	// `destroy` maps an item to a task definition; run it and settle when the destroy settles.
-	const runDestroy = (item: A): Promise<unknown> => Deferred.to.Promise(destroyTask(item)());
+	const runDestroy = (item: A): Promise<unknown> => {
+		const task = Deferred.to.Promise(destroyTask(item)());
+		destroyTasks.add(task);
+		void Promise.allSettled([task]).then(() => {
+			destroyTasks.delete(task);
+		});
+		return task;
+	};
 
 	const snapshot = (): Pool.State => {
 		if (isClosed) {
-			return poolClosed;
+			return poolClosed();
 		}
 		if (idle.length === 0 && inUse === 0 && creating === 0 && waiters.length === 0) {
 			return { kind: "PoolIdle" };
@@ -193,8 +207,12 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 		if (subscribers.size === 0) {
 			return;
 		}
+		const version = ++notifyVersion;
 		const current = snapshot();
 		for (const listener of Array.from(subscribers)) {
+			if (version !== notifyVersion || !subscribers.has(listener)) {
+				return;
+			}
 			listener(current);
 		}
 	};
@@ -205,6 +223,9 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 			handle.idleTimer = undefined;
 		}
 	};
+
+	const isExpired = (handle: ItemHandle<A>): boolean =>
+		maxLifetimeMs !== undefined && Date.now() - handle.createdAt >= maxLifetimeMs;
 
 	const removeWaiter = (waiter: Waiter<E, A>): void => {
 		const idx = waiters.indexOf(waiter);
@@ -222,6 +243,7 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 	};
 
 	const settleWaiter = (waiter: Waiter<E, A>, result: Result<PoolError<E>, Pool.Lease<A>>): void => {
+		waiter.settled = true;
 		removeWaiter(waiter);
 		const creatingIdx = creatingWaiters.indexOf(waiter);
 		if (creatingIdx !== -1) {
@@ -247,11 +269,11 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 						const expired = maxLifetimeMs !== undefined && Date.now() - handle.createdAt >= maxLifetimeMs;
 						if (broken || isClosed || expired) {
 							// The item leaves the pool for good; the notification lets a pending close()
-							// see the drain and a queued waiter receive an idle handoff.
+							// see the drain and a queued waiter receive a fresh creation.
 							return runDestroy(handle.item).then(() => {
 								notify();
 								// oxlint-disable-next-line no-use-before-define -- mutual recursion with grantLease
-								handOffIfPossible();
+								fill();
 								return undefined;
 							});
 						}
@@ -260,21 +282,31 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 						armIdleEviction(handle);
 						notify();
 						// oxlint-disable-next-line no-use-before-define -- mutual recursion with grantLease
-						handOffIfPossible();
+						fill();
 						return Promise.resolve();
 					})()),
 			}),
 		);
 	}
 
-	function handOffIfPossible(): void {
+	// Serves waiters when a slot frees up: hands off an idle item first, then creates fresh items
+	// for the rest. A failed creation or a destroyed (broken/expired) item must still serve the queue.
+	function fill(): void {
 		if (isClosed) {
 			return;
 		}
 		while (idle.length > 0 && waiters.length > 0) {
 			const waiter = waiters[0] as Waiter<E, A>;
 			const handle = idle.shift() as ItemHandle<A>;
+			clearIdleTimer(handle);
 			grantLease(handle, waiter);
+		}
+		// oxlint-disable-next-line no-unmodified-loop-condition -- notify() can close the pool re-entrantly
+		while (!isClosed && waiters.length > 0 && idle.length + inUse + creating < maxSize) {
+			const waiter = waiters.shift() as Waiter<E, A>;
+			removeWaiter(waiter);
+			// oxlint-disable-next-line no-use-before-define -- defined below; waiters are produced by acquire()
+			startCreation(waiter);
 		}
 	}
 
@@ -284,21 +316,71 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 		}
 		handle.idleTimer = setTimeout(() => {
 			handle.idleTimer = undefined;
-			// The timer only survives while the item is idle — grantLease clears it on checkout —
-			// so the handle is always still in the idle set here.
+			// The timer only survives while the item is idle — grantLease and destroyAll clear it
+			// on checkout and close — so the handle is still in the idle set here.
 			const idx = idle.indexOf(handle);
 			idle.splice(idx, 1);
 			void runDestroy(handle.item);
 			notify();
-			handOffIfPossible();
+			fill();
 		}, clampTimerDelay(idleTimeoutMs));
 	};
+
+	function startCreation(waiter: Waiter<E, A>): void {
+		creating++;
+		creatingWaiters.push(waiter);
+		const waiterSignal = waiter.signal;
+		if (waiterSignal !== undefined) {
+			waiter.abortListener = () => {
+				settleWaiter(waiter, Result.make.err(Aborted.make(waiterSignal.reason)));
+			};
+			waiterSignal.addEventListener("abort", waiter.abortListener, { once: true });
+		}
+		notify();
+		const creation = Deferred.to.Promise(options.acquire(waiter.signal)).then(async (created) => {
+			creating--;
+			if (waiter.signal !== undefined && waiter.abortListener !== undefined) {
+				waiter.signal.removeEventListener("abort", waiter.abortListener);
+				waiter.abortListener = undefined;
+			}
+			const creatingIdx = creatingWaiters.indexOf(waiter);
+			if (creatingIdx !== -1) {
+				creatingWaiters.splice(creatingIdx, 1);
+			}
+			if (isClosed) {
+				if (Result.is.ok(created)) {
+					await runDestroy(created.value);
+				}
+				notify();
+				return;
+			}
+			if (waiter.settled) {
+				if (Result.is.ok(created)) {
+					void runDestroy(created.value);
+				}
+				notify();
+				fill();
+				return;
+			}
+			if (Result.is.err(created)) {
+				notify();
+				settleWaiter(waiter, Result.make.err(created.error));
+				fill();
+				return;
+			}
+			grantLease({ item: created.value, createdAt: Date.now(), idleTimer: undefined }, waiter);
+		});
+		creationTasks.add(creation);
+		void Promise.allSettled([creation]).then(() => {
+			creationTasks.delete(creation);
+		});
+	}
 
 	const enqueueWaiter = (waiter: Waiter<E, A>): void => {
 		waiters.push(waiter);
 		if (acquireTimeoutMs !== undefined) {
 			waiter.timeoutTimer = setTimeout(() => {
-				settleWaiter(waiter, Result.make.err(poolTimeout));
+				settleWaiter(waiter, Result.make.err(poolTimeout()));
 			}, clampTimerDelay(acquireTimeoutMs));
 		}
 		if (waiter.signal !== undefined) {
@@ -316,7 +398,7 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 		Deferred.from.Promise(new Promise<Result<PoolError<E>, Pool.Lease<A>>>((resolve) => {
 			const signal = callerOptions?.signal;
 			if (isClosed) {
-				resolve(Result.make.err(poolClosed));
+				resolve(Result.make.err(poolClosed()));
 				return;
 			}
 			if (signal?.aborted) {
@@ -324,42 +406,30 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 				return;
 			}
 
-			const waiter: Waiter<E, A> = { resolve, signal, abortListener: undefined, timeoutTimer: undefined };
+			const waiter: Waiter<E, A> = { resolve, signal, abortListener: undefined, timeoutTimer: undefined, settled: false };
 
-			const idleHandle = idle.shift();
-			if (idleHandle !== undefined) {
+			while (idle.length > 0) {
+				const idleHandle = idle.shift() as ItemHandle<A>;
+				clearIdleTimer(idleHandle);
+				if (isExpired(idleHandle)) {
+					void runDestroy(idleHandle.item);
+					continue;
+				}
 				grantLease(idleHandle, waiter);
 				return;
 			}
 
-			if (idle.length + inUse + creating < maxSize) {
+			if (waiters.length === 0 && idle.length + inUse + creating < maxSize) {
 				// Reserve the slot before the asynchronous creation so concurrent callers cannot
 				// oversubscribe `maxSize`. The waiter is tracked separately from the queue: it
 				// waits for its own creation, not for an idle handoff, and `acquireTimeout`
 				// bounds queued callers only.
-				creating++;
-				creatingWaiters.push(waiter);
-				notify();
-				void Deferred.to.Promise(options.acquire(signal)).then((created) => {
-					creating--;
-					if (isClosed) {
-						if (Result.is.ok(created)) {
-							void runDestroy(created.value);
-						}
-						notify();
-						return;
-					}
-					if (Result.is.err(created)) {
-						notify();
-						settleWaiter(waiter, Result.make.err(created.error));
-						return;
-					}
-					grantLease({ item: created.value, createdAt: Date.now(), idleTimer: undefined }, waiter);
-				});
+				startCreation(waiter);
 				return;
 			}
 
 			enqueueWaiter(waiter);
+			fill();
 		}));
 
 	const subscribe = (listener: (state: Pool.State) => void): () => void => {
@@ -369,48 +439,47 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 		};
 	};
 
-	const close = (): Deferred<void> =>
-		Deferred.from.Promise((() => {
+	const close = (): Deferred<void> => {
+		closePromise ??= (async () => {
 			isClosed = true;
-			for (let i = waiters.length - 1; i >= 0; i--) {
-				const waiter = waiters[i] as Waiter<E, A>;
-				removeWaiter(waiter);
-				waiter.resolve(Result.make.err(poolClosed));
+			for (const waiter of [...waiters]) {
+				settleWaiter(waiter, Result.make.err(poolClosed()));
 			}
-			for (let i = creatingWaiters.length - 1; i >= 0; i--) {
-				const waiter = creatingWaiters[i] as Waiter<E, A>;
-				creatingWaiters.splice(i, 1);
-				waiter.resolve(Result.make.err(poolClosed));
+			for (const waiter of [...creatingWaiters]) {
+				settleWaiter(waiter, Result.make.err(poolClosed()));
 			}
 			notify();
 
-			const destroyAll = (): void => {
-				while (idle.length > 0) {
-					const handle = idle.shift() as ItemHandle<A>;
-					void runDestroy(handle.item);
-				}
-				notify();
-			};
-
-			if (inUse === 0) {
-				destroyAll();
-				return Promise.resolve();
+			if (inUse > 0) {
+				// In-flight leases are destroyed on release instead of returning to the idle set; the
+				// close wait settles when the last release brings `inUse` back to zero.
+				await new Promise<void>((resolve) => {
+					const unsubscribe = subscribe(() => {
+						if (inUse === 0) {
+							unsubscribe();
+							resolve();
+						}
+					});
+				});
 			}
 
-			// In-flight leases are destroyed on release instead of returning to the idle set; the
-			// close wait settles when the last release brings `inUse` back to zero.
-			return new Promise<void>((resolve) => {
-				const onDrained = (): void => {
-					if (isClosed && inUse === 0) {
-						// oxlint-disable-next-line no-use-before-define -- subscribe() assigns this before any drain notification can fire
-						unsubscribe();
-						destroyAll();
-						resolve();
-					}
-				};
-				const unsubscribe = subscribe(onDrained);
-			});
-		})());
+			while (creationTasks.size > 0) {
+				await Promise.all(Array.from(creationTasks));
+			}
+
+			while (idle.length > 0) {
+				const handle = idle.shift() as ItemHandle<A>;
+				clearIdleTimer(handle);
+				void runDestroy(handle.item);
+			}
+			notify();
+
+			while (destroyTasks.size > 0) {
+				await Promise.all(Array.from(destroyTasks));
+			}
+		})();
+		return Deferred.from.Promise(closePromise);
+	};
 
 	return { kind: "Pool", acquire, close, state: () => snapshot(), subscribe } as unknown as Pool<E, A>;
 };

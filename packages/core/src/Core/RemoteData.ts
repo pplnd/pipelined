@@ -47,11 +47,21 @@ export namespace RemoteData {
 // =============================================================================
 // Private Helpers & Variant Constructors
 // =============================================================================
-const _notAsked: RemoteData.NotAsked = { kind: "NotAsked" };
-const _loading: RemoteData.Loading = { kind: "Loading" };
+let _notAsked: RemoteData.NotAsked | undefined;
+let _loading: RemoteData.Loading | undefined;
+const frozenNotAsked = (): RemoteData.NotAsked => (_notAsked ??= Object.freeze({ kind: "NotAsked" }));
+const frozenLoading = (): RemoteData.Loading => (_loading ??= Object.freeze({ kind: "Loading" }));
 
-const makeNotAsked = (): RemoteData.NotAsked => _notAsked;
-const makeLoading = (): RemoteData.Loading => _loading;
+function makeNotAsked(): RemoteData.NotAsked;
+function makeNotAsked<E = never, A = never>(): RemoteData<E, A>;
+function makeNotAsked(): RemoteData<unknown, unknown> {
+	return frozenNotAsked();
+}
+function makeLoading(): RemoteData.Loading;
+function makeLoading<E = never, A = never>(): RemoteData<E, A>;
+function makeLoading(): RemoteData<unknown, unknown> {
+	return frozenLoading();
+}
 const makeFailure = <const E>(error: E): RemoteData.Failure<E> => ({ kind: "Failure", error });
 const makeSuccess = <A>(value: A): RemoteData.Success<A> => ({ kind: "Success", value });
 
@@ -220,8 +230,8 @@ export const RemoteData = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe(RemoteData.make.success(5), RemoteData.map(n => n * 2)); // Success(10)
-	 * pipe(RemoteData.make.loading(), RemoteData.map(n => n * 2)); // Loading
+	 * pipe(RemoteData.make.success(5), RemoteData.map((n: number) => n * 2)); // Success(10)
+	 * pipe(RemoteData.make.loading<never, number>(), RemoteData.map((n: number) => n * 2)); // Loading
 	 * ```
 	 */
 	map: <A, B>(transform: (value: A) => B) => <E = never>(remoteData: RemoteData<E, A>): RemoteData<E, B> =>
@@ -389,8 +399,8 @@ export const RemoteData = {
 	 * @example
 	 * ```ts
 	 * pipe(RemoteData.make.success(5), RemoteData.getOrElse(() => 0)); // 5
-	 * pipe(RemoteData.make.loading(), RemoteData.getOrElse(() => 0)); // 0
-	 * pipe(RemoteData.make.loading(), RemoteData.getOrElse(() => null)); // null — typed as number | null
+	 * pipe(RemoteData.make.loading<never, number>(), RemoteData.getOrElse(() => 0)); // 0
+	 * pipe(RemoteData.make.loading<never, number>(), RemoteData.getOrElse(() => null)); // null
 	 * ```
 	 */
 	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(remoteData: RemoteData<E, A>): A | B =>

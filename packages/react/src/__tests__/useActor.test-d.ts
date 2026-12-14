@@ -1,6 +1,6 @@
 import { Machine } from "@pplnd/core";
 import { expectTypeOf, test } from "vitest";
-import { useActor, type UseActorResult } from "../useActor.ts";
+import { useActor } from "../useActor.ts";
 
 type PanelState = Machine.State<"idle"> | Machine.State<"authorized", { readonly token: string; }>;
 
@@ -11,7 +11,7 @@ declare const actor: Machine.Actor<PanelState, PanelEvents>;
 test("useActor: whole-state overload binds the variant union", () => {
 	const bound = useActor(actor);
 
-	expectTypeOf(bound).toEqualTypeOf<UseActorResult<PanelState, PanelEvents, PanelState>>();
+	expectTypeOf(bound).toEqualTypeOf<useActor.Result<PanelState, PanelEvents, PanelState>>();
 	expectTypeOf(bound.state).toEqualTypeOf<PanelState>();
 	expectTypeOf(bound.send).toEqualTypeOf<(event: Machine.EventMessage<PanelEvents>) => PanelState>();
 });
@@ -19,7 +19,7 @@ test("useActor: whole-state overload binds the variant union", () => {
 test("useActor: selector overload projects the slice type", () => {
 	const bound = useActor(actor, (s) => (s.kind === "authorized" ? s.value.token : null));
 
-	expectTypeOf(bound).toEqualTypeOf<UseActorResult<PanelState, PanelEvents, string | null>>();
+	expectTypeOf(bound).toEqualTypeOf<useActor.Result<PanelState, PanelEvents, string | null>>();
 	expectTypeOf(bound.state).toEqualTypeOf<string | null>();
 });
 

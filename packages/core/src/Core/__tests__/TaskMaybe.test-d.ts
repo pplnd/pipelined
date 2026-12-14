@@ -138,3 +138,13 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 test("tryCatch: an any-returning thunk keeps the success channel as any, not unknown", () => {
 	expectTypeOf(Task.Maybe.tryCatch(untypedLegacy)).toEqualTypeOf<Task.Maybe<any>>();
 });
+
+test("struct: accepts an interface-typed record of tasks", () => {
+	interface Fields {
+		readonly name: Task.Maybe<string>;
+		readonly age: Task.Maybe<number>;
+	}
+	const fields: Fields = { name: Task.Maybe.make.some("a"), age: Task.Maybe.make.some(1) };
+
+	expectTypeOf(Task.Maybe.struct(fields)).toEqualTypeOf<Task.Maybe<{ readonly name: string; readonly age: number; }>>();
+});

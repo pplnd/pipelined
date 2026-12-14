@@ -169,13 +169,20 @@ export const Equality = {
 	 * ```
 	 */
 	tuple:
-		<T extends readonly unknown[]>(...equalities: { [K in keyof T]: Equality<T[K]>; }): Equality<T> =>
-		(first, second) => {
+		<const T extends readonly unknown[]>(
+			...equalities: { readonly [K in keyof T]: Equality<T[K]>; }
+		): Equality<readonly [...T]> =>
+		(first: readonly unknown[], second: readonly unknown[]) => {
 			if (first.length !== second.length) {
 				return false;
 			}
-			for (let i = 0; i < equalities.length; i++) {
-				if (!equalities[i](first[i], second[i])) {
+			const len = Math.max(equalities.length, first.length);
+			for (let i = 0; i < len; i++) {
+				const equality = equalities[i];
+				if (equality === undefined) {
+					return Object.is(first[i], second[i]);
+				}
+				if (!equality(first[i], second[i])) {
 					return false;
 				}
 			}

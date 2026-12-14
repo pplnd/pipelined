@@ -36,13 +36,14 @@ function bindingNames(value: unknown, names: Set<string>): void {
 		if (name) {
 			names.add(name);
 		} else {
-			bindingNames(
-				value.left ?? value.argument ?? value.value ?? value.elements ?? value.properties ?? value.parameter,
-				names,
-			);
+			bindingNames(value.left ?? value.argument ?? value.value ?? value.elements ?? value.properties, names);
 		}
 	}
 }
+
+const functionLike =
+	/^(?:ArrowFunctionExpression|FunctionDeclaration|FunctionExpression|ObjectMethod|ClassMethod|ClassPrivateMethod)$/u;
+const methodLike = /^(?:ObjectMethod|ClassMethod|ClassPrivateMethod)$/u;
 
 // Names a scope introduces, ignoring anything declared inside nested functions: their bodies
 // get scopes of their own.
@@ -59,13 +60,17 @@ function declaredNames(value: unknown, names: Set<string>): void {
 		bindingNames(value.id, names);
 		return;
 	}
-	if (/(?:Function|Class)Expression$|^ArrowFunctionExpression$/u.test(value.type)) {
+	if (functionLike.test(value.type) || value.type === "ClassExpression") {
+		return;
+	}
+	if (value.type === "CatchClause") {
+		// The catch parameter lives in the catch scope, not in the enclosing block.
 		return;
 	}
 	if (value.type === "VariableDeclarator") {
 		bindingNames(value.id, names);
+		return;
 	}
-	bindingNames(value.params ?? value.param, names);
 	for (const child of Object.values(value)) {
 		declaredNames(child, names);
 	}
@@ -84,9 +89,14 @@ function buildScopes(program: unknown): ReadonlyMap<Node, ReadonlySet<string>> {
 			return;
 		}
 		const scope = new Set(inherited);
-		if (/^(?:Arrow|Function)(?:Declaration|Expression)$|^ClassDeclaration$/u.test(value.type)) {
-			declaredNames(value.params, scope);
-			declaredNames(value.id, scope);
+		if (functionLike.test(value.type) || value.type === "ClassDeclaration" || value.type === "ClassExpression") {
+			bindingNames(value.params, scope);
+			if (!methodLike.test(value.type)) {
+				bindingNames(value.id, scope);
+			}
+			if (methodLike.test(value.type)) {
+				bindingNames(value.key, scope);
+			}
 		}
 		if (value.type === "Program" || value.type === "BlockStatement" || value.type === "StaticBlock") {
 			for (const statement of value.body as readonly Node[]) {
@@ -94,7 +104,7 @@ function buildScopes(program: unknown): ReadonlyMap<Node, ReadonlySet<string>> {
 			}
 		}
 		if (value.type === "CatchClause") {
-			declaredNames(value.param, scope);
+			bindingNames(value.param, scope);
 		}
 		if (value.type === "ForStatement" || value.type === "ForOfStatement" || value.type === "ForInStatement") {
 			declaredNames(value.left, scope);
@@ -267,13 +277,14 @@ function localInitializers(
 // A promise rooted at fetch or Promise.reject can settle with a rejection that a Deferred
 // cannot observe. A `.then` chain counts as unhandled only when it omits a rejection handler.
 function rejectsOnItsOwn(value: Node, scopes: ReadonlyMap<Node, ReadonlySet<string>>): boolean {
-	const callee = value.callee as Node;
+	if (value.type !== "CallExpression" || !isNode(value.callee)) { return false; }
+	const { callee } = value;
 	if (identifier(callee) === "fetch") {
 		return !scopes.get(value)?.has("fetch");
 	}
 	if (callee.type !== "MemberExpression" || callee.computed) { return false; }
 	if (identifier(callee.property) === "then" && Array.isArray(value.arguments) && value.arguments.length === 1) {
-		return rejectsOnItsOwn(callee.object as Node, scopes);
+		return isNode(callee.object) && rejectsOnItsOwn(callee.object, scopes);
 	}
 	return identifier(callee.object) === "Promise" && !scopes.get(value)?.has("Promise")
 		&& identifier(callee.property) === "reject";
@@ -342,6 +353,17 @@ export function analyzeUsage(code: string, language: "ts" | "tsx") {
 	}
 	const { nodes, imports, reactImports, scopes } = analysis;
 	const { references: initializers, stateRuns } = localInitializers(nodes, imports, scopes);
+	// A reassigned binding is not the same input across two runs, even when its name matches.
+	const mutatedNames = new Set<string>();
+	for (const node of nodes) {
+		if (node.type === "AssignmentExpression" && isNode(node.left)) {
+			const name = identifier(node.left);
+			if (name) { mutatedNames.add(name); }
+		} else if (node.type === "UpdateExpression") {
+			const name = identifier(node.argument);
+			if (name) { mutatedNames.add(name); }
+		}
+	}
 	const callName = (value: unknown) =>
 		isNode(value) && value.type === "CallExpression" ? pathTo(value.callee, imports, scopes) : undefined;
 	const origin = (value: unknown) => callName(isNode(value) ? initializers.get(value) ?? value : value);
@@ -354,7 +376,7 @@ export function analyzeUsage(code: string, language: "ts" | "tsx") {
 			return Object.is(resolvedLeft.value, resolvedRight.value);
 		}
 		const leftName = identifier(left);
-		return leftName !== undefined && leftName === identifier(right);
+		return leftName !== undefined && leftName === identifier(right) && !mutatedNames.has(leftName);
 	};
 	const findings: Finding[] = [];
 	for (const runs of stateRuns) {
@@ -691,6 +713,11 @@ export function migrate(code: string, language: "ts" | "tsx") {
 				}
 			});
 			if (inferredReturns.has(node) && body && fallback && !suspended && (!node.handler.param || caught)) {
+				// Preserve an explicit catch-parameter annotation (e.g. `e: any`): the moved
+				// handler must keep the same type or its body stops compiling under `unknown`.
+				const errParam = isNode(node.handler.param) && node.handler.param.typeAnnotation
+					? text(node.handler.param)
+					: caught ?? "";
 				migrations.push({
 					pattern: "returning-try-catch",
 					message:
@@ -698,7 +725,7 @@ export function migrate(code: string, language: "ts" | "tsx") {
 					imports: ["Result"],
 					replacement: `return Result.matchValue(Result.tryCatch(() => (${
 						text(body)
-					}), { onError: (cause) => cause }), { ok: (value) => value, err: (${caught ?? ""}) => (${text(fallback)}) });`,
+					}), { onError: (cause) => cause }), { ok: (value) => value, err: (${errParam}) => (${text(fallback)}) });`,
 					guide: "guides/result",
 					location: location(node),
 				});

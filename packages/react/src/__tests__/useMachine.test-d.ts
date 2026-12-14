@@ -1,6 +1,6 @@
 import { Machine } from "@pplnd/core";
 import { expectTypeOf, test } from "vitest";
-import { useMachine, type UseMachineResult } from "../useMachine.ts";
+import { useMachine } from "../useMachine.ts";
 
 type PanelState = Machine.State<"idle"> | Machine.State<"authorized", { readonly token: string; }>;
 
@@ -11,7 +11,7 @@ declare const machine: Machine<PanelState, PanelEvents>;
 test("useMachine: the bound state is the machine's variant union with guaranteed payloads", () => {
 	const bound = useMachine(machine, { initial: Machine.state("idle") });
 
-	expectTypeOf(bound).toEqualTypeOf<UseMachineResult<PanelState, PanelEvents>>();
+	expectTypeOf(bound).toEqualTypeOf<useMachine.Result<PanelState, PanelEvents>>();
 	expectTypeOf(bound.state).toEqualTypeOf<PanelState>();
 	expectTypeOf(bound.send).toEqualTypeOf<(event: Machine.EventMessage<PanelEvents>) => PanelState>();
 });

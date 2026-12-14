@@ -1,13 +1,13 @@
-import { Deferred, Op } from "@pplnd/core";
+import { Deferred, Op, Task } from "@pplnd/core";
 import { expectTypeOf, test } from "vitest";
-import { useOp, type UseOpResult } from "../useOp.ts";
+import { useOp } from "../useOp.ts";
 
 declare const manager: Op.Manager<[string], string, number, Op.State<string, number>>;
 declare const settledManager: Op.Manager<[string], string, number, Op.Err<string>>;
-declare const result: UseOpResult<[string], string, number, Op.State<string, number>>;
+declare const result: useOp.Result<[string], string, number, Op.State<string, number>>;
 
 test("useOp: binds the manager's state union and forwarding callbacks", () => {
-	expectTypeOf(useOp(manager)).toEqualTypeOf<UseOpResult<[string], string, number, Op.State<string, number>>>();
+	expectTypeOf(useOp(manager)).toEqualTypeOf<useOp.Result<[string], string, number, Op.State<string, number>>>();
 	expectTypeOf(result.state).toEqualTypeOf<Op.State<string, number>>();
 	expectTypeOf(result.abort).toEqualTypeOf<() => void>();
 	expectTypeOf(result.reset).toEqualTypeOf<() => void>();
@@ -38,4 +38,12 @@ test("useOp: rejects non-manager inputs", () => {
 
 	// @ts-expect-error an object without the manager surface (run/abort/subscribe/reset/state) is rejected
 	useOp(notAManager);
+});
+
+test("useOp: binds a keyed manager's per-key state map and callbacks", () => {
+	const keyed = Op.interpret(Op.make((id: string) => Task.Result.make.ok(id)), { strategy: "keyed" });
+	const bound = useOp(keyed);
+
+	expectTypeOf(bound.state).toEqualTypeOf(keyed.state);
+	expectTypeOf(bound.abort).toEqualTypeOf<(key?: string) => void>();
 });

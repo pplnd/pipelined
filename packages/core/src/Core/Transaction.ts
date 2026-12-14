@@ -574,7 +574,8 @@ export const Transaction = {
 	 *
 	 * @example
 	 * ```ts
-	 * const outcome = await Transaction.run(orderInput, { signal })(checkout);
+	 * const controller = new AbortController();
+	 * const outcome = await Transaction.run(orderInput, { signal: controller.signal })(checkout);
 	 * ```
 	 */
 	run: runTransaction,

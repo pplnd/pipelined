@@ -40,7 +40,8 @@ const _allocate = Symbol("Resource.allocate");
 type Finalizer = (signal?: AbortSignal) => Deferred<unknown>;
 
 type AllocationScope = {
-	readonly addFinalizer: (finalizer: Finalizer) => void;
+	/** Registers a finalizer; returns a promise only when the scope is already closed. */
+	readonly addFinalizer: (finalizer: Finalizer) => void | Promise<void>;
 	readonly close: (signal?: AbortSignal) => Promise<void>;
 };
 
@@ -73,7 +74,10 @@ const makeResource = <E, A>(acquire: Task.Result<E, A>, release: (value: A) => T
 		const acquired = await Deferred.to.Promise(acquire(signal));
 		if (Result.is.ok(acquired)) {
 			const { value } = acquired;
-			scope.addFinalizer((sig) => release(value)(sig));
+			const late = scope.addFinalizer((sig) => release(value)(sig));
+			if (late !== undefined) {
+				await late;
+			}
 		}
 		return acquired;
 	});
@@ -83,8 +87,8 @@ const _scopeState = Symbol("Resource.scopeState");
 
 type ScopeState = AllocationScope & {
 	queue: Promise<unknown>;
-	readonly isClosed: () => boolean;
-	readonly markClosed: () => void;
+	readonly mark: () => number;
+	readonly rollback: (mark: number, signal?: AbortSignal) => Promise<void>;
 };
 
 type InternalScope = Resource.Scope & {
@@ -95,39 +99,70 @@ type InternalScope = Resource.Scope & {
 
 const toInternalScope = (scope: Resource.Scope): InternalScope => scope as unknown as InternalScope;
 
-const disposeScope = (state: ScopeState, options?: { readonly signal?: AbortSignal; }): Deferred<void> => {
-	if (state.isClosed()) {
-		// Idempotent: a scope releases each finalizer exactly once, like Deferred settles once.
-		return Deferred.from.Promise(Promise.resolve());
-	}
-	state.markClosed();
-	return Deferred.from.Promise(state.close(options?.signal));
-};
+const disposeScope = (state: ScopeState, options?: { readonly signal?: AbortSignal; }): Deferred<void> =>
+	Deferred.from.Promise(state.close(options?.signal));
 
 const makeScope = (): Resource.Scope => {
-	let finalizers: Finalizer[] = [];
+	const finalizers: Finalizer[] = [];
 	let closed = false;
+	let closeSignal: AbortSignal | undefined;
+	let closeTail: Promise<void> | undefined;
+	let tail: Promise<void> = Promise.resolve();
+
+	const waitTail = async (): Promise<void> => {
+		while (true) {
+			const current = tail;
+			await current;
+			if (current === tail) {
+				return;
+			}
+		}
+	};
+
+	const close = (signal?: AbortSignal): Promise<void> => {
+		if (closeTail === undefined) {
+			closed = true;
+			closeSignal = signal;
+			// Start the drain synchronously so an unmount consumes already-acquired resources in
+			// the same turn; late finalizers chain after it.
+			const drain = (async (): Promise<void> => {
+				while (finalizers.length > 0) {
+					const finalizer = finalizers.pop() as Finalizer;
+					await Deferred.to.Promise(finalizer(signal));
+				}
+			})();
+			tail = drain;
+			closeTail = drain;
+		}
+		return waitTail();
+	};
+
 	const state: ScopeState = {
 		addFinalizer: (finalizer) => {
 			if (closed) {
 				// Late registration: disposal raced an in-flight acquisition (e.g. StrictMode's
-				// mount → unmount → remount). The caller must never observe a held resource
-				// past disposal, so the finalizer runs immediately.
-				void Deferred.to.Promise(finalizer());
-				return;
+				// mount → unmount → remount). The finalizer joins the disposal chain, so it is
+				// sequenced after the earlier releases and carries the disposal signal; the
+				// returned promise lets the acquisition wait for its own release.
+				tail = tail.then(async () => {
+					await Deferred.to.Promise(finalizer(closeSignal));
+				});
+				return tail.then(() => undefined);
 			}
 			finalizers.push(finalizer);
 		},
-		close: async (signal) => {
-			for (let i = finalizers.length - 1; i >= 0; i--) {
-				await Deferred.to.Promise(finalizers[i](signal));
-			}
-			finalizers = [];
-		},
+		close,
 		queue: Promise.resolve(),
-		isClosed: () => closed,
-		markClosed: () => {
-			closed = true;
+		mark: () => finalizers.length,
+		rollback: async (mark, signal) => {
+			if (closed) {
+				// The disposal chain owns the registered finalizers.
+				return;
+			}
+			while (finalizers.length > mark) {
+				const finalizer = finalizers.pop() as Finalizer;
+				await Deferred.to.Promise(finalizer(signal));
+			}
 		},
 	};
 	// Methods are attached as member assignments rather than object-literal members: v8's
@@ -159,7 +194,13 @@ const acquireResource = <E, A>(
 	// Acquisitions into one scope serialize FIFO: concurrent allocations would make "reverse
 	// acquisition order" ill-defined, so LIFO is a guarantee rather than a convention.
 	const run: Promise<Result<E, A>> = state.queue.then(async () => {
+		const checkpoint = state.mark();
 		const acquired = await toInternal(resource)[_allocate](state, options?.signal);
+		if (Result.is.err(acquired)) {
+			// A composite acquisition that fails midway must not leave earlier acquisitions held
+			// in a long-lived scope: roll them back in reverse order before settling Err.
+			await state.rollback(checkpoint, options?.signal);
+		}
 		return acquired;
 	});
 	state.queue = run;
@@ -174,10 +215,15 @@ const use = <E1, A, E2, B>(
 		const { signal } = options;
 		const scope = makeScope();
 		const state = toInternalScope(scope)[_scopeState];
-		const acquired = await toInternal(resource)[_allocate](state, signal);
-		const outcome = Result.is.err(acquired) ? acquired : await Deferred.to.Promise(options.run(acquired.value)(signal));
-		await state.close(signal);
-		return outcome;
+		try {
+			const acquired = await toInternal(resource)[_allocate](state, signal);
+			if (Result.is.err(acquired)) {
+				return acquired;
+			}
+			return await Deferred.to.Promise(options.run(acquired.value)(signal));
+		} finally {
+			await state.close(signal);
+		}
 	})());
 
 const map = <A, B>(transform: (value: A) => B) => <E = never>(resource: Resource<E, A>): Resource<E, B> =>
@@ -244,7 +290,7 @@ export namespace Resource {
 	 *
 	 * @example
 	 * ```ts
-	 * using await scope = Resource.Scope.make();
+	 * await using scope = Resource.Scope.make();
 	 * const conn = await Deferred.to.Promise(Resource.acquire(dbResource, scope));
 	 * // everything acquired into the scope is released LIFO at block exit
 	 * ```
@@ -258,7 +304,7 @@ export namespace Resource {
 		 */
 		readonly dispose: (options?: { readonly signal?: AbortSignal; }) => Deferred<void>;
 		/**
-		 * TC39 async-disposal protocol: `using await scope = Resource.Scope.make()` releases
+		 * TC39 async-disposal protocol: `await using scope = Resource.Scope.make()` releases
 		 * everything at block exit.
 		 */
 		readonly [Symbol.asyncDispose]: () => PromiseLike<void>;

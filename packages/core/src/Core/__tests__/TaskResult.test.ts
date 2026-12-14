@@ -1860,3 +1860,28 @@ test("paginate: preserves falsy items", async () => {
 
 	await expect(Task.Result.paginate(load)()).resolves.toStrictEqual(Result.make.ok([0, "", false]));
 });
+
+test("from.nullable: invokes onNull only when the returned task runs", async () => {
+	let calls = 0;
+	const task = Task.Result.from.nullable(() => {
+		calls++;
+		return "missing";
+	})(null);
+
+	expect(calls).toBe(0);
+
+	await expect(task()).resolves.toStrictEqual(Result.make.err("missing"));
+	expect(calls).toBe(1);
+});
+
+test("from.Maybe: invokes onNone only when the returned task runs", async () => {
+	let calls = 0;
+	const task = Task.Result.from.Maybe(() => {
+		calls++;
+		return "empty";
+	})(Maybe.make.none());
+
+	expect(calls).toBe(0);
+	await expect(task()).resolves.toStrictEqual(Result.make.err("empty"));
+	expect(calls).toBe(1);
+});

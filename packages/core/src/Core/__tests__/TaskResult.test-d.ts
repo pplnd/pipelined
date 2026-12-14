@@ -356,3 +356,15 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 
 	expectTypeOf(out).toEqualTypeOf<Task<number | "ERR_A">>();
 });
+
+test("struct: accepts an interface-typed record of tasks", () => {
+	interface Fields {
+		readonly name: Task.Result<string, string>;
+		readonly age: Task.Result<string, number>;
+	}
+	const fields: Fields = { name: Task.Result.make.ok("a"), age: Task.Result.make.ok(1) };
+
+	expectTypeOf(Task.Result.struct(fields)).toEqualTypeOf<
+		Task.Result<string, { readonly name: string; readonly age: number; }>
+	>();
+});

@@ -50,7 +50,7 @@ const makeIndex = <A>(index: number): Optional<readonly A[], A> =>
 				: Maybe.make.none(),
 		(value) => (items) => {
 			if (!Number.isInteger(index) || index < 0 || index >= items.length) { return items; }
-			if (items[index] === value) { return items; }
+			if (Object.is(items[index], value)) { return items; }
 			const copy = items.slice();
 			copy[index] = value;
 			return copy;

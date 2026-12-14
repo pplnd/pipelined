@@ -170,3 +170,59 @@ test("http: accepts a reverse proxy hostname in the header allowlist", async () 
 		await once(server, "close");
 	}
 });
+
+test("http: a bind failure reports through the error policy instead of crashing", async () => {
+	const first = serveHttp(createServerFactory(snapshot, "test", { kind: "http" }), 0);
+	await once(first, "listening");
+	const address = first.address();
+	assert.ok(address && typeof address === "object");
+	let resolveFailure: (error: Error) => void = () => {};
+	const failure = new Promise<Error>((resolve) => {
+		resolveFailure = resolve;
+	});
+	serveHttp(createServerFactory(snapshot, "test", { kind: "http" }), address.port, undefined, resolveFailure);
+	try {
+		const error = await failure;
+		assert.equal(error.message.includes("EADDRINUSE"), true);
+	} finally {
+		first.close();
+		first.closeAllConnections();
+	}
+});
+
+test("http: the default listen-error policy logs and marks the exit code", async () => {
+	const first = serveHttp(createServerFactory(snapshot, "test", { kind: "http" }), 0);
+	await once(first, "listening");
+	const address = first.address();
+	assert.ok(address && typeof address === "object");
+	const messages: unknown[] = [];
+	const originalError = console.error;
+	const originalCode = process.exitCode;
+
+	console.error = (...args: unknown[]) => {
+		messages.push(args[0]);
+	};
+	process.exitCode = 0;
+	const second = serveHttp(createServerFactory(snapshot, "test", { kind: "http" }), address.port);
+	await once(second, "error");
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	console.error = originalError;
+
+	assert.equal(messages.some((message) => String(message).includes("EADDRINUSE")), true);
+	assert.equal(process.exitCode, 2);
+	process.exitCode = originalCode;
+	first.close();
+	first.closeAllConnections();
+});
+
+test("http: SIGINT while the server is already closing does not close twice", async () => {
+	const server = serveHttp(createServerFactory(snapshot, "test", { kind: "http" }), 0);
+	await once(server, "listening");
+	const closed = once(server, "close");
+
+	server.close();
+	process.emit("SIGINT");
+	await closed;
+
+	assert.equal(server.listening, false);
+});

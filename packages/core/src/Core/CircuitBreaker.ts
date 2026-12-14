@@ -276,8 +276,12 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 
 	const notifySubscribers = (): void => {
 		if (subscribers.size === 0) { return; }
+		const snapshotEpoch = epoch;
 		const snapshot = getState();
 		for (const listener of Array.from(subscribers)) {
+			// A listener may re-enter and transition the state (e.g. reset()); the nested notify
+			// already delivered the newer state to every listener, so stop the stale pass.
+			if (snapshotEpoch !== epoch) { return; }
 			listener(snapshot);
 		}
 	};

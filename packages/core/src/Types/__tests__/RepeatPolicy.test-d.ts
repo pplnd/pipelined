@@ -7,7 +7,7 @@ describe("RepeatPolicy type-level tests", () => {
 		const spacing = RepeatPolicy.spacing({ every: Duration.seconds(5), jitter: true });
 
 		expectTypeOf(spacing).toEqualTypeOf<RepeatPolicy>();
-		expectTypeOf(spacing.getDelay({ tick: 1, elapsed: Duration.seconds(2) })).toEqualTypeOf<Duration>();
+		expectTypeOf(spacing.getDelay({ tick: 1, elapsed: Duration.seconds(2) })).toEqualTypeOf<Duration | null>();
 
 		const cadence = RepeatPolicy.cadence({ every: Duration.seconds(5) });
 

@@ -2,6 +2,11 @@ name: Verify
 
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to verify (defaults to the triggering commit)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -15,6 +20,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       - name: Get pnpm store directory
@@ -46,7 +53,13 @@ jobs:
       - name: Benchmark gate and coverage contract
         run: pnpm bench:ci
 
+      - name: React Compiler parity
+        run: pnpm test:compiler
+
       - name: Upload coverage (Codecov)
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: coverage/lcov.info
+          files: |
+            packages/core/coverage/lcov.info
+            packages/react/coverage/lcov.info
+            packages/mcp/coverage/lcov.info

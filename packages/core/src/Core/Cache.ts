@@ -121,7 +121,10 @@ export namespace Cache {
 		 *
 		 * @example
 		 * ```ts
-		 * load: (id: string) => Task.Result.tryCatch(() => directory.find(id), { onError: toLookupError })(),
+		 * Cache.make({
+		 *   load: (id: string) => Task.Result.tryCatch(() => directory.find(id), { onError: toLookupError })(),
+		 *   ttl: Duration.minutes(5),
+		 * });
 		 * ```
 		 */
 		readonly load: (key: K) => Deferred<Result<E, V>>;
@@ -154,7 +157,11 @@ export namespace Cache {
 		 *
 		 * @example
 		 * ```ts
-		 * keyBy: (request: { readonly id: string; readonly signal: AbortSignal }) => request.id,
+		 * Cache.make({
+		 *   load: (key) => loadRequest(key)(),
+		 *   ttl: Duration.minutes(5),
+		 *   keyBy: (request: { readonly id: string; readonly signal: AbortSignal }) => request.id,
+		 * });
 		 * ```
 		 */
 		readonly keyBy?: (key: K) => SerializedKey;

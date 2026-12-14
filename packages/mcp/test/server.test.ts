@@ -290,3 +290,35 @@ test("server: asks sibling decisions, points at the other package, and reports p
 	const guide = await client.callTool({ name: "get_guide", arguments: { id: "guides/absent" } });
 	assert.equal(guide.isError, true);
 });
+
+test("server: a partial snapshot returns a structured miss instead of throwing", async ({ onTestFinished }) => {
+	const coreOnly: Snapshot = { packages: snapshot.packages.filter((entry) => entry.package === corePackage) };
+	const client = await connect({ onTestFinished }, { kind: "http" }, coreOnly);
+	const missed = await client.callTool({ name: "get_api", arguments: { symbol: "nope", package: "@pplnd/core" } });
+	assert.equal(missed.isError, true);
+	const parsed = errorShape.parse(missed.structuredContent);
+	assert.equal(parsed.error.code, "symbol_not_found");
+});
+
+test("server: a version filter hides a sibling package whose bundle version differs", async ({ onTestFinished }) => {
+	const mismatched: Snapshot = {
+		packages: snapshot.packages.map((entry) => ({
+			...entry,
+			version: entry.package === corePackage ? "1.0.0" : "2.0.0",
+		})),
+	};
+	const client = await connect({ onTestFinished }, { kind: "http" }, mismatched);
+	const hinted = await client.callTool({
+		name: "get_api",
+		arguments: { symbol: "useOp", package: "@pplnd/core", version: "1.0.0" },
+	});
+
+	assert.equal(hinted.isError, true);
+	const parsed = errorShape.parse(hinted.structuredContent);
+
+	assert.equal(parsed.error.code, "symbol_not_found");
+	assert.equal(parsed.error.availableIn, undefined);
+	const sibling = await client.callTool({ name: "get_api", arguments: { symbol: "useOp", package: "@pplnd/core" } });
+
+	assert.equal(errorShape.parse(sibling.structuredContent).error.availableIn, "@pplnd/react");
+});

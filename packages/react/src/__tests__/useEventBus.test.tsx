@@ -1,6 +1,6 @@
 import { EventBus, type EventBus as EventBusType } from "@pplnd/core";
 import { act, render, renderHook } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { expect, test } from "vitest";
 import { useEventBus } from "../useEventBus.ts";
 
@@ -140,4 +140,28 @@ test("useEventBus: StrictMode double mount leaves exactly one subscription deliv
 	});
 
 	expect(t.added).toStrictEqual([{ id: "a" }]);
+});
+
+test("useEventBus: a same-commit child passive effect observes the current render's handler", () => {
+	type Events = { readonly tick: void; };
+	const bus = EventBus.make<Events>();
+	const seen: string[] = [];
+	function Child({ label }: { readonly label: string; }) {
+		useEffect(() => {
+			EventBus.emit(bus, { kind: "tick", value: undefined });
+		}, [label]);
+		return null;
+	}
+	function Parent({ label }: { readonly label: string; }) {
+		useEventBus(bus, "tick", () => seen.push(label));
+		return <Child label={label} />;
+	}
+	const { rerender } = render(<Parent label="a" />);
+	// The initial mount's child passive effect runs before the parent's subscription effect,
+	// so only the rerender's same-commit emission is observable; it must see "b", not "a".
+	act(() => {
+		rerender(<Parent label="b" />);
+	});
+
+	expect(seen).toStrictEqual(["b"]);
 });

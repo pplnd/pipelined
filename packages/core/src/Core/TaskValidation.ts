@@ -95,11 +95,13 @@ export const TaskValidation = {
 		 * Task.Validation.from.nullable(() => "missing")(null); // resolves to Failed(["missing"])
 		 * ```
 		 */
-		nullable: <const E>(onNull: () => E) => <A>(value: A): Task.Validation<E, NonNullable<A>> =>
-			Task.make(
-				value === null || value === undefined
-					? CoreValidation.make.failed(onNull())
-					: CoreValidation.make.passed(value as NonNullable<A>),
+		nullable: <const E>(onNull: () => E) => <A>(value: A): Task.Validation<E, NonNullable<A>> => () =>
+			Deferred.from.Promise(
+				Promise.resolve(
+					value === null || value === undefined
+						? CoreValidation.make.failed(onNull())
+						: CoreValidation.make.passed(value as NonNullable<A>),
+				),
 			),
 
 		/**
@@ -112,8 +114,12 @@ export const TaskValidation = {
 		 * Task.Validation.from.Maybe(() => "empty")(Maybe.make.none());   // resolves to Failed(["empty"])
 		 * ```
 		 */
-		Maybe: <const E>(onNone: () => E) => <A>(maybe: Maybe<A>): Task.Validation<E, A> =>
-			Task.make(CoreMaybe.is.none(maybe) ? CoreValidation.make.failed(onNone()) : CoreValidation.make.passed(maybe.value)),
+		Maybe: <const E>(onNone: () => E) => <A>(maybe: Maybe<A>): Task.Validation<E, A> => () =>
+			Deferred.from.Promise(
+				Promise.resolve(
+					CoreMaybe.is.none(maybe) ? CoreValidation.make.failed(onNone()) : CoreValidation.make.passed(maybe.value),
+				),
+			),
 
 		/**
 		 * Creates a Task.Validation from a Result.
@@ -322,7 +328,7 @@ export const TaskValidation = {
 			)(task as Task<Validation<E1, A>>),
 
 	/**
-	 * Recovers from a Failed state unless the predicate `isBlocked` returns true for the accumulated errors.
+	 * Recovers from a Failed state unless the predicate `isBlocked` returns true for any accumulated error.
 	 *
 	 * @see {@link Predicate} to build reusable error tests from combinators.
 	 * The fallback receives the accumulated errors and can produce a different success type, widening the result to `Task.Validation<E1 | E2, A | B>`.
@@ -334,24 +340,21 @@ export const TaskValidation = {
 	 * pipe(
 	 *   validationTask,
 	 *   Task.Validation.recoverUnless(
-	 *     (errors) => errors.includes("fatal"),
-	 *     (errors) => Task.Validation.make.passed("fallback")
+	 *     (error) => error === "fatal",
+	 *     (errors) => Task.Validation.make.passed(`fallback after ${errors.length} errors`)
 	 *   )
 	 * );
 	 * ```
 	 */
 	recoverUnless:
-		<E1, B, E2 = never>(
-			isBlocked: Predicate<NonEmptyArr<E1>>,
-			fallback: (errors: NonEmptyArr<E1>) => Task.Validation<E2, B>,
-		) =>
+		<E1, B, E2 = never>(isBlocked: Predicate<E1>, fallback: (errors: NonEmptyArr<E1>) => Task.Validation<E2, B>) =>
 		<A = never>(task: Task.Validation<E1, A>): Task.Validation<E1 | E2, A | B> =>
 			Task.chain((validation: Validation<E1, A>) =>
 				CoreValidation.is.passed(validation)
 					? Task.make(validation as Validation<E1 | E2, A | B>)
-					: isBlocked(validation.errors)
-					? Task.make(validation as unknown as Validation<E1 | E2, A | B>)
-					: fallback(validation.errors)
+					: CoreValidation.is.failed(validation) && !validation.errors.some(isBlocked)
+					? fallback(validation.errors)
+					: Task.make(validation as unknown as Validation<E1 | E2, A | B>)
 			)(task as Task<Validation<E1, A>>),
 
 	/**
@@ -401,7 +404,7 @@ export const TaskValidation = {
 	 * ```
 	 */
 	struct:
-		<T extends Record<string, Task.Validation<unknown, unknown>>>(
+		<T extends { readonly [K in keyof T]: Task.Validation<unknown, unknown>; }>(
 			fields: T,
 		): Task.Validation<
 			TaskValidationErrOf<T[keyof T]>,

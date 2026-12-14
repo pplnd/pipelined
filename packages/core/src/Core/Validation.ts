@@ -315,8 +315,8 @@ export const Validation = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe(Validation.make.passed(5), Validation.map(n => n * 2)); // Passed(10)
-	 * pipe(Validation.make.failed("oops"), Validation.map(n => n * 2)); // Failed(["oops"])
+	 * pipe(Validation.make.passed(5), Validation.map((n: number) => n * 2)); // Passed(10)
+	 * pipe(Validation.make.failed("oops"), Validation.map((n: number) => n * 2)); // Failed(["oops"])
 	 * ```
 	 */
 	map: <A, B>(transform: (value: A) => B) => <E = never>(validation: Validation<E, A>): Validation<E, B> =>
@@ -421,7 +421,7 @@ export const Validation = {
 	 * ```ts
 	 * pipe(Validation.make.passed(5), Validation.getOrElse(() => 0)); // 5
 	 * pipe(Validation.make.failed("oops"), Validation.getOrElse(() => 0)); // 0
-	 * pipe(Validation.make.failed("oops"), Validation.getOrElse(() => null)); // null — typed as number | null
+	 * pipe(Validation.make.failed("oops"), Validation.getOrElse(() => null)); // null
 	 * ```
 	 */
 	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(validation: Validation<E, A>): A | B =>
@@ -491,7 +491,7 @@ export const Validation = {
 	 * ```ts
 	 * pipe(
 	 *   Validation.make.failed("field-error"),
-	 *   Validation.recoverUnless(e => e === "fatal", () => Validation.make.passed(0))
+	 *   Validation.recoverUnless((e: string) => e === "fatal", () => Validation.make.passed(0))
 	 * ); // Passed(0)
 	 * ```
 	 */

@@ -56,7 +56,8 @@ export const once = <A>(f: () => A): () => A => {
  * addTuple([2, 3]); // 5
  * ```
  */
-export const tuple = <Args extends readonly unknown[], R>(f: (...args: Args) => R) => (args: Args): R => f(...args);
+export const tuple = <Args extends readonly unknown[], R>(f: (...args: Args) => R) => (args: readonly [...Args]): R =>
+	f(...(args as unknown as Args));
 
 /**
  * Converts a function taking a single tuple argument into a function taking multiple arguments.

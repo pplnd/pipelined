@@ -29,11 +29,11 @@ export type RepeatPolicy = {
 	 * (the first repeat decision is tick 1); `elapsed` is the time since the lifetime started,
 	 * so grid-aligning policies can compute the time to the next tick.
 	 *
-	 * A non-positive delay schedules no repeat: the lifetime completes as
-	 * `Stopped("completed")` with the current success — the same rule `Op.poll` applies
-	 * to a non-positive cadence.
+	 * Return `null` to schedule no repeat: the lifetime completes as `Stopped("completed")`
+	 * with the current success. A zero delay is a real immediate repeat (a cadence tick that
+	 * landed while the previous attempt was settling), distinct from the `null` no-repeat signal.
 	 */
-	readonly getDelay: (tick: RepeatPolicy.Tick) => Duration;
+	readonly getDelay: (tick: RepeatPolicy.Tick) => Duration | null;
 };
 
 export namespace RepeatPolicy {
@@ -51,8 +51,8 @@ export const RepeatPolicy = {
 	 * The effective interval is at least `every`, and attempts can never overlap because the
 	 * delay starts only once the current attempt has finished. `jitter: true` spreads each delay
 	 * uniformly across `[every × 0.5, every)` so a fleet of identical jobs does not tick in
-	 * lockstep. A non-positive `every` schedules no repeat — the lifetime completes after the
-	 * first successful attempt.
+	 * lockstep. A non-positive `every` returns `null` (no repeat) — the lifetime completes after
+	 * the first successful attempt.
 	 *
 	 * @example
 	 * ```ts
@@ -64,7 +64,7 @@ export const RepeatPolicy = {
 		const jitter = options.jitter ?? false;
 		return {
 			getDelay: () => {
-				if (everyMs <= 0) { return Duration.milliseconds(0); }
+				if (everyMs <= 0) { return null; }
 				const ms = jitter ? everyMs / 2 + Math.random() * (everyMs / 2) : everyMs;
 				return Duration.milliseconds(clampTimerDelay(ms));
 			},
@@ -77,7 +77,7 @@ export const RepeatPolicy = {
 	 * A tick missed during a long attempt fires once immediately after the attempt settles —
 	 * aligned, without catch-up bursts. `jitter: true` offsets the grid by a fixed random phase
 	 * within one period for this policy instance, desyncing fleets while preserving alignment.
-	 * A non-positive `every` schedules no repeat — the lifetime completes after the first
+	 * A non-positive `every` returns `null` (no repeat) — the lifetime completes after the first
 	 * successful attempt.
 	 *
 	 * @example
@@ -90,7 +90,7 @@ export const RepeatPolicy = {
 		const anchorOffsetMs = (options.jitter ?? false) ? Math.random() * everyMs : 0;
 		return {
 			getDelay: ({ elapsed }) => {
-				if (everyMs <= 0) { return Duration.milliseconds(0); }
+				if (everyMs <= 0) { return null; }
 				const elapsedMs = Duration.to.milliseconds(elapsed);
 				const phase = ((elapsedMs - anchorOffsetMs) % everyMs + everyMs) % everyMs;
 				return Duration.milliseconds(clampTimerDelay(phase === 0 ? 0 : everyMs - phase));

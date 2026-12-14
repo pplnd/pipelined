@@ -2,24 +2,6 @@ import { Machine, type Machine as MachineType } from "@pplnd/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * The bound per-instance machine: the current variant state with its guaranteed payload, and
- * a stable typed `send`.
- */
-export type UseMachineResult<States extends { readonly kind: string; }, Events extends Record<string, unknown>> = {
-	/**
-	 * The machine's current variant state — payloads are guaranteed per variant, so render
-	 * reads them directly via `Machine.match` with no null-guards.
-	 */
-	readonly state: States;
-	/**
-	 * Stable pass-through to `actor.send` — the actor's canonical `{ kind, value }` event
-	 * message shape. Events sent before the actor has started (a child effect firing before
-	 * the mount effect) are queued and processed in order when the actor starts.
-	 */
-	readonly send: (event: MachineType.EventMessage<Events>) => States;
-};
-
-/**
  * Owns a `Machine` actor for the component's lifetime.
  *
  * The machine definition is a plain record built in `Component.state.ts`; only
@@ -58,8 +40,8 @@ export type UseMachineResult<States extends { readonly kind: string; }, Events e
  */
 export function useMachine<States extends { readonly kind: string; }, Events extends Record<string, unknown>>(
 	machine: MachineType<States, Events>,
-	options: { readonly initial: States; readonly id?: string; },
-): UseMachineResult<States, Events> {
+	options: useMachine.Options<States>,
+): useMachine.Result<States, Events> {
 	const [state, setState] = useState<States>(options.initial);
 	// The definition is frozen at mount: re-creating the actor on definition identity churn
 	// would replay entry hooks; a changed initial state is a remount concern (`key`).
@@ -78,15 +60,20 @@ export function useMachine<States extends { readonly kind: string; }, Events ext
 		// interpretation; adopt the actor's settled state as the rendered one.
 		setState(actor.getState());
 		// Deliver events sent before the actor started, in order. Each delivery notifies the
-		// subscriber above, so the component re-renders through the transitions.
-		for (const event of pendingRef.current) {
+		// subscriber above, so the component re-renders through the transitions. The queue is
+		// retained so an aborted StrictMode mount can replay it into the surviving actor.
+		const queued = pendingRef.current;
+		pendingRef.current = [];
+		for (const event of queued) {
 			actor.send(event);
 		}
-		pendingRef.current = [];
 		return () => {
 			actorRef.current = null;
 			unsubscribe();
 			actor.abort();
+			// StrictMode aborts the first actor and remounts; events drained into that discarded
+			// actor must reach the surviving one, so put them back at the head of the queue.
+			pendingRef.current = [...queued, ...pendingRef.current];
 		};
 	}, []);
 
@@ -100,4 +87,32 @@ export function useMachine<States extends { readonly kind: string; }, Events ext
 	}, []);
 
 	return { state, send };
+}
+
+export namespace useMachine {
+	/** Options for {@link useMachine}: the initial state and an optional diagnostic id. */
+	export type Options<States extends { readonly kind: string; } = { readonly kind: string; }> = {
+		/** Initial state for the per-instance actor. */
+		readonly initial: States;
+		/** Optional diagnostic identifier for the actor instance. */
+		readonly id?: string;
+	};
+
+	/**
+	 * The bound per-instance machine: the current variant state with its guaranteed payload, and
+	 * a stable typed `send`.
+	 */
+	export type Result<States extends { readonly kind: string; }, Events extends Record<string, unknown>> = {
+		/**
+		 * The machine's current variant state — payloads are guaranteed per variant, so render
+		 * reads them directly via `Machine.match` with no null-guards.
+		 */
+		readonly state: States;
+		/**
+		 * Stable pass-through to `actor.send` — the actor's canonical `{ kind, value }` event
+		 * message shape. Events sent before the actor has started (a child effect firing before
+		 * the mount effect) are queued and processed in order when the actor starts.
+		 */
+		readonly send: (event: MachineType.EventMessage<Events>) => States;
+	};
 }

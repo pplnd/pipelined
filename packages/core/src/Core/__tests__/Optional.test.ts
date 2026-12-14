@@ -464,3 +464,15 @@ test("modify: does not execute side effect when focus is absent", () => {
 
 	expect(called).toBe(false);
 });
+
+test("set: uses Object.is so -0 and NaN participate correctly", () => {
+	const opt = Optional.from.index<number>(0);
+	const negativeZero = pipe([0], opt.set(-0));
+
+	expect(Object.is(negativeZero[0], -0)).toBe(true);
+
+	const sameNaN = pipe([Number.NaN], opt.set(Number.NaN));
+
+	expect(Number.isNaN(sameNaN[0])).toBe(true);
+	expect(pipe([0], opt.set(0))).toStrictEqual([0]);
+});

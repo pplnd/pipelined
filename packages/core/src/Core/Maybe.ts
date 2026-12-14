@@ -37,10 +37,15 @@ export namespace Maybe {
 // =============================================================================
 // Private Helpers & Variant Constructors
 // =============================================================================
-const _none: Maybe.None = { kind: "None" };
+let _none: Maybe.None | undefined;
+const frozenNone = (): Maybe.None => (_none ??= Object.freeze({ kind: "None" }));
 
 const makeSome = <A>(value: A): Maybe.Some<A> => ({ kind: "Some", value });
-const makeNone = (): Maybe.None => _none;
+function makeNone(): Maybe.None;
+function makeNone<A = never>(): Maybe<A>;
+function makeNone(): Maybe<unknown> {
+	return frozenNone();
+}
 
 const isSome = <A>(maybe: Maybe<A>): maybe is Maybe.Some<A> => maybe.kind === "Some";
 const isNone = <A>(maybe: Maybe<A>): maybe is Maybe.None => maybe.kind === "None";
@@ -287,8 +292,8 @@ export const Maybe = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe(Maybe.make.some(5), Maybe.map(n => n * 2)); // Some(10)
-	 * pipe(Maybe.make.none(), Maybe.map(n => n * 2)); // None
+	 * pipe(Maybe.make.some(5), Maybe.map((n: number) => n * 2)); // Some(10)
+	 * pipe(Maybe.make.none(), Maybe.map((n: number) => n * 2)); // None
 	 * ```
 	 */
 	map: <A, B>(transform: (value: A) => B) => (maybe: Maybe<A>): Maybe<B> =>
@@ -368,7 +373,7 @@ export const Maybe = {
 	 * ```ts
 	 * pipe(Maybe.make.some(5), Maybe.getOrElse(() => 0)); // 5
 	 * pipe(Maybe.make.none(), Maybe.getOrElse(() => 0)); // 0
-	 * pipe(Maybe.make.none<string>(), Maybe.getOrElse(() => null)); // null — typed as string | null
+	 * pipe(Maybe.make.none<number>(), Maybe.getOrElse(() => null)); // null
 	 * ```
 	 */
 	getOrElse: <B>(fallback: () => B) => <A = never>(maybe: Maybe<A>): A | B => isSome(maybe) ? maybe.value : fallback(),

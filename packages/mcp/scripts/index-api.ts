@@ -119,6 +119,7 @@ export function indexApi(entryPath: string, root: string, sourceDirectory?: stri
 export function referencedSymbols(code: string, filename: string, packageName: string): ReadonlySet<string> {
 	const source = ts.createSourceFile(filename, code, ts.ScriptTarget.Latest, true);
 	const imports = new Map<string, string>();
+	const namespaces = new Set<string>();
 	for (const statement of source.statements) {
 		if (
 			ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)
@@ -129,23 +130,33 @@ export function referencedSymbols(code: string, filename: string, packageName: s
 				for (const item of bindings.elements) {
 					imports.set(item.name.text, item.propertyName?.text ?? item.name.text);
 				}
+			} else if (bindings && ts.isNamespaceImport(bindings)) {
+				namespaces.add(bindings.name.text);
 			}
 		}
 	}
 
-	const visited = new Set(imports.values());
+	const visited = new Set<string>();
 	function publicPath(node: ts.Node): string | undefined {
 		if (ts.isIdentifier(node)) {
 			return imports.get(node.text);
 		}
 		if (ts.isPropertyAccessExpression(node) || ts.isQualifiedName(node)) {
-			const parent = publicPath(ts.isPropertyAccessExpression(node) ? node.expression : node.left);
+			const expression = ts.isPropertyAccessExpression(node) ? node.expression : node.left;
 			const member = ts.isPropertyAccessExpression(node) ? node.name : node.right;
+			if (ts.isIdentifier(expression) && namespaces.has(expression.text)) {
+				return member.text;
+			}
+			const parent = publicPath(expression);
 			return parent && `${parent}.${member.text}`;
 		}
 	}
 
 	function visit(node: ts.Node): void {
+		// Import declarations name symbols without using them; only references count.
+		if (ts.isImportDeclaration(node)) {
+			return;
+		}
 		const symbol = publicPath(node);
 		if (symbol) {
 			visited.add(symbol);

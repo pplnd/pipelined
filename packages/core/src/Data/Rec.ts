@@ -15,6 +15,10 @@ import { Dict } from "./Dict.ts";
  */
 type NonEmptyRecord<A, K extends string = string> = Brand<InternalNonEmpty<"Rec">, Readonly<Record<K, A>>>;
 
+type MaybeValue<T> = T extends CoreMaybe.Some<infer A> ? A : never;
+type ResultValue<T> = T extends CoreResult.Ok<infer A> ? A : never;
+type ResultError<T> = T extends CoreResult.Err<infer E> ? E : never;
+
 // =============================================================================
 // Private Helpers & Traverse/Sequence Implementations
 // =============================================================================
@@ -31,7 +35,7 @@ const _setKey = <A>(record: Record<string, A>, key: string, value: A): void => {
 
 const traverseMaybe =
 	<A = unknown, B = unknown>(transform: (value: A) => CoreMaybe<B>) =>
-	(record: Readonly<Record<string, A>>): CoreMaybe<Readonly<Record<string, B>>> => {
+	<K extends string>(record: Readonly<Record<K, A>>): CoreMaybe<Readonly<Record<string, B>>> => {
 		const recordKeys = Object.keys(record);
 		if (recordKeys.length === 0) {
 			return { kind: "Some", value: {} };
@@ -39,7 +43,7 @@ const traverseMaybe =
 		const result: Record<string, B> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
 			const key = recordKeys[i];
-			const maybeVal = transform(record[key]);
+			const maybeVal = transform((record as Readonly<Record<string, A>>)[key]);
 			if (maybeVal.kind === "None") {
 				return maybeVal;
 			}
@@ -48,18 +52,20 @@ const traverseMaybe =
 		return { kind: "Some", value: result };
 	};
 
-const sequenceMaybe = <A = never>(
-	record: Readonly<Record<string, CoreMaybe<A>>>,
-): CoreMaybe<Readonly<Record<string, A>>> => traverseMaybe<CoreMaybe<A>, A>((value) => value)(record);
+const sequenceMaybe = <T extends object>(
+	record: T,
+): T extends { readonly [K in keyof T]: CoreMaybe<unknown>; }
+	? CoreMaybe<Readonly<Record<string, MaybeValue<T[keyof T]>>>>
+	: never => traverseMaybe((value: CoreMaybe<unknown>) => value)(record) as never;
 
 const traverseResult =
 	<E = never, A = unknown, B = unknown>(transform: (value: A) => CoreResult<E, B>) =>
-	(record: Readonly<Record<string, A>>): CoreResult<E, Readonly<Record<string, B>>> => {
+	<K extends string>(record: Readonly<Record<K, A>>): CoreResult<E, Readonly<Record<string, B>>> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, B> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
 			const key = recordKeys[i];
-			const res = transform(record[key]);
+			const res = transform((record as Readonly<Record<string, A>>)[key]);
 			if (res.kind === "Err") {
 				return res;
 			}
@@ -68,9 +74,11 @@ const traverseResult =
 		return { kind: "Ok", value: result };
 	};
 
-const sequenceResult = <E = never, A = never>(
-	record: Readonly<Record<string, CoreResult<E, A>>>,
-): CoreResult<E, Readonly<Record<string, A>>> => traverseResult<E, CoreResult<E, A>, A>((value) => value)(record);
+const sequenceResult = <T extends object>(
+	record: T,
+): T extends { readonly [K in keyof T]: CoreResult<unknown, unknown>; }
+	? CoreResult<ResultError<T[keyof T]>, Readonly<Record<string, ResultValue<T[keyof T]>>>>
+	: never => traverseResult((value: CoreResult<unknown, unknown>) => value)(record) as never;
 
 /**
  * Functional record/object utilities that compose well with pipe.
@@ -102,7 +110,7 @@ const RecIs = {
 	 * Rec.is.empty({ a: 1 }); // false
 	 * ```
 	 */
-	empty: <A>(record: Readonly<Record<string, A>>): boolean => Object.keys(record).length === 0,
+	empty: <T extends object>(record: T): boolean => Object.keys(record).length === 0,
 
 	/**
 	 * Type guard to check if a record is non-empty.
@@ -156,11 +164,11 @@ const map =
  */
 const filterMap =
 	<A, B>(transform: (value: A) => CoreMaybe<B>) =>
-	(record: Readonly<Record<string, A>>): Readonly<Record<string, B>> => {
+	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<string, B>> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, B> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
-			const maybeVal = transform(record[recordKeys[i]]);
+			const maybeVal = transform((record as Readonly<Record<string, A>>)[recordKeys[i]]);
 			if (maybeVal.kind === "Some") {
 				_setKey(result, recordKeys[i], maybeVal.value);
 			}
@@ -203,12 +211,13 @@ const mapWithKey =
  * ```
  */
 const filter =
-	<A>(predicate: (value: A) => boolean) => (record: Readonly<Record<string, A>>): Readonly<Record<string, A>> => {
+	<A>(predicate: (value: A) => boolean) =>
+	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<string, A>> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, A> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
 			const key = recordKeys[i];
-			const value = record[key];
+			const value = (record as Readonly<Record<string, A>>)[key];
 			if (predicate(value)) {
 				_setKey(result, key, value);
 			}
@@ -224,17 +233,17 @@ const filter =
  * @example
  * ```ts
  * pipe({ a: 1, b: 2, c: 3 }, Rec.filterWithKey((k, v) => k !== "a" && v > 0));
- * // { b: 2 }
+ * // { b: 2, c: 3 }
  * ```
  */
 const filterWithKey =
 	<A>(predicate: (key: string, value: A) => boolean) =>
-	(record: Readonly<Record<string, A>>): Readonly<Record<string, A>> => {
+	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<string, A>> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, A> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
 			const k = recordKeys[i];
-			const v = record[k];
+			const v = (record as Readonly<Record<string, A>>)[k];
 			if (predicate(k, v)) {
 				_setKey(result, k, v);
 			}
@@ -251,8 +260,11 @@ const filterWithKey =
  * pipe({ a: 1, b: 2 }, Rec.lookup("c")); // None
  * ```
  */
-const lookup = <K extends string>(key: K) => <V = unknown>(record: Readonly<Record<string, V>>): CoreMaybe<V> =>
-	Object.hasOwn(record, key) ? CoreMaybe.make.some(record[key]) : CoreMaybe.make.none();
+const lookup =
+	<K extends string>(key: K) => <T extends object>(record: T): CoreMaybe<K extends keyof T ? T[K] : T[keyof T]> =>
+		Object.hasOwn(record, key)
+			? CoreMaybe.make.some((record as Record<string, unknown>)[key] as K extends keyof T ? T[K] : T[keyof T])
+			: CoreMaybe.make.none();
 
 /**
  * Returns all keys of a record.
@@ -437,8 +449,13 @@ const _mergeWithRecords = <A>(
 function mergeWith<A>(
 	combine: (first: A, second: A) => A,
 ): {
-	(second: Readonly<Record<string, A>>): (first: Readonly<Record<string, A>>) => Readonly<Record<string, A>>;
-	(first: Readonly<Record<string, A>>, second: Readonly<Record<string, A>>): Readonly<Record<string, A>>;
+	<K1 extends string>(
+		second: Readonly<Record<K1, A>>,
+	): <K2 extends string>(first: Readonly<Record<K2, A>>) => Readonly<Record<string, A>>;
+	<K1 extends string, K2 extends string>(
+		first: Readonly<Record<K1, A>>,
+		second: Readonly<Record<K2, A>>,
+	): Readonly<Record<string, A>>;
 };
 
 function mergeWith<A>(
@@ -460,7 +477,7 @@ function mergeWith<A>(
  * Rec.size({ a: 1, b: 2 }); // 2
  * ```
  */
-const size = <A>(record: Readonly<Record<string, A>>): number => Object.keys(record).length;
+const size = <T extends object>(record: T): number => Object.keys(record).length;
 
 /**
  * Transforms each key while preserving values.
@@ -476,7 +493,8 @@ const size = <A>(record: Readonly<Record<string, A>>): number => Object.keys(rec
  * ```
  */
 const mapKeys =
-	(transform: (key: string) => string) => <A>(record: Readonly<Record<string, A>>): Readonly<Record<string, A>> => {
+	(transform: (key: string) => string) =>
+	<A, K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<string, A>> => {
 		const recKeys = Object.keys(record);
 		if (recKeys.length === 0) {
 			return record;
@@ -484,7 +502,7 @@ const mapKeys =
 		const result: Record<string, A> = {};
 		for (let i = 0; i < recKeys.length; i++) {
 			const k = recKeys[i];
-			_setKey(result, transform(k), record[k]);
+			_setKey(result, transform(k), (record as Readonly<Record<string, A>>)[k]);
 		}
 		return result;
 	};
@@ -499,20 +517,24 @@ const mapKeys =
  * // { a: 1, c: 3 }
  * ```
  */
-const compact = <A = never>(record: Readonly<Record<string, CoreMaybe<A>>>): Readonly<Record<string, A>> => {
+const compact = <T extends object>(
+	record: T,
+): T extends { readonly [K in keyof T]: CoreMaybe<unknown>; } ? Readonly<Record<string, MaybeValue<T[keyof T]>>>
+	: never =>
+{
 	const recKeys = Object.keys(record);
 	if (recKeys.length === 0) {
-		return {};
+		return {} as never;
 	}
-	const result: Record<string, A> = {};
+	const result: Record<string, unknown> = {};
 	for (let i = 0; i < recKeys.length; i++) {
 		const k = recKeys[i];
-		const v = record[k];
-		if (v.kind === "Some") {
+		const v = (record as Record<string, CoreMaybe<unknown>>)[k];
+		if (v !== undefined && v.kind === "Some") {
 			_setKey(result, k, v.value);
 		}
 	}
-	return result;
+	return result as never;
 };
 
 /**
@@ -531,7 +553,7 @@ const compact = <A = never>(record: Readonly<Record<string, CoreMaybe<A>>>): Rea
  */
 const mapEntries =
 	<A, K2 extends string, B>(transform: (key: string, value: A) => readonly [K2, B]) =>
-	(record: Readonly<Record<string, A>>): Readonly<Record<K2, B>> => {
+	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<K2, B>> => {
 		const recKeys = Object.keys(record);
 		if (recKeys.length === 0) {
 			return {} as Record<K2, B>;
@@ -539,7 +561,7 @@ const mapEntries =
 		const result = {} as Record<K2, B>;
 		for (let i = 0; i < recKeys.length; i++) {
 			const k = recKeys[i];
-			const [newKey, newVal] = transform(k, record[k]);
+			const [newKey, newVal] = transform(k, (record as Readonly<Record<string, A>>)[k]);
 			_setKey(result, newKey, newVal);
 		}
 		return result;
@@ -558,7 +580,7 @@ const mapEntries =
  */
 const updateIn =
 	<T>(path: readonly [string, ...string[]], transform: (value: T) => T) =>
-	(record: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
+	<R extends object>(record: R): Readonly<Record<string, unknown>> => {
 		const updateNode = (obj: unknown, pathKeys: readonly string[]): unknown => {
 			const [head, ...tail] = pathKeys;
 			const current = (obj && typeof obj === "object" ? obj : {}) as Record<string, unknown>;
@@ -667,7 +689,7 @@ const RecNonEmpty = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe({ a: 1, b: 2 } as Rec.NonEmpty<number>, Rec.NonEmpty.map(n => n * 2)); // { a: 2, b: 4 }
+	 * pipe(Rec.NonEmpty.singleton("a", 1), Rec.NonEmpty.map(n => n * 2)); // { a: 2 }
 	 * ```
 	 */
 	map: <A, B>(transform: (value: A) => B) => <K extends string>(record: NonEmptyRecord<A, K>): NonEmptyRecord<B, K> =>
@@ -678,8 +700,8 @@ const RecNonEmpty = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe({ a: 1, b: 2 } as Rec.NonEmpty<number>, Rec.NonEmpty.mapWithKey((k, v) => `${k}:${v}`));
-	 * // { a: "a:1", b: "b:2" }
+	 * pipe(Rec.NonEmpty.singleton("a", 1), Rec.NonEmpty.mapWithKey((k, v) => `${k}:${v}`));
+	 * // { a: "a:1" }
 	 * ```
 	 */
 	mapWithKey:

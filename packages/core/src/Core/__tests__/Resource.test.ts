@@ -1060,3 +1060,110 @@ test("Scope: supports await using via Symbol.asyncDispose", async () => {
 	expect(acquiredOk).toBe(true);
 	expect(released).toStrictEqual(["db"]);
 });
+
+test("Scope: a second dispose call waits for an in-flight disposal to finish", async () => {
+	const events: string[] = [];
+	const resource = Resource.make(Task.Result.make.ok("db"), () =>
+		Task.tryCatch(async () => {
+			events.push("release-start");
+			await new Promise((resolve) => setTimeout(resolve, 15));
+			events.push("release-end");
+			return undefined;
+		}, { onError: () => undefined }));
+	const scope = Resource.Scope.make();
+	const acquired = Resource.acquire(resource, scope);
+	await Deferred.to.Promise(acquired);
+	const first = scope.dispose();
+	const second = scope.dispose();
+	await Promise.all([Deferred.to.Promise(first), Deferred.to.Promise(second)]);
+	events.push("both-disposed");
+
+	expect(events).toStrictEqual(["release-start", "release-end", "both-disposed"]);
+});
+
+test("Scope: a late finalizer after dispose runs in the disposal chain and is awaited by acquire", async () => {
+	const events: string[] = [];
+	const { resource, settle } = deferredResource(events);
+	const scope = Resource.Scope.make();
+	const first = Resource.acquire(resource, scope);
+	await settle(0, "first");
+	await Deferred.to.Promise(first);
+	const slow = Resource.make(() =>
+		Deferred.from.Promise(new Promise<Result<string, string>>((resolve) => {
+			resolve(Result.make.ok("late"));
+		})), (value) =>
+		Task.tryCatch(async () => {
+			events.push(`release:${value}:start`);
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			events.push(`release:${value}:end`);
+			return undefined;
+		}, { onError: () => undefined }));
+	const lateAcquire = Resource.acquire(slow, scope);
+	const dispose = scope.dispose();
+	await Deferred.to.Promise(dispose);
+	const lateOutcome = await Deferred.to.Promise(lateAcquire);
+	events.push(`late-acquire:${lateOutcome.kind === "Ok" ? "ok" : "err"}`);
+
+	expect(events.indexOf("release:late:end")).toBeLessThan(events.indexOf("late-acquire:ok"));
+});
+
+test("acquire: a failed composite acquisition rolls back the resources it already acquired", async () => {
+	const released: string[] = [];
+	const ok = Resource.make(
+		Task.Result.make.ok("a"),
+		(value) => Task.tryCatch(() => Promise.resolve(released.push(value)), { onError: () => undefined }),
+	);
+	const failing = Resource.make(Task.Result.make.err("b-err"), () => Task.make(undefined));
+	const scope = Resource.Scope.make();
+	const outcome = await Deferred.to.Promise(Resource.acquire(Resource.combine(ok, failing), scope));
+
+	expect(Result.is.err(outcome)).toBe(true);
+	expect(released).toStrictEqual(["a"]);
+});
+
+test("use: a synchronous throw in run still releases the acquired resource", async () => {
+	const released: string[] = [];
+	const resource = Resource.make(
+		Task.Result.make.ok("a"),
+		(value) => Task.tryCatch(() => Promise.resolve(released.push(value)), { onError: () => undefined }),
+	);
+	const ignored: unknown[] = [];
+	const onUnhandled = (reason: unknown) => {
+		ignored.push(reason);
+	};
+	process.on("unhandledRejection", onUnhandled);
+	try {
+		void Deferred.to.Promise(Resource.use(resource, {
+			run: () => {
+				throw new Error("boom");
+			},
+		}));
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	} finally {
+		process.off("unhandledRejection", onUnhandled);
+	}
+
+	expect(released).toStrictEqual(["a"]);
+});
+
+test("acquire: rollback of a failing composite skips when the scope was disposed meanwhile", async () => {
+	let settleSecond: ((result: Result<string, string>) => void) | undefined;
+	const released: string[] = [];
+	const ok = Resource.make(
+		Task.Result.make.ok("a"),
+		(value) => Task.tryCatch(() => Promise.resolve(released.push(value)), { onError: () => undefined }),
+	);
+	const pending = Resource.make(() =>
+		Deferred.from.Promise(new Promise<Result<string, string>>((resolve) => {
+			settleSecond = resolve;
+		})), () => Task.make(undefined));
+	const scope = Resource.Scope.make();
+	const acquired = Resource.acquire(Resource.combine(ok, pending), scope);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	// The first step succeeded; the second is still pending when the scope is disposed.
+	await Deferred.to.Promise(scope.dispose());
+	settleSecond?.(Result.make.err("failed"));
+	const outcome = await Deferred.to.Promise(acquired);
+
+	expect(Result.is.err(outcome)).toBe(true);
+});

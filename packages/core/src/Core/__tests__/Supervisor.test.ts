@@ -526,3 +526,125 @@ test("subscribe: a listener never receives a stale state after a newer one was d
 		expect(second[second.length - 1]).toBe("SupervisorStopped");
 	});
 });
+
+test("run: cadence grid tick fires immediately instead of ending the lifetime", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const supervisor = Supervisor.make(
+			Task.from.sync(() => {
+				calls++;
+				return Result.make.ok(undefined);
+			}),
+			{
+				restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+				repeat: RepeatPolicy.cadence({ every: Duration.milliseconds(50) }),
+			},
+		);
+
+		const lifetime = supervisor.run();
+		// First success settles synchronously with elapsed 0 — a grid boundary.
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(calls).toBeGreaterThanOrEqual(2);
+
+		const settledEarly = await Promise.race([
+			lifetime.then(() => "settled"),
+			vi.advanceTimersByTimeAsync(0).then(() => "running"),
+		]);
+
+		expect(settledEarly).toBe("running");
+
+		supervisor.abort();
+		await vi.advanceTimersByTimeAsync(0);
+
+		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+	});
+});
+
+test("run: repeat policy returning null ends the lifetime after the first success", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const supervisor = Supervisor.make(
+			Task.from.sync(() => {
+				calls++;
+				return Result.make.ok(undefined);
+			}),
+			{
+				restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+				repeat: RepeatPolicy.spacing({ every: Duration.milliseconds(0) }),
+			},
+		);
+
+		const lifetime = supervisor.run();
+
+		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "completed" }));
+		expect(calls).toBe(1);
+	});
+});
+
+test("run: aborting inside the repeat-success notification arms no further timer", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const supervisor = Supervisor.make(
+			Task.from.sync(() => {
+				calls++;
+				return Result.make.ok(undefined);
+			}),
+			{
+				restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+				repeat: RepeatPolicy.spacing({ every: Duration.milliseconds(40) }),
+			},
+		);
+		let aborted = false;
+		supervisor.subscribe((state) => {
+			if (!aborted && state.kind === "SupervisorRunning" && state.completed >= 1) {
+				aborted = true;
+				supervisor.abort();
+			}
+		});
+		const lifetime = supervisor.run();
+
+		await vi.advanceTimersByTimeAsync(200);
+
+		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+		expect(calls).toBe(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+});
+
+test("run: a signal passed to a second run call aborts the shared lifetime", async () => {
+	const controlled = makeControlledTask<"boom">();
+	const supervisor = Supervisor.make(controlled.task, {
+		restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+	});
+	const first = supervisor.run();
+	const controller = new AbortController();
+	const second = supervisor.run({ signal: controller.signal });
+
+	expect(second).toBe(first);
+
+	controller.abort();
+
+	controlled.settle(Result.make.ok(undefined));
+
+	await expect(first).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+});
+
+test("run: a pre-aborted signal passed to a second run call stops the shared lifetime", async () => {
+	const controlled = makeControlledTask<"boom">();
+	const supervisor = Supervisor.make(controlled.task, {
+		restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+	});
+	const first = supervisor.run();
+	const controller = new AbortController();
+
+	controller.abort();
+
+	const second = supervisor.run({ signal: controller.signal });
+
+	expect(second).toBe(first);
+
+	controlled.settle(Result.make.ok(undefined));
+
+	await expect(first).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+});

@@ -198,7 +198,13 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 		const now = Date.now();
 		prune(now);
 
-		if (admitted.length < limit) {
+		if (queue.size > 0) {
+			// Queued callers were here first: a fresh arrival must never jump the FIFO line
+			// after a window expires before the limiter's own timer fires.
+			admitWaiting();
+		}
+
+		if (queue.size === 0 && admitted.length < limit) {
 			admitted.push(now);
 			return task(signal);
 		}

@@ -2,18 +2,6 @@ import { Deferred, RemoteData, Resource, Result } from "@pplnd/core";
 import { useEffect, useRef, useState } from "react";
 
 /**
- * The bound resource: its acquisition lifecycle as `RemoteData`, ready for
- * `RemoteData.matchValue` in render — there is no separate "acquiring" flag.
- */
-export type UseResourceResult<E, A> = {
-	/**
-	 * `NotAsked` before mount, `Loading` while acquiring, `Failure` with the acquisition
-	 * error, `Success` with the acquired value for the component's lifetime.
-	 */
-	readonly state: RemoteData<E, A>;
-};
-
-/**
  * Acquires a `Resource` on mount into a hook-owned scope and releases it on unmount.
  *
  * The scope is one per component instance: everything acquired into it is released in
@@ -53,7 +41,7 @@ export type UseResourceResult<E, A> = {
  * }
  * ```
  */
-export function useResource<E, A>(resource: Resource<E, A>): UseResourceResult<E, A> {
+export function useResource<E, A>(resource: Resource<E, A>): useResource.Result<E, A> {
 	const [state, setState] = useState<RemoteData<E, A>>(RemoteData.make.notAsked());
 	// The resource is frozen at mount: re-acquiring on identity churn would replay the
 	// acquisition; a changed asset is a remount concern (`key`).
@@ -77,6 +65,7 @@ export function useResource<E, A>(resource: Resource<E, A>): UseResourceResult<E
 			}
 		});
 		return () => {
+			epochRef.current++;
 			controller.abort();
 			scope.dispose();
 		};
@@ -84,4 +73,18 @@ export function useResource<E, A>(resource: Resource<E, A>): UseResourceResult<E
 	}, []);
 
 	return { state };
+}
+
+export namespace useResource {
+	/**
+	 * The bound resource: its acquisition lifecycle as `RemoteData`, ready for
+	 * `RemoteData.matchValue` in render — there is no separate "acquiring" flag.
+	 */
+	export type Result<E, A> = {
+		/**
+		 * `NotAsked` before mount, `Loading` while acquiring, `Failure` with the acquisition
+		 * error, `Success` with the acquired value for the component's lifetime.
+		 */
+		readonly state: RemoteData<E, A>;
+	};
 }

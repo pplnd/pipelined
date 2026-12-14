@@ -178,3 +178,19 @@ test("useMachine: send after unmount queues without touching the aborted actor",
 	expect(returned?.kind).toBe("counting");
 	expect(returned?.kind === "counting" ? returned.value.n : null).toBe(1);
 });
+
+test("useMachine: StrictMode replays pre-mount events into the surviving actor", () => {
+	let observed: string = "";
+	function Panel() {
+		const { state, send } = useMachine(countingMachine, { initial: Machine.state("counting", { n: 1 }) });
+		observed = state.kind === "counting" ? String(state.value.n) : state.kind;
+		return <Child onMount={() => send({ kind: "BUMP", value: undefined })} />;
+	}
+	render(
+		<StrictMode>
+			<Panel />
+		</StrictMode>,
+	);
+
+	expect(observed).toBe("2");
+});

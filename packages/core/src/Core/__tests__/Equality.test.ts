@@ -196,3 +196,18 @@ test("number: uses SameValueZero for NaN and negative zero", () => {
 test("date: treats Invalid Date values as equal", () => {
 	expect(Equality.date(new Date(Number.NaN), new Date(Number.NaN))).toBe(true);
 });
+
+test("tuple: compares every present position with positional equality checkers", () => {
+	const eq = Equality.tuple(Equality.string, Equality.number, Equality.boolean);
+
+	expect(eq(["a", 1, true], ["a", 1, true])).toBe(true);
+	expect(eq(["a", 1, true], ["a", 1, false])).toBe(false);
+});
+
+test("tuple: falls back to Object.is for present positions beyond optional equalities", () => {
+	type OptionalPair = readonly [string, number?, (string | undefined)?];
+	const eq = Equality.tuple<OptionalPair>(Equality.string);
+
+	expect(eq(["a", 1], ["a", 1])).toBe(true);
+	expect(eq(["a", 1], ["a", 2])).toBe(false);
+});

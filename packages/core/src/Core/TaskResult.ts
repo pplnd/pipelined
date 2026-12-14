@@ -96,9 +96,13 @@ export const TaskResult = {
 		 * Task.Result.from.nullable(() => "missing")(null); // resolves to Err("missing")
 		 * ```
 		 */
-		nullable: <const E>(onNull: () => E) => <A>(value: A | null | undefined): Task.Result<E, NonNullable<A>> =>
-			Task.make(
-				value === null || value === undefined ? CoreResult.make.err(onNull()) : CoreResult.make.ok(value as NonNullable<A>),
+		nullable: <const E>(onNull: () => E) => <A>(value: A | null | undefined): Task.Result<E, NonNullable<A>> => () =>
+			Deferred.from.Promise(
+				Promise.resolve(
+					value === null || value === undefined
+						? CoreResult.make.err(onNull())
+						: CoreResult.make.ok(value as NonNullable<A>),
+				),
 			),
 
 		/**
@@ -111,8 +115,10 @@ export const TaskResult = {
 		 * Task.Result.from.Maybe(() => "empty")(Maybe.make.none());   // resolves to Err("empty")
 		 * ```
 		 */
-		Maybe: <const E>(onNone: () => E) => <A>(maybe: Maybe<A>): Task.Result<E, A> =>
-			Task.make(CoreMaybe.is.none(maybe) ? CoreResult.make.err(onNone()) : CoreResult.make.ok(maybe.value)),
+		Maybe: <const E>(onNone: () => E) => <A>(maybe: Maybe<A>): Task.Result<E, A> => () =>
+			Deferred.from.Promise(
+				Promise.resolve(CoreMaybe.is.none(maybe) ? CoreResult.make.err(onNone()) : CoreResult.make.ok(maybe.value)),
+			),
 
 		/**
 		 * Lifts a Result into a Task.Result.
@@ -464,7 +470,7 @@ export const TaskResult = {
 	 * ```
 	 */
 	struct:
-		<T extends Record<string, Task.Result<unknown, unknown>>>(
+		<T extends { readonly [K in keyof T]: Task.Result<unknown, unknown>; }>(
 			fields: T,
 		): Task.Result<TaskErrOf<T[keyof T]>, { [K in keyof T]: T[K] extends Task.Result<unknown, infer A> ? A : never; }> =>
 		(signal) =>

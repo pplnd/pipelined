@@ -33,7 +33,7 @@ test("struct and tuple: infers composite structured equality types", () => {
 
 	const pairEq = Equality.tuple(Equality.string, Equality.number);
 
-	expectTypeOf(pairEq).toEqualTypeOf<Equality<[string, number]>>();
+	expectTypeOf(pairEq).toEqualTypeOf<Equality<readonly [string, number]>>();
 });
 
 test("struct: accepts interface-typed records", () => {

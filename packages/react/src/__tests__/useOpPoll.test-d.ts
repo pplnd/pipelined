@@ -1,9 +1,9 @@
 import { Duration, Op } from "@pplnd/core";
 import { expectTypeOf, test } from "vitest";
-import { useOpPoll, type UseOpPollOptions } from "../useOpPoll.ts";
+import { useOpPoll } from "../useOpPoll.ts";
 
 declare const manager: Op.Manager<[string], string, number, Op.State<string, number>>;
-declare const options: UseOpPollOptions;
+declare const options: useOpPoll.Options;
 
 test("useOpPoll: accepts a manager, an interval, and the manager's args", () => {
 	expectTypeOf(useOpPoll(manager, options, "u_1")).toEqualTypeOf<void>();
@@ -11,7 +11,7 @@ test("useOpPoll: accepts a manager, an interval, and the manager's args", () => 
 });
 
 test("useOpPoll: options are all-optional except the interval", () => {
-	expectTypeOf<UseOpPollOptions>().toEqualTypeOf<{ readonly every: Duration; }>();
+	expectTypeOf<useOpPoll.Options>().toEqualTypeOf<{ readonly every: Duration; readonly deps?: readonly unknown[]; }>();
 });
 
 test("useOpPoll: rejects args that do not match the manager's Args tuple", () => {

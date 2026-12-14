@@ -71,9 +71,6 @@ export const schedulePollRepeat = (every: Duration, fire: () => void, stepCap: n
 	let cancelled = false;
 	let boundary = performance.now() + total;
 	const tick = (): void => {
-		if (cancelled) {
-			return;
-		}
 		timer = undefined;
 		const remaining = boundary - performance.now();
 		if (remaining > 0) {
@@ -81,6 +78,9 @@ export const schedulePollRepeat = (every: Duration, fire: () => void, stepCap: n
 			return;
 		}
 		fire();
+		if (cancelled) {
+			return;
+		}
 		const now = performance.now();
 		do {
 			boundary += total;
@@ -258,9 +258,14 @@ export const makeRestartable = <Args extends readonly unknown[], E, A>(
 	let lastStartTime = 0;
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
+	let emitVersion = 0;
 	const emit = (state: Op.State<E, A>): void => {
+		const version = ++emitVersion;
 		currentState = state;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			// A subscriber may re-enter and transition the manager; the nested emit already
+			// delivered the newer state, so skip the stale pass and any removed listener.
+			if (version !== emitVersion) { return; }
 			cb(state);
 		}
 	};
@@ -372,9 +377,14 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 	let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
+	let emitVersion = 0;
 	const emit = (state: Op.State<E, A>): void => {
+		const version = ++emitVersion;
 		currentState = state;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			// A subscriber may re-enter and transition the manager; the nested emit already
+			// delivered the newer state, so skip the stale pass and any removed listener.
+			if (version !== emitVersion) { return; }
 			cb(state);
 		}
 	};
@@ -486,9 +496,14 @@ export const makeQueue = <Args extends readonly unknown[], E, A>(
 	const inflightResolvers: Array<(o: Op.Outcome<E, A>) => void> = [];
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
+	let emitVersion = 0;
 	const emit = (state: Op.State<E, A>): void => {
+		const version = ++emitVersion;
 		currentState = state;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			// A subscriber may re-enter and transition the manager; the nested emit already
+			// delivered the newer state, so skip the stale pass and any removed listener.
+			if (version !== emitVersion) { return; }
 			cb(state);
 		}
 	};
@@ -664,9 +679,14 @@ export const makeBuffered = <Args extends readonly unknown[], E, A>(
 	let reserved: { input: Args; resolve: (o: Op.Outcome<E, A>) => void; } | undefined;
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
+	let emitVersion = 0;
 	const emit = (state: Op.State<E, A>): void => {
+		const version = ++emitVersion;
 		currentState = state;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			// A subscriber may re-enter and transition the manager; the nested emit already
+			// delivered the newer state, so skip the stale pass and any removed listener.
+			if (version !== emitVersion) { return; }
 			cb(state);
 		}
 	};
@@ -793,9 +813,14 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 	let firstCallAt = 0; // timestamp of first call in current burst; 0 = no burst
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
+	let emitVersion = 0;
 	const emit = (state: Op.State<E, A>): void => {
+		const version = ++emitVersion;
 		currentState = state;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			// A subscriber may re-enter and transition the manager; the nested emit already
+			// delivered the newer state, so skip the stale pass and any removed listener.
+			if (version !== emitVersion) { return; }
 			cb(state);
 		}
 	};
@@ -990,9 +1015,14 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 	let pendingResolve: ((o: Op.Outcome<E, A>) => void) | undefined;
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
+	let emitVersion = 0;
 	const emit = (state: Op.State<E, A>): void => {
+		const version = ++emitVersion;
 		currentState = state;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			// A subscriber may re-enter and transition the manager; the nested emit already
+			// delivered the newer state, so skip the stale pass and any removed listener.
+			if (version !== emitVersion) { return; }
 			cb(state);
 		}
 	};
@@ -1133,9 +1163,14 @@ export const makeConcurrent = <Args extends readonly unknown[], E, A>(
 	const overflowQueue: Array<{ input: Args; resolve: (o: Op.Outcome<E, A>) => void; }> = [];
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
+	let emitVersion = 0;
 	const emit = (state: Op.State<E, A>): void => {
+		const version = ++emitVersion;
 		currentState = state;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			// A subscriber may re-enter and transition the manager; the nested emit already
+			// delivered the newer state, so skip the stale pass and any removed listener.
+			if (version !== emitVersion) { return; }
 			cb(state);
 		}
 	};
@@ -1277,6 +1312,7 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 	op: Op<Args, E, A>,
 	keyFn: (...args: Args) => K,
 	perKey: "exclusive" | "restartable",
+	retryOptions?: RetryPolicy<E>,
 	timeoutOptions?: TimeoutPolicy<any>,
 	id?: string,
 ): Op.KeyedManager<Args, K, E, Op.KeyedExclusivePerKey<E, A> | Op.KeyedRestartablePerKey<E, A>> => {
@@ -1285,12 +1321,15 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 	const slots = new Map<K, { controller: AbortController; resolve: (o: Op.Outcome<E, A>) => void; }>();
 	const subscribers = new Set<(state: ReadonlyMap<K, PerKeyS>) => void>();
 
+	let emitVersion = 0;
 	const emitSnapshot = (): void => {
 		// Copying the whole per-key map for nobody is the dominant cost of a keyed
 		// transition in subscriber-free use; the `state` getter snapshots on demand.
 		if (subscribers.size === 0) { return; }
+		const version = ++emitVersion;
 		const snapshot = new Map(stateMap) as ReadonlyMap<K, PerKeyS>;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			if (version !== emitVersion) { return; }
 			cb(snapshot);
 		}
 	};
@@ -1320,7 +1359,14 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 				return;
 			}
 
-			execute(op, args, controller, undefined, timeoutOptions).then((outcome) => {
+			const onRetrying = retryOptions
+				? (state: Op.Retrying<E>) => {
+					stateMap.set(k, state as PerKeyS);
+					emitSnapshot();
+				}
+				: undefined;
+
+			execute(op, args, controller, retryOptions, timeoutOptions, onRetrying).then((outcome) => {
 				const slot = slots.get(k);
 				if (!slot || slot.controller !== controller) {
 					resolve(_abortedNil);
@@ -1335,7 +1381,7 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 	};
 
 	const abort = (...abortArgs: [key?: K]): void => {
-		if (abortArgs.length > 0) {
+		if (abortArgs.length > 0 && abortArgs[0] !== undefined) {
 			const key = abortArgs[0] as K;
 			const slot = slots.get(key);
 			if (slot) {
@@ -1406,9 +1452,14 @@ export const makeOnce = <Args extends readonly unknown[], E, A>(
 	let currentResolve: ((o: Op.Outcome<E, A>) => void) | undefined;
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
+	let emitVersion = 0;
 	const emit = (state: Op.State<E, A>): void => {
+		const version = ++emitVersion;
 		currentState = state;
-		for (const cb of subscribers) {
+		for (const cb of [...subscribers]) {
+			// A subscriber may re-enter and transition the manager; the nested emit already
+			// delivered the newer state, so skip the stale pass and any removed listener.
+			if (version !== emitVersion) { return; }
 			cb(state);
 		}
 	};

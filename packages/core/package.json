@@ -229,7 +229,7 @@
 			"name": "Pool",
 			"import": "{ Pool }",
 			"path": "dist/index.mjs",
-			"limit": "3 KB",
+			"limit": "3.5 KB",
 			"gzip": true
 		},
 		{
@@ -327,14 +327,14 @@
 			"name": "Equality",
 			"import": "{ Equality }",
 			"path": "dist/index.mjs",
-			"limit": "300 B",
+			"limit": "350 B",
 			"gzip": true
 		},
 		{
 			"name": "Ordering",
 			"import": "{ Ordering }",
 			"path": "dist/index.mjs",
-			"limit": "300 B",
+			"limit": "350 B",
 			"gzip": true
 		},
 		{
@@ -369,7 +369,7 @@
 			"name": "Arr",
 			"import": "{ Arr }",
 			"path": "dist/index.mjs",
-			"limit": "7 KB",
+			"limit": "7.5 KB",
 			"gzip": true
 		},
 		{

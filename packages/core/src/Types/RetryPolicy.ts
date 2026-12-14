@@ -129,11 +129,13 @@ export const RetryPolicy = {
 		readonly onRetry?: (metadata: RetryPolicy.Metadata<E>) => void;
 	}): RetryPolicy<E> => {
 		const attempts = toPositiveInteger(options.attempts) ?? 1;
-		const initialMs = Math.max(0, Duration.to.milliseconds(options.initial));
+		const rawInitialMs = Duration.to.milliseconds(options.initial);
+		const initialMs = Number.isFinite(rawInitialMs) ? Math.max(0, rawInitialMs) : 0;
 		const rawFactor = options.factor ?? 2;
 		const factor = Number.isFinite(rawFactor) ? Math.max(0, rawFactor) : 2;
 		const jitter = options.jitter ?? false;
-		const maxMs = options.maxDelay !== undefined ? Math.max(0, Duration.to.milliseconds(options.maxDelay)) : undefined;
+		const rawMaxMs = options.maxDelay !== undefined ? Duration.to.milliseconds(options.maxDelay) : undefined;
+		const maxMs = rawMaxMs !== undefined && Number.isFinite(rawMaxMs) ? Math.max(0, rawMaxMs) : undefined;
 
 		return {
 			attempts,

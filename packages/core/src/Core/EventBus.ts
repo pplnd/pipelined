@@ -175,10 +175,11 @@ type CompatibleForwardTargets<
 > = Targets extends readonly EventBus<any>[]
 	? {
 		[I in keyof Targets]: Targets[I] extends EventBus<infer S>
-			? S extends { [P in K]: FromSchema[P]; } ? Targets[I] : never
+			? S extends { [P in K]: unknown; } ? FromSchema extends { [P in K]: S[P]; } ? Targets[I] : never : never
 			: never;
 	}
-	: Targets extends EventBus<infer S> ? S extends { [P in K]: FromSchema[P]; } ? Targets : never
+	: Targets extends EventBus<infer S>
+		? S extends { [P in K]: unknown; } ? FromSchema extends { [P in K]: S[P]; } ? Targets : never : never
 	: never;
 
 /**
@@ -465,13 +466,12 @@ function forwardEventBus<
 >(options: EventBus.ForwardOptions<FromSchema, FromSchema, K, B>): () => void;
 function forwardEventBus<
 	FromSchema extends Record<string, unknown>,
-	ToSchema extends { [P in K]: FromSchema[P]; },
+	ToSchema extends Record<string, unknown>,
 	const K extends keyof FromSchema & string,
 >(options: EventBus.ForwardOptions<FromSchema, ToSchema, K>): () => void;
-function forwardEventBus<
-	FromSchema extends Record<string, unknown>,
-	ToSchema extends { [P in keyof FromSchema]: FromSchema[P]; },
->(options: EventBus.ForwardOptions<FromSchema, ToSchema>): () => void;
+function forwardEventBus<FromSchema extends Record<string, unknown>, ToSchema extends Record<string, unknown>>(
+	options: EventBus.ForwardOptions<FromSchema, ToSchema>,
+): () => void;
 function forwardEventBus(
 	options: {
 		readonly from: EventBus<Record<string, unknown>>;

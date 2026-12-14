@@ -1,17 +1,6 @@
 import type { Duration, Op } from "@pplnd/core";
 import { useEffect } from "react";
-
-/**
- * Options for {@link useOpPoll}.
- */
-export type UseOpPollOptions = {
-	/**
-	 * The repeat interval. Boundaries are absolute positions on a monotonic clock inside the
-	 * manager, so timer jitter never accumulates. Non-finite, zero, or negative values
-	 * schedule no repeat — the initial run still executes.
-	 */
-	readonly every: Duration;
-};
+import { useDepsRevision } from "./useDepsRevision.ts";
 
 /**
  * Binds `manager.poll` to the component lifecycle: starts polling on mount, stops on
@@ -38,14 +27,46 @@ export type UseOpPollOptions = {
  */
 export function useOpPoll<Args extends readonly unknown[], E, A, S extends Op.State<E, A>>(
 	manager: Op.Manager<Args, E, A, S>,
-	options: UseOpPollOptions,
+	options: useOpPoll.Options,
+	...args: Args
+): void;
+export function useOpPoll<Args extends readonly unknown[], K, E, PerKeyS>(
+	manager: Op.KeyedManager<Args, K, E, PerKeyS>,
+	options: useOpPoll.Options,
+	...args: Args
+): void;
+export function useOpPoll<Args extends readonly unknown[]>(
+	manager: Op.Manager<Args, any, any, any> | Op.KeyedManager<Args, any, any, any>,
+	options: useOpPoll.Options,
 	...args: Args
 ): void {
-	const { every } = options;
+	const { every, deps } = options;
+	const watched = deps ?? args;
+	const revision = useDepsRevision(watched);
 	useEffect(
 		() => manager.poll({ every })(...args),
-		// The args tuple length is fixed by the manager's Args type per call site, so the
-		// deps array length is stable across renders.
-		[manager, every, ...args],
+		// The revision changes whenever the watched values (explicit deps, or the args tuple)
+		// change, including an arity change; the array shape stays fixed.
+		[manager, every, revision],
 	);
+}
+
+export namespace useOpPoll {
+	/**
+	 * Options for {@link useOpPoll}.
+	 */
+	export type Options = {
+		/**
+		 * The repeat interval. Boundaries are absolute positions on a monotonic clock inside the
+		 * manager, so timer jitter never accumulates. Non-finite, zero, or negative values
+		 * schedule no repeat — the initial run still executes.
+		 */
+		readonly every: Duration;
+		/**
+		 * Values that stop and restart the schedule when they change, like `useLoad`'s `deps`
+		 * (compared with `Object.is`). Defaults to the run arguments themselves — pass an explicit
+		 * `deps` array when the arguments contain fresh object or array identities per render.
+		 */
+		readonly deps?: readonly unknown[];
+	};
 }

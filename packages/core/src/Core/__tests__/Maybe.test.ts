@@ -986,3 +986,10 @@ test("assign: operates on un-narrowed union type without CFA narrowing", () => {
 
 	expect(resNone).toStrictEqual(Maybe.make.none());
 });
+
+test("make.none: the shared None sentinel is frozen so callers cannot corrupt it", () => {
+	const none = Maybe.make.none();
+
+	expect(Object.isFrozen(none)).toBe(true);
+	expect(Maybe.make.none()).toStrictEqual({ kind: "None" });
+});

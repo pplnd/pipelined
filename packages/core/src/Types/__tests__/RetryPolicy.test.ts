@@ -174,3 +174,17 @@ test("constant: forwards an optional budget onto the policy", () => {
 
 	expect(policy.budget).toStrictEqual(Duration.seconds(2));
 });
+
+test("exponential: normalizes NaN durations instead of leaking zero or MAX_TIMER", () => {
+	const withNaNMax = RetryPolicy.exponential({
+		attempts: 2,
+		initial: Duration.milliseconds(100),
+		maxDelay: Duration.milliseconds(Number.NaN),
+	});
+
+	expect(Duration.to.milliseconds(withNaNMax.getDelay(1))).toBe(100);
+
+	const withNaNInitial = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(Number.NaN) });
+
+	expect(Duration.to.milliseconds(withNaNInitial.getDelay(1))).toBe(0);
+});

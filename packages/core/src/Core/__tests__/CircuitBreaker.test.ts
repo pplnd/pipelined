@@ -913,3 +913,20 @@ test("make: keeps an infinite resetTimeout open", async () => {
 
 	expect(CircuitBreaker.is.open(breaker.state())).toBe(true);
 });
+
+test("subscribe: a re-entrant reset inside a subscriber does not deliver a stale state to later subscribers", async () => {
+	const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.seconds(30) });
+	const seen: string[] = [];
+	let reset = false;
+	breaker.subscribe((state) => {
+		if (!reset && state.kind === "Open") {
+			reset = true;
+			breaker.reset();
+		}
+	});
+	breaker.subscribe((state) => seen.push(state.kind));
+	await breaker.run(makeErrTask("err"));
+
+	expect(breaker.state().kind).toBe("Closed");
+	expect(seen).toStrictEqual(["Closed"]);
+});

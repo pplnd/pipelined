@@ -1,40 +1,6 @@
 import { Deferred, RemoteData, Result, type Task } from "@pplnd/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-
-/**
- * Options for {@link useLoad}.
- */
-export type UseLoadOptions = {
-	/**
-	 * Re-run the load when these values change (compared with `Object.is`, like `useEffect`
-	 * deps). Default: run once on mount.
-	 */
-	readonly deps?: readonly unknown[];
-	/**
-	 * Keep the previous `RemoteData` visible as-is while the next run is pending, instead of
-	 * resetting to `Loading`. Default: `true` — dashboards stay stable; pass `false` when the
-	 * UI must show the skeleton on every key change.
-	 */
-	readonly keepPrevious?: boolean;
-};
-
-/**
- * The load lifecycle, ready for `RemoteData.matchValue` in render — never boolean flags.
- */
-export type UseLoadResult<E, A> = {
-	/**
-	 * The current load state: `NotAsked` before the first run, `Loading` while pending,
-	 * `Failure` / `Success` once settled.
-	 */
-	readonly state: RemoteData<E, A>;
-	/**
-	 * Restart the task with a fresh signal through the same epoch machinery. Does not touch
-	 * the deps array.
-	 *
-	 * @see {@link useLoad} for the deps-driven lifecycle.
-	 */
-	readonly reload: () => void;
-};
+import { useDepsRevision } from "./useDepsRevision.ts";
 
 /**
  * Runs a mount-triggered fallible async task and renders its lifecycle as `RemoteData`.
@@ -75,12 +41,13 @@ export type UseLoadResult<E, A> = {
  * }
  * ```
  */
-export function useLoad<E, A>(load: Task.Result<E, A>, options?: UseLoadOptions): UseLoadResult<E, A> {
+export function useLoad<E, A>(load: Task.Result<E, A>, options?: useLoad.Options): useLoad.Result<E, A> {
 	const keepPrevious = options?.keepPrevious ?? true;
-	const deps = options?.deps;
+	const deps = options?.deps ?? [];
 	const [state, setState] = useState<RemoteData<E, A>>(RemoteData.make.notAsked());
 	const [runNonce, setRunNonce] = useState(0);
 	const epochRef = useRef(0);
+	const depsRevision = useDepsRevision(deps);
 
 	useEffect(() => {
 		// The closures are fresh per run: this effect body always observes the render that
@@ -101,11 +68,53 @@ export function useLoad<E, A>(load: Task.Result<E, A>, options?: UseLoadOptions)
 				}),
 			);
 		});
-		return () => controller.abort();
-		// Only the deps and the reload nonce drive re-execution.
-	}, [...(deps ?? []), runNonce]);
+		return () => {
+			// Invalidate the epoch so a result settling after unmount or supersession is dropped
+			// before it can touch state.
+			epochRef.current++;
+			controller.abort();
+		};
+		// Only the deps revision and the reload nonce drive re-execution.
+	}, [depsRevision, runNonce]);
 
 	const reload = useCallback(() => setRunNonce((nonce) => nonce + 1), []);
 
 	return { state, reload };
+}
+
+export namespace useLoad {
+	/**
+	 * Options for {@link useLoad}.
+	 */
+	export type Options = {
+		/**
+		 * Re-run the load when these values change (compared with `Object.is`, like `useEffect`
+		 * deps). Default: run once on mount.
+		 */
+		readonly deps?: readonly unknown[];
+		/**
+		 * Keep the previous `RemoteData` visible as-is while the next run is pending, instead of
+		 * resetting to `Loading`. Default: `true` — dashboards stay stable; pass `false` when the
+		 * UI must show the skeleton on every key change.
+		 */
+		readonly keepPrevious?: boolean;
+	};
+
+	/**
+	 * The load lifecycle, ready for `RemoteData.matchValue` in render — never boolean flags.
+	 */
+	export type Result<E, A> = {
+		/**
+		 * The current load state: `NotAsked` before the first run, `Loading` while pending,
+		 * `Failure` / `Success` once settled.
+		 */
+		readonly state: RemoteData<E, A>;
+		/**
+		 * Restart the task with a fresh signal through the same epoch machinery. Does not touch
+		 * the deps array.
+		 *
+		 * @see {@link useLoad} for the deps-driven lifecycle.
+		 */
+		readonly reload: () => void;
+	};
 }

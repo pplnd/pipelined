@@ -215,3 +215,11 @@ test("combineAll: does not execute side effects on empty array", () => {
 
 	expect(called).toBe(false);
 });
+
+test("combineAll: empty array result cannot mutate the shared empty for later folds", () => {
+	const c = Combinable.array<number>();
+	const first = Combinable.combineAll(c)([]) as number[];
+
+	expect(Object.isFrozen(first)).toBe(true);
+	expect(Combinable.combineAll(c)([[2]])).toStrictEqual([2]);
+});

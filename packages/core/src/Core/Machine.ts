@@ -251,7 +251,7 @@ export namespace Machine {
 	 * @see {@link Machine.merge} to apply a fragment to a machine.
 	 * @example
 	 * ```ts
-	 * const withPayment = <States extends AnyMachineState, Events extends { readonly RESET: void }>(
+	 * const withPayment = <States extends Machine.State<string>, Events extends { readonly RESET: void }>(
 	 *   machine: Machine<States, Events>,
 	 * ): Machine<States | PayingState | FaultState, Events & PaymentEvents> =>
 	 *   Machine.merge(machine, Machine.fragment<PayingState | FaultState, PaymentEvents & { readonly RESET: void }>({
@@ -594,7 +594,7 @@ function interpretMachine<
  * @see {@link Machine.fragment} to type a fragment.
  * @example
  * ```ts
- * const withPayment = <States extends AnyMachineState, Events extends { readonly RESET: void }>(
+ * const withPayment = <States extends Machine.State<string>, Events extends { readonly RESET: void }>(
  *   machine: Machine<States, Events>,
  * ): Machine<States | PayingState | FaultState, Events & PaymentEvents> =>
  *   Machine.merge(machine, paymentFragment);
@@ -644,7 +644,7 @@ const fragmentMachine = <LocalStates extends AnyMachineState, Events extends Rec
  * const withPayment = Machine.block<
  *   PayingState | FaultState,
  *   PaymentEvents,
- *   { readonly RESET: void },
+ *   { readonly RESET: void }
  * >({
  *   selecting: { on: { CARD_INSERTED: () => Machine.state("paying", { session: "t-1" }) } },
  *   paying: { on: { PAYMENT_APPROVED: () => Machine.state("paying", { session: "approved" }) } },

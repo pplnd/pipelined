@@ -411,3 +411,255 @@ test("acquire: reports the caller's abort reason from Aborted", async () => {
 		await first.value.release();
 	}
 });
+
+test("acquire: a queued waiter creates a fresh item after the only creation fails", async () => {
+	let attempts = 0;
+	const created: string[] = [];
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => {
+			attempts++;
+			if (attempts === 1) { return Promise.reject(new Error("down")); }
+			created.push(`db-${attempts}`);
+			return Promise.resolve(`db-${attempts}`);
+		}, { onError: () => "offline" as const }),
+		destroy: () => Task.tryCatch(() => Promise.resolve(), { onError: () => {} }),
+		maxSize: 1,
+	});
+	const first = pool.acquire();
+	const second = pool.acquire();
+	const firstResult = await first;
+
+	expect(Result.is.err(firstResult)).toBe(true);
+
+	const secondResult = await second;
+
+	expect(Result.is.ok(secondResult)).toBe(true);
+	expect(created).toStrictEqual(["db-2"]);
+
+	if (Result.is.ok(secondResult)) {
+		await secondResult.value.release();
+	}
+});
+
+test("acquire: a queued waiter gets a fresh item after a broken release", async () => {
+	let count = 0;
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve(`db-${++count}`), { onError: () => "offline" as const }),
+		destroy: () => Task.tryCatch(() => Promise.resolve(), { onError: () => {} }),
+		maxSize: 1,
+	});
+	const first = await pool.acquire();
+
+	if (Result.is.err(first)) { throw new Error("expected lease"); }
+	const waiting = pool.acquire();
+	await first.value.release({ broken: true });
+	const second = await waiting;
+
+	expect(Result.is.ok(second) && second.value.item).toBe("db-2");
+
+	if (Result.is.ok(second)) {
+		await second.value.release();
+	}
+});
+
+test("acquire: rejects an expired idle item at checkout and creates a fresh one", async () => {
+	const destroyed: string[] = [];
+	let count = 0;
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve(`db-${++count}`), { onError: () => "offline" as const }),
+		destroy: (item) => Task.tryCatch(() => Promise.resolve(destroyed.push(item)), { onError: () => {} }),
+		maxSize: 1,
+		maxLifetime: Duration.milliseconds(10),
+	});
+	const first = await pool.acquire();
+
+	if (Result.is.err(first)) { throw new Error("expected lease"); }
+	await first.value.release();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const second = await pool.acquire();
+
+	expect(Result.is.ok(second) && second.value.item).toBe("db-2");
+	expect(destroyed).toStrictEqual(["db-1"]);
+
+	if (Result.is.ok(second)) {
+		await second.value.release();
+	}
+});
+
+test("acquire: aborting during an in-flight creation settles Aborted and destroys the late item", async () => {
+	let resolveCreation: ((result: Result<"offline", string>) => void) | undefined;
+	const destroyed: string[] = [];
+	const pool = Pool.make<"offline", string>({
+		acquire: () =>
+			Deferred.from.Promise(new Promise<Result<"offline", string>>((resolve) => {
+				resolveCreation = resolve;
+			})),
+		destroy: (item) => Task.tryCatch(() => Promise.resolve(destroyed.push(item)), { onError: () => {} }),
+		maxSize: 1,
+	});
+	const controller = new AbortController();
+	const pending = pool.acquire({ signal: controller.signal });
+	await Promise.resolve();
+	controller.abort();
+	const result = await pending;
+
+	expect(Result.is.err(result) && typeof result.error === "object" && Aborted.is(result.error)).toBe(true);
+
+	resolveCreation?.(Result.make.ok("late"));
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(destroyed).toStrictEqual(["late"]);
+});
+
+test("close: waits for destroy tasks to settle before resolving", async () => {
+	const events: string[] = [];
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve("db"), { onError: () => "offline" as const }),
+		destroy: () =>
+			Task.tryCatch(async () => {
+				events.push("destroy-start");
+				await new Promise((resolve) => setTimeout(resolve, 10));
+				events.push("destroy-end");
+			}, { onError: () => {} }),
+		maxSize: 1,
+	});
+	const lease = await pool.acquire();
+
+	if (Result.is.ok(lease)) { await lease.value.release(); }
+	await pool.close();
+	events.push("close-resolved");
+
+	expect(events).toStrictEqual(["destroy-start", "destroy-end", "close-resolved"]);
+});
+
+test("close: clears idle eviction timers so closed items are destroyed once", async () => {
+	const destroyed: string[] = [];
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve("db"), { onError: () => "offline" as const }),
+		destroy: (item) => Task.tryCatch(() => Promise.resolve(destroyed.push(item)), { onError: () => {} }),
+		maxSize: 1,
+		idleTimeout: Duration.milliseconds(20),
+	});
+	const lease = await pool.acquire();
+
+	if (Result.is.ok(lease)) { await lease.value.release(); }
+	await pool.close();
+	await new Promise((resolve) => setTimeout(resolve, 40));
+
+	expect(destroyed).toStrictEqual(["db"]);
+});
+
+test("subscribe: re-entrant close during notification skips the stale snapshot for later listeners", async () => {
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve("db"), { onError: () => "offline" as const }),
+		destroy: () => Task.tryCatch(() => Promise.resolve(), { onError: () => {} }),
+		maxSize: 1,
+	});
+	const seen: string[] = [];
+	let closed = false;
+	pool.subscribe((state) => {
+		if (!closed && state.kind === "PoolActive") {
+			closed = true;
+			void pool.close();
+		}
+	});
+	pool.subscribe((state) => seen.push(state.kind));
+	const pending = pool.acquire();
+	await pending;
+	const lease = await pending;
+
+	if (Result.is.ok(lease)) { await lease.value.release(); }
+
+	expect(seen.at(-1)).toBe("PoolClosed");
+});
+
+test("acquire: an expired idle item is destroyed during handoff to a queued waiter", async () => {
+	const destroyed: string[] = [];
+	let count = 0;
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve(`db-${++count}`), { onError: () => "offline" as const }),
+		destroy: (item) => Task.tryCatch(() => Promise.resolve(destroyed.push(item)), { onError: () => {} }),
+		maxSize: 1,
+		maxLifetime: Duration.milliseconds(10),
+	});
+	const lease = await pool.acquire();
+
+	if (Result.is.err(lease)) { throw new Error("expected lease"); }
+	const waiting = pool.acquire();
+
+	// Keep the returned lease idle past maxLifetime, then hand it to the queued waiter.
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	await lease.value.release();
+	const handed = await waiting;
+
+	expect(Result.is.ok(handed) && handed.value.item).toBe("db-2");
+	expect(destroyed).toStrictEqual(["db-1"]);
+
+	if (Result.is.ok(handed)) {
+		await handed.value.release();
+	}
+});
+
+test("acquire: a successful creation with a live signal removes its abort listener", async () => {
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve("db"), { onError: () => "offline" as const }),
+		destroy: () => Task.tryCatch(() => Promise.resolve(), { onError: () => {} }),
+		maxSize: 1,
+	});
+	const controller = new AbortController();
+	const lease = await pool.acquire({ signal: controller.signal });
+
+	expect(Result.is.ok(lease)).toBe(true);
+
+	if (Result.is.ok(lease)) {
+		await lease.value.release();
+	}
+});
+
+test("close: a re-entrant close during release notification leaves the pool closed", async () => {
+	const pool = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => Promise.resolve("db"), { onError: () => "offline" as const }),
+		destroy: () => Task.tryCatch(() => Promise.resolve(), { onError: () => {} }),
+		maxSize: 2,
+	});
+	let closed = false;
+	pool.subscribe((state) => {
+		if (!closed && state.kind === "PoolActive") {
+			closed = true;
+			void pool.close();
+		}
+	});
+	const lease = await pool.acquire();
+
+	if (Result.is.ok(lease)) {
+		await lease.value.release();
+	}
+
+	expect(pool.state().kind).toBe("PoolClosed");
+});
+
+test("acquire: aborting during a creation that later fails settles Aborted without a lease", async () => {
+	let settleCreation: ((result: Result<"offline", string>) => void) | undefined;
+	const pool = Pool.make<"offline", string>({
+		acquire: () =>
+			Deferred.from.Promise(new Promise<Result<"offline", string>>((resolve) => {
+				settleCreation = resolve;
+			})),
+		destroy: () => Task.make(undefined),
+		maxSize: 1,
+	});
+	const controller = new AbortController();
+	const pending = pool.acquire({ signal: controller.signal });
+
+	await Promise.resolve();
+
+	controller.abort();
+	const result = await pending;
+
+	expect(Result.is.err(result) && typeof result.error === "object" && Aborted.is(result.error)).toBe(true);
+
+	settleCreation?.(Result.make.err("offline"));
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(pool.state().kind).toBe("PoolIdle");
+});

@@ -555,7 +555,7 @@ test("to.Maybe: converts Passed to Some and Failed to None", async () => {
 test("recoverUnless: recovers from Failed when not blocked", async () => {
 	const task = pipe(
 		Task.Validation.make.failed<string>("transient"),
-		Task.Validation.recoverUnless((errs) => errs.includes("fatal"), () => Task.Validation.make.passed(99)),
+		Task.Validation.recoverUnless((error) => error === "fatal", () => Task.Validation.make.passed(99)),
 	);
 	const res = await task();
 
@@ -565,7 +565,7 @@ test("recoverUnless: recovers from Failed when not blocked", async () => {
 test("recoverUnless: preserves Failed when blocked", async () => {
 	const task = pipe(
 		Task.Validation.make.failed("fatal"),
-		Task.Validation.recoverUnless((errs) => errs.includes("fatal"), () => Task.Validation.make.passed(99)),
+		Task.Validation.recoverUnless((error) => error === "fatal", () => Task.Validation.make.passed(99)),
 	);
 	const res = await task();
 
@@ -575,10 +575,7 @@ test("recoverUnless: preserves Failed when blocked", async () => {
 test("recoverUnless: preserves Passed when called on a Passed task", async () => {
 	const task = pipe(
 		Task.Validation.make.passed(42),
-		Task.Validation.recoverUnless(
-			(errs: readonly string[]) => errs.includes("fatal"),
-			() => Task.Validation.make.passed(99),
-		),
+		Task.Validation.recoverUnless((error: string) => error === "fatal", () => Task.Validation.make.passed(99)),
 	);
 	const res = await task();
 
@@ -594,4 +591,28 @@ test("run: executes Task.Validation in a pipeline", async () => {
 	const res = await pipe(Task.Validation.make.passed(42), Task.Validation.run(controller.signal));
 
 	expect(res).toStrictEqual(Validation.make.passed(42));
+});
+
+test("from.nullable: invokes onNull only when the returned task runs", async () => {
+	let calls = 0;
+	const task = Task.Validation.from.nullable(() => {
+		calls++;
+		return "missing";
+	})(null);
+
+	expect(calls).toBe(0);
+	await expect(task()).resolves.toStrictEqual(Validation.make.failed("missing"));
+	expect(calls).toBe(1);
+});
+
+test("from.Maybe: invokes onNone only when the returned task runs", async () => {
+	let calls = 0;
+	const task = Task.Validation.from.Maybe(() => {
+		calls++;
+		return "empty";
+	})(Maybe.make.none());
+
+	expect(calls).toBe(0);
+	await expect(task()).resolves.toStrictEqual(Validation.make.failed("empty"));
+	expect(calls).toBe(1);
 });

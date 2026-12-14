@@ -370,3 +370,80 @@ Machine.to.reducer(machine);`;
 	const findings = findingsOf(analyzeUsage(code, "ts"));
 	assert.deepEqual(findings.map(({ code: finding }) => finding), []);
 });
+
+test("analyze_usage: a non-call then receiver does not crash the analyzer", () => {
+	const code = `import { Deferred } from "@pplnd/core";
+const p = Promise.resolve(1);
+Deferred.from.Promise(p.then((x) => x));`;
+	const findings = findingsOf(analyzeUsage(code, "ts"));
+	assert.deepEqual(findings, []);
+});
+
+test("analyze_usage: a shadowing function parameter suppresses the fetch finding", () => {
+	const code = `import { Deferred } from "@pplnd/core";
+const load = (fetch: (u: string) => Promise<Response>) => Deferred.from.Promise(fetch("/"));`;
+	const findings = findingsOf(analyzeUsage(code, "ts"));
+	assert.deepEqual(findings, []);
+});
+
+test("analyze_usage: an object method or catch binding does not leak to the enclosing block", () => {
+	const objectMethod = `import { Result } from "@pplnd/core";
+const h = { m() { const Result = 1; return Result; } };
+Result.map((value: number) => Result.make.ok(value));`;
+	const methodFindings = findingsOf(analyzeUsage(objectMethod, "ts"));
+	assert.deepEqual(methodFindings.map(({ code }) => code), ["PPLND005"]);
+
+	const catchBinding = `import { Result } from "@pplnd/core";
+try { work(); } catch (Result) { report(Result); }
+Result.map((value: number) => Result.make.ok(value));`;
+	const catchFindings = findingsOf(analyzeUsage(catchBinding, "ts"));
+	assert.deepEqual(catchFindings.map(({ code }) => code), ["PPLND005"]);
+});
+
+test("analyze_usage: a reassigned identifier is not treated as the same State input", () => {
+	const code = `import { State } from "@pplnd/core";
+let n = 0;
+State.evaluate(n)(program);
+n += 1;
+State.evaluate(n)(program);`;
+	const findings = findingsOf(analyzeUsage(code, "ts"));
+	assert.deepEqual(findings, []);
+});
+
+test("analyze_usage: an updated counter is not treated as the same State input", () => {
+	const code = `import { State } from "@pplnd/core";
+let n = 0;
+State.evaluate(n)(program);
+n++;
+const holder = { count: 0 };
+holder.count++;
+State.evaluate(n)(program);`;
+	const findings = findingsOf(analyzeUsage(code, "ts"));
+	assert.deepEqual(findings, []);
+});
+
+test("migration: returning-try-catch preserves an explicit catch annotation", () => {
+	const code = `function f(){ try { return g(); } catch (e: any) { return e.message; } }`;
+	const migrated = migrationsOf(migrate(code, "ts"));
+	assert.ok(
+		migrated.some((entry: { pattern: string; replacement?: string; }) =>
+			entry.pattern === "returning-try-catch" && entry.replacement?.includes("err: (e: any) =>")
+		),
+	);
+});
+
+test("analyze_usage: destructuring parameters bind their names in the function scope", () => {
+	const objectPattern = `import { Deferred } from "@pplnd/core";
+const load = ({ fetch }: { fetch: (u: string) => Promise<Response> }) => Deferred.from.Promise(fetch("/"));`;
+	const arrayPattern = `import { Deferred } from "@pplnd/core";
+const load = ([fetch]: [(u: string) => Promise<Response>]) => Deferred.from.Promise(fetch("/"));`;
+	const restPattern = `import { Deferred } from "@pplnd/core";
+const load = (...[fetch]: [(u: string) => Promise<Response>]) => Deferred.from.Promise(fetch("/"));`;
+	const defaults = `import { Deferred } from "@pplnd/core";
+const load = ({ fetch = (u: string) => Promise.resolve(new Response(u)) }: { fetch?: (u: string) => Promise<Response> }) => Deferred.from.Promise(fetch("/"));`;
+
+	assert.deepEqual(findingsOf(analyzeUsage(objectPattern, "ts")), []);
+	assert.deepEqual(findingsOf(analyzeUsage(arrayPattern, "ts")), []);
+	assert.deepEqual(findingsOf(analyzeUsage(restPattern, "ts")), []);
+	assert.deepEqual(findingsOf(analyzeUsage(defaults, "ts")), []);
+});

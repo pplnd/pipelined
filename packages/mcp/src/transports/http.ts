@@ -12,7 +12,15 @@ export function respondToHandlerFailure(response: ServerResponse): void {
 }
 
 /** Returns the bound server so callers and tests can read the port and close it. */
-export function serveHttp(factory: () => McpServer, port: number, publicHost?: string): Server {
+export function serveHttp(
+	factory: () => McpServer,
+	port: number,
+	publicHost?: string,
+	onListenError: (error: Error) => void = (error) => {
+		console.error(`MCP HTTP server failed: ${error.message}`);
+		process.exitCode = 2;
+	},
+): Server {
 	const hostnames = ["localhost", "127.0.0.1", ...(publicHost ? [publicHost] : [])];
 	const validateHost = hostHeaderValidation(hostnames);
 	const validateOrigin = originValidation(hostnames);
@@ -32,15 +40,26 @@ export function serveHttp(factory: () => McpServer, port: number, publicHost?: s
 	});
 	const stop = () => {
 		void handler.close().finally(() => {
-			http.close();
-			http.closeAllConnections();
+			if (http.listening) {
+				http.close();
+				http.closeAllConnections();
+			}
 		});
+	};
+	const clearSignalListeners = () => {
+		process.removeListener("SIGINT", stop);
+		process.removeListener("SIGTERM", stop);
 	};
 	process.once("SIGINT", stop);
 	process.once("SIGTERM", stop);
-	http.once("close", () => {
-		process.removeListener("SIGINT", stop);
-		process.removeListener("SIGTERM", stop);
+	http.once("close", clearSignalListeners);
+	http.once("error", (error: Error) => {
+		// A bind failure (EADDRINUSE, EACCES) emits asynchronously; report it through the policy
+		// instead of letting the unhandled error event crash the process.
+		clearSignalListeners();
+		void handler.close().finally(() => {
+			onListenError(error);
+		});
 	});
 	http.listen(port, "127.0.0.1", () => {
 		const { port: bound } = http.address() as { port: number; };

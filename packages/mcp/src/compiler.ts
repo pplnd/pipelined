@@ -94,7 +94,11 @@ export function inheritedCompilerOptions(
 	return effective;
 }
 
-function compilerStopped() {
+function compilerStopped(): {
+	readonly ok: false;
+	readonly diagnostics: never[];
+	readonly error: { readonly code: string; readonly message: string; };
+} {
 	return {
 		ok: false,
 		diagnostics: [],
@@ -156,7 +160,18 @@ export async function checkSnippet(
 		const tsc = join(compiler.directory, bin);
 		const args = [tsc, "-p", "tsconfig.json", "--pretty", "false"];
 		const env = { ...process.env, NODE_OPTIONS: "" };
-		const check = async (flags: readonly string[]) => {
+		const check = async (
+			flags: readonly string[],
+		): Promise<
+			{ readonly diagnostics: Diagnostic[]; readonly ok: true; } | {
+				readonly diagnostics: Diagnostic[];
+				readonly ok: false;
+			} | {
+				readonly diagnostics: never[];
+				readonly ok: false;
+				readonly error: { readonly code: string; readonly message: string; };
+			}
+		> => {
 			try {
 				await run(process.execPath, [...args, ...flags], {
 					cwd: directory,
@@ -209,7 +224,12 @@ export async function checkSnippet(
 		}
 		const inferred = await check(["--declaration", "--emitDeclarationOnly", "--outDir", "types"]);
 		if (!inferred.ok) {
-			return { ...context, ...result, inferenceDiagnostics: inferred.diagnostics };
+			return {
+				...context,
+				...result,
+				inferenceDiagnostics: inferred.diagnostics,
+				...("error" in inferred ? { inferenceError: inferred.error } : {}),
+			};
 		}
 		const inferredExports = await readFile(join(directory, "types", "snippet.d.ts"), "utf8");
 		return { ...context, ...result, inferredExports: inferredExports.slice(0, maxOutput) };

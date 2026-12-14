@@ -1,4 +1,4 @@
-import { Deferred, Op, Result, type Task } from "@pplnd/core";
+import { Deferred, Op, Result, Task } from "@pplnd/core";
 import { act, render, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { expect, test } from "vitest";
@@ -211,4 +211,12 @@ test("useOp: StrictMode double mount keeps the surviving subscription delivering
 	// The mount-paired subscribe/unsubscribe cycle leaves exactly one listener, and it is
 	// the live one: the settled transition reaches the component.
 	expect(observedKind).toBe("OpOk");
+});
+
+test("useOp: binds a keyed manager's per-key state map", () => {
+	const op = Op.make((id: string) => Task.Result.make.ok(id));
+	const manager = Op.interpret(op, { strategy: "keyed", perKey: "exclusive" });
+	const { result } = renderHook(() => useOp(manager));
+
+	expect(result.current.state.size).toBe(0);
 });

@@ -40,8 +40,10 @@ export function mergedRecommendations(
 			source: catalog.getGuide(entry.guide)?.source,
 		}));
 	});
-	// Every package was consulted when none was named, so nothing is left to point at.
-	if (packageName === undefined) {
+	// Every package was consulted when none was named, so nothing is left to point at. A
+	// version filter can reduce the consulted set, in which case the remaining package is
+	// still a real pointer.
+	if (packageName === undefined && catalogs.length === packageNames.length) {
 		otherPackages = [];
 	}
 	return { decisions: [...decisions], otherPackages, recommendations };
@@ -115,12 +117,25 @@ export function createServerFactory(
 		packageName: PackageName | undefined,
 		candidates: readonly Catalog[],
 		has: (catalog: Catalog) => boolean,
+		version: string | undefined,
 	) {
 		if (packageName === undefined) {
 			return undefined;
 		}
 		const requested = candidates[0]?.metadata.package;
-		return packageNames.find((name) => name !== requested && has(getCatalog(name)));
+		return packageNames.find((name) => {
+			if (name === requested) {
+				return false;
+			}
+			const catalog = catalogs.get(name);
+			if (catalog === undefined) {
+				return false;
+			}
+			if (version !== undefined && catalog.metadata.version !== version) {
+				return false;
+			}
+			return has(catalog);
+		});
 	}
 
 	return () => {
@@ -168,7 +183,12 @@ export function createServerFactory(
 						return serve(catalog, { api });
 					}
 				}
-				const availableIn = availableElsewhere(packageName, consulted, (catalog) => catalog.getApi(symbol) !== undefined);
+				const availableIn = availableElsewhere(
+					packageName,
+					consulted,
+					(catalog) => catalog.getApi(symbol) !== undefined,
+					version,
+				);
 				return serve(primary, {
 					error: {
 						code: "symbol_not_found",
@@ -203,7 +223,12 @@ export function createServerFactory(
 					}
 					return serve(catalog, { guide });
 				}
-				const availableIn = availableElsewhere(packageName, consulted, (catalog) => catalog.getGuide(id) !== undefined);
+				const availableIn = availableElsewhere(
+					packageName,
+					consulted,
+					(catalog) => catalog.getGuide(id) !== undefined,
+					version,
+				);
 				return serve(primary, {
 					error: { code: "guide_not_found", message: "No guide has that ID.", id, ...(availableIn ? { availableIn } : {}) },
 				}, true);
@@ -225,7 +250,12 @@ export function createServerFactory(
 						return serve(catalog, { examples: [example] });
 					}
 				}
-				const availableIn = availableElsewhere(packageName, consulted, (catalog) => catalog.getExample(id) !== undefined);
+				const availableIn = availableElsewhere(
+					packageName,
+					consulted,
+					(catalog) => catalog.getExample(id) !== undefined,
+					version,
+				);
 				return serve(primary, {
 					error: {
 						code: "example_not_found",

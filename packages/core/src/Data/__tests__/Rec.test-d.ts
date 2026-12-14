@@ -196,3 +196,37 @@ test("merge: accepts a wider base record without erasing its fields", () => {
 	expectTypeOf(merged.retries).toEqualTypeOf<3>();
 	expectTypeOf(merged.timeout).toEqualTypeOf<number>();
 });
+
+test("interface records: lookup, filter, map, mapKeys, compact, mergeWith and size accept them", () => {
+	interface User {
+		readonly name: string;
+		readonly age: number;
+	}
+	const user: User = { name: "a", age: 1 };
+
+	expectTypeOf(Rec.lookup("name")(user)).toEqualTypeOf<Maybe<string>>();
+	expectTypeOf(Rec.filter((value: string | number) => String(value).length > 0)(user)).toEqualTypeOf<
+		Readonly<Record<string, string | number>>
+	>();
+	expectTypeOf(Rec.map((value: string | number) => String(value))(user)).toEqualTypeOf<
+		Readonly<Record<"name" | "age", string>>
+	>();
+	expectTypeOf(Rec.mapKeys((key) => key.toUpperCase())(user)).toEqualTypeOf<Readonly<Record<string, string | number>>>();
+	expectTypeOf(Rec.size(user)).toEqualTypeOf<number>();
+	expectTypeOf(Rec.is.empty(user)).toEqualTypeOf<boolean>();
+	expectTypeOf(Rec.mergeWith((a: string, b: string) => a + b)({ name: "a" } as const)({ name: "b" } as const))
+		.toEqualTypeOf<Readonly<Record<string, string>>>();
+});
+
+test("compact and sequence: interface records of Maybe/Result preserve value extraction", () => {
+	interface Fields {
+		readonly user: Maybe<{ readonly name: string; }>;
+		readonly count: Maybe<number>;
+	}
+	const fields: Fields = { user: Maybe.make.some({ name: "a" }), count: Maybe.make.none() };
+
+	expectTypeOf(Rec.compact(fields)).toEqualTypeOf<Readonly<Record<string, { readonly name: string; } | number>>>();
+	expectTypeOf(Rec.sequence.Maybe(fields)).toEqualTypeOf<
+		Maybe<Readonly<Record<string, { readonly name: string; } | number>>>
+	>();
+});

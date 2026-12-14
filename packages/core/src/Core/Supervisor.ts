@@ -118,6 +118,8 @@ type Session<E> = {
 	startedAt: number;
 	/** Successful attempts since this lifetime started — resets on every new `run`. */
 	completed: number;
+	/** Removes every caller-signal abort listener attached to this session. */
+	signalCleanup: () => void;
 };
 
 const makeSupervisor = <E>(
@@ -202,19 +204,24 @@ const makeSupervisor = <E>(
 				current.completed++;
 				state = { kind: "SupervisorRunning", restarts: 0, completed: current.completed };
 				notify();
+				// An abort or a newer session triggered inside the notification must not arm a
+				// repeat timer for a lifetime that already ended.
+				if (current.aborting || session !== current) {
+					return;
+				}
 				const delay = repeatPolicy.getDelay({
 					tick: current.completed,
 					elapsed: Duration.milliseconds(Date.now() - current.startedAt),
 				});
-				// A non-positive repeat delay schedules no repeat: the lifetime completes with the
-				// current success instead of arming a zero-delay loop. The repeat timer is armed
-				// only after the attempt settled, so attempts can never overlap; clearTimers
-				// removes it on abort and on terminal failure.
-				const repeatMs = Duration.to.milliseconds(delay);
-				if (!(repeatMs > 0)) {
+				// A null delay schedules no repeat: the lifetime completes with the current success.
+				// A zero delay is a real immediate repeat. The repeat timer is armed only after the
+				// attempt settled, so attempts can never overlap; clearTimers removes it on abort
+				// and on terminal failure.
+				if (delay === null) {
 					stop(current, "completed");
 					return;
 				}
+				const repeatMs = Duration.to.milliseconds(delay);
 				current.repeat = setTimeout(() => {
 					current.repeat = undefined;
 					startAttempt(current, 1);
@@ -273,9 +280,34 @@ const makeSupervisor = <E>(
 		stop(current, "aborted");
 	};
 
+	const attachSignal = (source: AbortSignal): () => void => {
+		const onSourceAbort = (): void => {
+			requestAbort();
+		};
+		if (source.aborted) {
+			requestAbort();
+			return () => {};
+		}
+		source.addEventListener("abort", onSourceAbort, { once: true });
+		return () => {
+			source.removeEventListener("abort", onSourceAbort);
+		};
+	};
+
 	const run = (options?: { readonly signal?: AbortSignal; }): Deferred<Result<E, Supervisor.Stopped>> => {
+		const source = options?.signal;
 		const existing = session;
 		if (existing !== undefined) {
+			// A second call while the lifetime is active shares its deferred and still honors
+			// the caller's signal: aborting it stops the shared lifetime.
+			if (source !== undefined) {
+				const detach = attachSignal(source);
+				const previousCleanup = existing.signalCleanup;
+				existing.signalCleanup = () => {
+					previousCleanup();
+					detach();
+				};
+			}
 			return existing.deferred;
 		}
 
@@ -284,18 +316,13 @@ const makeSupervisor = <E>(
 			resolution.resolve = resolve;
 		}));
 
-		const source = options?.signal;
-		const onSourceAbort = (): void => {
-			requestAbort();
-		};
-
 		const created: Session<E> = {
 			deferred,
 			resolve: (result) => {
 				resolution.resolve!(result);
 			},
 			cleanup: () => {
-				source?.removeEventListener("abort", onSourceAbort);
+				created.signalCleanup();
 			},
 			controller: undefined,
 			backoff: undefined,
@@ -303,16 +330,16 @@ const makeSupervisor = <E>(
 			aborting: false,
 			startedAt: Date.now(),
 			completed: 0,
+			signalCleanup: () => {},
 		};
 
 		session = created;
 
 		if (source !== undefined) {
-			if (source.aborted) {
-				requestAbort();
+			created.signalCleanup = attachSignal(source);
+			if (session !== created || created.aborting) {
 				return deferred;
 			}
-			source.addEventListener("abort", onSourceAbort, { once: true });
 		}
 
 		startAttempt(created, 1);

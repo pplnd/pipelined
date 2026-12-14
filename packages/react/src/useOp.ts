@@ -1,28 +1,5 @@
 import type { Deferred, Op } from "@pplnd/core";
-import { useCallback, useSyncExternalStore } from "react";
-
-/**
- * The bound manager surface: the manager's discriminated state union for render, plus stable
- * forwarding callbacks. The manager stays the single source of truth — the hook never copies
- * manager logic into React state.
- */
-export type UseOpResult<Args extends readonly unknown[], E, A, S extends Op.State<E, A>> = {
-	/**
-	 * The manager's current discriminated state — `Idle`, `Pending`, `Queued`, `Retrying`, or
-	 * a settled outcome — updating on every transition. Render it with `Op.matchValue`; the
-	 * concurrency strategy behind it lives in the manager, not in the component.
-	 */
-	readonly state: S;
-	/**
-	 * Stable forwarding callback to `manager.run`. Settles with the manager's outcome
-	 * (`Deferred`), so callers can coordinate concurrent runs.
-	 */
-	readonly run: (...args: Args) => Deferred<Exclude<S, Op.Idle | Op.Pending | Op.Queued | Op.Retrying<E>>>;
-	/** Stable forwarding callback to `manager.abort`. */
-	readonly abort: () => void;
-	/** Stable forwarding callback to `manager.reset`. */
-	readonly reset: () => void;
-};
+import { useCallback, useRef, useSyncExternalStore } from "react";
 
 /**
  * Subscribes a component to an existing `Op.Manager`.
@@ -70,9 +47,73 @@ export type UseOpResult<Args extends readonly unknown[], E, A, S extends Op.Stat
  */
 export function useOp<Args extends readonly unknown[], E, A, S extends Op.State<E, A>>(
 	manager: Op.Manager<Args, E, A, S>,
-): UseOpResult<Args, E, A, S> {
-	const subscribe = useCallback((onStoreChange: () => void) => manager.subscribe(() => onStoreChange()), [manager]);
-	const getSnapshot = useCallback(() => manager.state, [manager]);
+): useOp.Result<Args, E, A, S>;
+export function useOp<Args extends readonly unknown[], K, E, PerKeyS>(
+	manager: Op.KeyedManager<Args, K, E, PerKeyS>,
+): useOp.KeyedResult<Args, K, E, PerKeyS>;
+export function useOp(
+	manager:
+		| Op.Manager<readonly unknown[], unknown, unknown, Op.State<unknown, unknown>>
+		| Op.KeyedManager<readonly unknown[], unknown, unknown, unknown>,
+): unknown {
+	// Keyed managers build a fresh snapshot Map per `state` read, so the snapshot is cached
+	// between transitions; plain managers return their stable state object and skip the cache.
+	const snapshotRef = useRef<{ readonly manager: unknown; readonly state: unknown; } | null>(null);
+	const subscribe = useCallback((onStoreChange: () => void) => {
+		const unsubscribe = (manager as { subscribe: (listener: (state: unknown) => void) => () => void; }).subscribe(
+			(state) => {
+				snapshotRef.current = { manager, state };
+				onStoreChange();
+			},
+		);
+		return unsubscribe;
+	}, [manager]);
+	const getSnapshot = useCallback(() => {
+		if (snapshotRef.current === null || snapshotRef.current.manager !== manager) {
+			snapshotRef.current = { manager, state: manager.state };
+		}
+		return snapshotRef.current.state;
+	}, [manager]);
 	const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 	return { state, run: manager.run, abort: manager.abort, reset: manager.reset };
+}
+
+export namespace useOp {
+	/**
+	 * The bound manager surface: the manager's discriminated state union for render, plus stable
+	 * forwarding callbacks. The manager stays the single source of truth — the hook never copies
+	 * manager logic into React state.
+	 */
+	export type Result<Args extends readonly unknown[], E, A, S extends Op.State<E, A>> = {
+		/**
+		 * The manager's current discriminated state — `Idle`, `Pending`, `Queued`, `Retrying`, or
+		 * a settled outcome — updating on every transition. Render it with `Op.matchValue`; the
+		 * concurrency strategy behind it lives in the manager, not in the component.
+		 */
+		readonly state: S;
+		/**
+		 * Stable forwarding callback to `manager.run`. Settles with the manager's outcome
+		 * (`Deferred`), so callers can coordinate concurrent runs.
+		 */
+		readonly run: (...args: Args) => Deferred<Exclude<S, Op.Idle | Op.Pending | Op.Queued | Op.Retrying<E>>>;
+		/** Stable forwarding callback to `manager.abort`. */
+		readonly abort: () => void;
+		/** Stable forwarding callback to `manager.reset`. */
+		readonly reset: () => void;
+	};
+
+	/**
+	 * The bound keyed manager surface: the per-key state map for render, plus stable forwarding
+	 * callbacks matching `Op.KeyedManager`.
+	 */
+	export type KeyedResult<Args extends readonly unknown[], K, E, PerKeyS> = {
+		/** The current per-key state snapshot; a new map identity per transition. */
+		readonly state: ReadonlyMap<K, PerKeyS>;
+		/** Stable forwarding callback to `manager.run`. */
+		readonly run: (...args: Args) => Deferred<Exclude<PerKeyS, Op.Pending | Op.Retrying<E>>>;
+		/** Stable forwarding callback to `manager.abort`; `abort(key)` aborts one key, `abort()` all. */
+		readonly abort: (key?: K) => void;
+		/** Stable forwarding callback to `manager.reset`. */
+		readonly reset: () => void;
+	};
 }

@@ -23,7 +23,8 @@ describe("fn utilities type-level tests", () => {
 		const add = (a: number, b: string): boolean => a === b.length;
 		const addTuple = tuple(add);
 
-		expectTypeOf(addTuple).toEqualTypeOf<(args: [number, string]) => boolean>();
+		expectTypeOf(addTuple).toEqualTypeOf<(args: readonly [number, string]) => boolean>();
+		expectTypeOf(addTuple([1, "a"] as const)).toEqualTypeOf<boolean>();
 
 		const untupled = untuple(addTuple);
 

@@ -474,7 +474,7 @@ test("replace: does not disturb a global regex's lastIndex", () => {
 });
 
 test("replace: accepts a frozen RegExp", () => {
-	expect(pipe("a-a", Str.replace(Object.freeze(/a/gu), "b"))).toBe("b-b");
+	expect(pipe("a-a", Str.replace(Object.freeze(/a/gu), "b"))).toBe("b-a");
 });
 
 test("padStart: leaves the text unchanged for targets beyond the engine's string limit", () => {
@@ -483,4 +483,14 @@ test("padStart: leaves the text unchanged for targets beyond the engine's string
 
 test("padEnd: leaves the text unchanged for targets beyond the engine's string limit", () => {
 	expect(pipe("hi", Str.padEnd(1e15, "0"))).toBe("hi");
+});
+
+test("graphemeSize: counts CRLF as one grapheme cluster in the ASCII fast path", () => {
+	expect(Str.graphemeSize("a\r\nb")).toBe(3);
+	expect(Str.graphemeSize("\r\n")).toBe(1);
+});
+
+test("capitalize: maps astral code points as single characters", () => {
+	expect(Str.capitalize("\u{10428}")).toBe("\u{10400}");
+	expect(Str.uncapitalize("\u{10400}")).toBe("\u{10428}");
 });

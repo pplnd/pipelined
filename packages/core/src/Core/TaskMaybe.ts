@@ -370,7 +370,7 @@ export const TaskMaybe = {
 	 * ```
 	 */
 	struct:
-		<T extends Record<string, Task.Maybe<unknown>>>(
+		<T extends { readonly [K in keyof T]: Task.Maybe<unknown>; }>(
 			fields: T,
 		): Task.Maybe<{ [K in keyof T]: T[K] extends Task.Maybe<infer A> ? A : never; }> =>
 		(signal) =>

@@ -1,5 +1,5 @@
 import { EventBus } from "@pplnd/core";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /**
  * Subscribes a stable handler to a single `EventBus` event key for the component's lifetime.
@@ -42,7 +42,9 @@ export function useEventBus<Events extends Record<string, unknown>, K extends ke
 	handler: (payload: Events[K]) => void,
 ): void {
 	const handlerRef = useRef(handler);
-	useEffect(() => {
+	// Sync in a layout effect: all layout effects run before any passive effect, so a child's
+	// passive effect emitting in the same commit already observes this render's handler.
+	useLayoutEffect(() => {
 		handlerRef.current = handler;
 	});
 	useEffect(() =>

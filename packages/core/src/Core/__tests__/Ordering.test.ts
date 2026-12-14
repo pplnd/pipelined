@@ -209,3 +209,12 @@ test("date: places Invalid Date after valid values", () => {
 	expect(Ordering.date(valid, invalid)).toBe(-1);
 	expect([valid, invalid].toSorted(Ordering.date)).toStrictEqual([valid, invalid]);
 });
+
+test("tuple: orders extra present positions when orderings are shorter", () => {
+	type OptionalPair = readonly [string, number?, number?];
+	const ord = Ordering.tuple<OptionalPair>(Ordering.string);
+
+	expect(ord(["a", 1, 2], ["a", 1, 3])).toBeLessThan(0);
+	expect(ord(["a", 1, 2], ["a", 1, 2])).toBe(0);
+	expect(ord(["a", 2], ["a", 1])).toBeGreaterThan(0);
+});
