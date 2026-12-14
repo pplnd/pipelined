@@ -24,8 +24,8 @@ work reads top to bottom in a `pipe`.
 
 <!-- BUNDLE_OVERVIEW:START -->
 
-It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.02 kB
-gzipped for individual modules and 29.62 kB for the entire package.
+It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.00 kB
+gzipped for individual modules and 29.49 kB for the entire package.
 
 <!-- BUNDLE_OVERVIEW:END -->
 
@@ -342,7 +342,7 @@ These measurements include each listed import and its dependencies, minified and
 | `Brand`          | **27 B**           |
 | `Duration`       | **150 B**          |
 | `RetryPolicy`    | **536 B**          |
-| `RepeatPolicy`   | **397 B**          |
+| `RepeatPolicy`   | **396 B**          |
 | `TimeoutPolicy`  | **50 B**           |
 | `Maybe`          | **1.61 kB**        |
 | `Result`         | **1.61 kB**        |
@@ -351,7 +351,7 @@ These measurements include each listed import and its dependencies, minified and
 | `These`          | **2.05 kB**        |
 | `Equality`       | **334 B**          |
 | `Ordering`       | **319 B**          |
-| `Predicate`      | **196 B**          |
+| `Predicate`      | **195 B**          |
 | `Refinement`     | **1.68 kB**        |
 | `Combinable`     | **1.86 kB**        |
 | `Pair`           | **144 B**          |
@@ -359,23 +359,23 @@ These measurements include each listed import and its dependencies, minified and
 | `Reader`         | **153 B**          |
 | `Aborted`        | **62 B**           |
 | `Deferred`       | **142 B**          |
-| `Logged`         | **309 B**          |
-| `Machine`        | **2.53 kB**        |
+| `Logged`         | **310 B**          |
+| `Machine`        | **2.42 kB**        |
 | `EventBus`       | **1.62 kB**        |
 | `Batcher`        | **3.19 kB**        |
 | `Cache`          | **2.50 kB**        |
 | `CircuitBreaker` | **2.94 kB**        |
 | `RateLimiter`    | **2.63 kB**        |
 | `Resource`       | **2.48 kB**        |
-| `Pool`           | **3.25 kB**        |
-| `Graph`          | **2.83 kB**        |
-| `Task`           | **4.98 kB**        |
+| `Pool`           | **3.24 kB**        |
+| `Graph`          | **2.84 kB**        |
+| `Task`           | **4.97 kB**        |
 | `Transaction`    | **2.67 kB**        |
 | `Op`             | **6.76 kB**        |
 | `Supervisor`     | **2.92 kB**        |
 | `Optional`       | **1.92 kB**        |
 | `Lens`           | **233 B**          |
-| `Arr`            | **7.02 kB**        |
+| `Arr`            | **7.00 kB**        |
 | `Rec`            | **3.36 kB**        |
 | `Dict`           | **2.53 kB**        |
 | `Uniq`           | **2.10 kB**        |

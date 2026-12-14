@@ -198,10 +198,9 @@ const kiosk = pipe(baseMachine, withPayment, withCheckout);
 
 An unhandled event returns the same state, and the actor uses object identity to detect a change:
 returning the original object skips lifecycle hooks and subscribers, while a new object triggers
-them even when its `kind` is unchanged. `Machine.transition` lets an exception from a handler escape
-immediately. `actor.send` rethrows synchronous exceptions from transitions, entry, exit, cleanup,
-and listeners after the transition or cleanup in progress completes, so the actor is not left
-half-way through a state change.
+them even when its `kind` is unchanged. A synchronous exception from a transition handler, entry or
+exit hook, cleanup disposer, or listener propagates immediately at the callback that threw; the
+actor does not catch it or finish the remaining steps. `Machine.transition` behaves the same way.
 
 Callbacks must handle expected failures themselves. Use `Result` for synchronous work and
 `Task.Result` for asynchronous work. Handle rejected promises inside an async entry effect, as in
