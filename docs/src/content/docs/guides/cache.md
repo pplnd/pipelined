@@ -172,9 +172,11 @@ the open error is not remembered, and prices stored before the incident keep ser
 | `Cache.make({ load, ttl, staleWhileRevalidate?, maxSize?, keyBy? })` | Wraps a keyed loader with freshness and eviction policies. | `Cache<K, E, V>` |
 
 `load` is required and must return a `Deferred` of a `Result`; call your task there
-(`loadPrice(sku)()`), or return a batcher lookup. A lazy `Task` is rejected because a lookup starts
-the load immediately. `keyBy` maps a key to the value used for storage and flight identity, and
-defaults to the key itself.
+(`loadPrice(sku)()`). A lazy `Task` is rejected because a lookup starts the load immediately. A
+batcher lookup cannot be returned directly — `Batcher.Outcome` and `Result` carry different
+discriminants — so convert it with `Batcher.Outcome.to.Result`, which is also where a missing batch
+entry becomes an application error. `keyBy` maps a key to the value used for storage and flight
+identity, and defaults to the key itself.
 
 ### Reading Values
 
