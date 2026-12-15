@@ -154,7 +154,7 @@ let _poolTimeout: Pool.Timeout | undefined;
 const poolClosed = (): Pool.Closed => (_poolClosed ??= Object.freeze({ kind: "PoolClosed" }));
 const poolTimeout = (): Pool.Timeout => (_poolTimeout ??= Object.freeze({ kind: "PoolTimeout" }));
 
-const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
+const makePool = <E = never, A = never>(options: Pool.Options<E, A>): Pool<E, A> => {
 	const maxSize = toPositiveInteger(options.maxSize) ?? 1;
 	const destroyTask = options.destroy;
 	const idleTimeoutMs = options.idleTimeout === undefined
@@ -448,6 +448,12 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 						// creation the closed pool would never settle.
 						if (isClosed) {
 							resolve(Result.make.err(poolClosed()));
+							return;
+						}
+						// Destruction is a user callback and can abort this caller's signal before
+						// checkout resumes; recheck before reusing, enqueueing or creating.
+						if (signal?.aborted) {
+							resolve(Result.make.err(Aborted.make(signal.reason)));
 							return;
 						}
 						continue;

@@ -34,10 +34,10 @@ export type RateLimiter = {
 	 * @see {@link RateLimiter.available} to read the remaining permits.
 	 */
 	readonly run: {
-		<E, A>(task: Task.Result<E, A>): Deferred<Result<E | RateLimiter.LimitError, A>>;
-		<E, A>(
+		<E = never, A = never>(task: Task.Result<E, A>): Deferred<Result<E | RateLimiter.LimitError, A>>;
+		<E = never, A = never>(
 			task: Task.Result<E, A>,
-			options: { readonly signal: AbortSignal; },
+			options: { readonly signal?: AbortSignal | undefined; },
 		): Deferred<Result<E | RateLimiter.LimitError | Aborted, A>>;
 	};
 
@@ -117,7 +117,9 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 	const maxWaitMs = options.maxWait === undefined ? undefined : normalizeMs(options.maxWait);
 
 	const admitted: number[] = [];
-	const queue = new Map<object, () => void>();
+	// A cancelled caller keeps its entry until its turn is reached, so `reset` and `admitWaiting`
+	// can see that it already settled instead of charging a permit and running its task.
+	const queue = new Map<object, { readonly admit: () => void; cancelled: boolean; }>();
 	let timer: (() => void) | undefined;
 
 	const clearTimer = (): void => {
@@ -141,13 +143,13 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 	const admitWaiting = (): void => {
 		const now = Date.now();
 		prune(now);
-		for (const [token, admit] of queue) {
+		for (const [token, entry] of queue) {
 			if (admitted.length >= limit) {
 				break;
 			}
 			queue.delete(token);
 			admitted.push(now);
-			admit();
+			entry.admit();
 		}
 	};
 
@@ -175,9 +177,14 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 		admitted.length = 0;
 		const waiting = Array.from(queue.values());
 		queue.clear();
-		for (const admit of waiting) {
+		for (const entry of waiting) {
+			// A caller cancelled while `reset` was walking must not run: it already received its
+			// terminal result, and running its task can still trigger an external effect.
+			if (entry.cancelled) {
+				continue;
+			}
 			admitted.push(now);
-			admit();
+			entry.admit();
 		}
 	};
 
@@ -231,7 +238,20 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 		return Deferred.from.Promise(new Promise<Result<E | RateLimiter.LimitError | Aborted, A>>((settle) => {
 			const token = {};
 
-			const onAbort = (): void => {
+			// The entry and its abort listener reference each other; `onAbort` is assigned after the
+			// entry so no placeholder function is ever created.
+			// oxlint-disable-next-line prefer-const
+			let onAbort!: () => void;
+			const entry = {
+				cancelled: false,
+				admit: (): void => {
+					signal?.removeEventListener("abort", onAbort);
+					void Deferred.to.Promise(task(signal)).then(settle);
+				},
+			};
+
+			onAbort = (): void => {
+				entry.cancelled = true;
 				queue.delete(token);
 				if (queue.size === 0) {
 					clearTimer();
@@ -239,13 +259,8 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 				settle(Result.make.err(Aborted.make(signal?.reason)));
 			};
 
-			const admit = (): void => {
-				signal?.removeEventListener("abort", onAbort);
-				void Deferred.to.Promise(task(signal)).then(settle);
-			};
-
 			signal?.addEventListener("abort", onAbort, { once: true });
-			queue.set(token, admit);
+			queue.set(token, entry);
 			armTimer();
 		}));
 	};

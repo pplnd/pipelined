@@ -51,7 +51,7 @@
 		"publint": "0.3.25",
 		"tsdown": "catalog:",
 		"typescript": "catalog:",
-		"typescript-5.5": "npm:typescript@5.5.4",
+		"typescript-6": "npm:typescript@6.0.3",
 		"vitest": "catalog:",
 		"yaml": "2.9.1",
 		"zod": "4.6.7"

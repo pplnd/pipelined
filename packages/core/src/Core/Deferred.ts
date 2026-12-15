@@ -31,6 +31,9 @@ const fromPromise = <A>(p: Thenable<A>): Deferred<Awaited<A>> =>
 
 const toPromise = <A>(d: Deferred<A>): globalThis.Promise<A> => new globalThis.Promise<A>((resolve) => d.then(resolve));
 
+/** Resolved payload of a `Deferred`, extracted distributively across a union of deferreds. */
+type DeferredValue<T> = T extends Deferred<infer A> ? A : never;
+
 export const Deferred = {
 	// --- from ---
 	from: {
@@ -111,8 +114,11 @@ export const Deferred = {
 	 * );
 	 * ```
 	 */
-	chain: <A, B>(transform: (value: A) => Deferred<B>) => (deferred: Deferred<A>): Deferred<Awaited<B>> =>
-		fromPromise(toPromise(deferred).then((value) => toPromise(transform(value)))),
+	chain:
+		<A, T extends Deferred<unknown>>(transform: (value: A) => T) => (deferred: Deferred<A>): Deferred<DeferredValue<T>> =>
+			fromPromise<DeferredValue<T>>(
+				toPromise(deferred).then((value) => toPromise(transform(value) as Deferred<DeferredValue<T>>)),
+			),
 
 	/**
 	 * Runs a side effect with the resolved value and passes that value through unchanged.

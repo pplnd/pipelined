@@ -1,4 +1,4 @@
-import type { WithKind } from "../internal/InternalTypes.ts";
+import type { WidenConstInput, WithKind } from "../internal/InternalTypes.ts";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
 import { Result } from "./Result.ts";
@@ -411,11 +411,11 @@ function runTransaction(): <Acc extends Record<string, unknown>, E, EUndo>(
 	transaction: Transaction<void, Acc, E, EUndo>,
 ) => Deferred<Result<Transaction.Failure<E | Aborted, EUndo>, Acc>>;
 
-function runTransaction<In>(
+function runTransaction<const In>(
 	input: In,
 	options?: Transaction.RunOptions,
 ): <Acc extends Record<string, unknown>, E, EUndo>(
-	transaction: Transaction<In, Acc, E, EUndo>,
+	transaction: Transaction<In, Acc, E, EUndo> | Transaction<WidenConstInput<In>, Acc, E, EUndo>,
 ) => Deferred<Result<Transaction.Failure<E | Aborted, EUndo>, Acc>>;
 
 function runTransaction<In>(input?: In, options?: Transaction.RunOptions) {

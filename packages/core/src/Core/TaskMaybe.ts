@@ -26,10 +26,15 @@ const makeNone = <A = never>(): Task.Maybe<A> => Task.make(CoreMaybe.make.none()
 const mapTaskMaybe = <A, B>(transform: (value: A) => B) => (task: Task.Maybe<A>): Task.Maybe<B> =>
 	Task.map(CoreMaybe.map(transform))(task);
 
-const chainTaskMaybe = <A, B>(transform: (value: A) => Task.Maybe<B>) => (task: Task.Maybe<A>): Task.Maybe<B> =>
-	Task.chain((
-		maybe: Maybe<A>,
-	) => (CoreMaybe.is.some(maybe) ? transform(maybe.value) : Task.make(CoreMaybe.make.none())))(task);
+const chainTaskMaybe =
+	<A, T extends Task.Maybe<unknown>>(transform: (value: A) => T) =>
+	(task: Task.Maybe<A>): Task.Maybe<TaskMaybeValueOf<T>> =>
+		Task.chain((
+			maybe: Maybe<A>,
+		) => (CoreMaybe.is.some(maybe)
+			? transform(maybe.value) as Task.Maybe<TaskMaybeValueOf<T>>
+			: Task.make(CoreMaybe.make.none()) as Task.Maybe<TaskMaybeValueOf<T>>)
+		)(task);
 
 const matchTaskMaybeCases =
 	<A, B>(cases: { none: () => B; some: (value: A) => B; }) => (task: Task.Maybe<A>): Task<B> =>
@@ -94,7 +99,7 @@ export const TaskMaybe = {
 		 * Task.Maybe.from.Maybe(Maybe.make.some(42));
 		 * ```
 		 */
-		Maybe: <A>(maybe: Maybe<A>): Task.Maybe<A> => Task.make(maybe),
+		Maybe: <A = never>(maybe: Maybe<A>): Task.Maybe<A> => Task.make(maybe),
 
 		/**
 		 * Creates a Task.Maybe from a nullable value.
@@ -118,7 +123,7 @@ export const TaskMaybe = {
 		 * Task.Maybe.from.Result(Result.make.err("e")); // resolves to None
 		 * ```
 		 */
-		Result: <E, A>(result: Result<E, A>): Task.Maybe<A> => Task.make(CoreResult.to.Maybe(result)),
+		Result: <E = never, A = never>(result: Result<E, A>): Task.Maybe<A> => Task.make(CoreResult.to.Maybe(result)),
 
 		/**
 		 * Lifts a Task into a Task.Maybe by wrapping its result in Some.
@@ -309,7 +314,7 @@ export const TaskMaybe = {
 	 * );
 	 * ```
 	 */
-	run: (signal?: AbortSignal) => <A>(task: Task.Maybe<A>): Deferred<Maybe<A>> => task(signal),
+	run: (signal?: AbortSignal) => <A = never>(task: Task.Maybe<A>): Deferred<Maybe<A>> => task(signal),
 
 	// --- to ---
 	to: {
@@ -362,7 +367,7 @@ export const TaskMaybe = {
 			transform: (value: A) => Task.Maybe<B>,
 		) =>
 		(task: Task.Maybe<A>): Task.Maybe<K extends unknown ? A & { [P in K]: B; } : never> =>
-			chainTaskMaybe<A, A & { [P in K]: B; }>((acc) =>
+			chainTaskMaybe<A, Task.Maybe<A & { [P in K]: B; }>>((acc) =>
 				mapTaskMaybe<B, A & { [P in K]: B; }>((val) => {
 					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & { [P in K]: B; };
 					return accumulator;
@@ -381,7 +386,7 @@ export const TaskMaybe = {
 	 * ```
 	 */
 	recover: <B = never>(fallback: () => Task.Maybe<B>) => <A = never>(task: Task.Maybe<A>): Task.Maybe<A | B> =>
-		Task.chain<Maybe<A>, Maybe<A | B>>((maybe) => (CoreMaybe.is.none(maybe) ? fallback() : Task.make(maybe)))(task),
+		Task.chain<Maybe<A>, Task.Maybe<A | B>>((maybe) => (CoreMaybe.is.none(maybe) ? fallback() : Task.make(maybe)))(task),
 
 	/**
 	 * Combines a record of Task.Maybes into a single Task.Maybe of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.

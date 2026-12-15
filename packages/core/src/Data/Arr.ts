@@ -8,7 +8,7 @@ import type { Predicate } from "../Core/Predicate.ts";
 import { Result as CoreResult } from "../Core/Result.ts";
 import { Task as CoreTask } from "../Core/Task.ts";
 import { Validation as CoreValidation } from "../Core/Validation.ts";
-import { isNonEmptyArr, type NonEmptyArr } from "../internal/InternalTypes";
+import { isNonEmptyArr, type NonEmptyArr, type TaskValue } from "../internal/InternalTypes";
 import { toBoundedCount, toPositiveInteger } from "../internal/Numbers.ts";
 
 // =============================================================================
@@ -80,10 +80,14 @@ const traverseTask =
 		return CoreTask.all(tasks, options)(signal);
 	};
 
-const sequenceTask = <A = never>(
-	items: readonly CoreTask<A>[],
+const sequenceTask = <T extends readonly CoreTask<unknown>[]>(
+	items: T,
 	options?: { concurrency?: number; },
-): CoreTask<readonly A[]> => traverseTask<CoreTask<A>, A>((item) => item, options)(items);
+): CoreTask<readonly TaskValue<T[number]>[]> =>
+	traverseTask<CoreTask<TaskValue<T[number]>>, TaskValue<T[number]>>(
+		(item) => item as CoreTask<TaskValue<T[number]>>,
+		options,
+	)(items as readonly CoreTask<TaskValue<T[number]>>[]);
 
 /**
  * Functional array utilities that compose well with pipe.
