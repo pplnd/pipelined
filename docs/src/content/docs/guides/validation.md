@@ -82,15 +82,15 @@ type RegistrationResponse = { status: number; body: string };
 
 const checkUsername = Validation.from.Predicate(
   (username: string) => username.trim().length > 0,
-  () => "USERNAME_REQUIRED" as const,
+  () => "USERNAME_REQUIRED",
 );
 const checkEmail = Validation.from.Predicate(
   (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()),
-  () => "INVALID_EMAIL" as const,
+  () => "INVALID_EMAIL",
 );
 const checkPassword = Validation.from.Predicate(
   (password: string) => password.length >= 12,
-  () => "PASSWORD_TOO_SHORT" as const,
+  () => "PASSWORD_TOO_SHORT",
 );
 
 const validateRegistration = (input: RegistrationInput): Validation<FieldError, RegistrationInput> =>
@@ -160,7 +160,7 @@ declare const usernameTaken: (username: string, signal?: AbortSignal) => Promise
 const checkUsernameAvailable = (username: string): Task.Validation<AsyncFieldError, string> =>
   Task.Validation.tryCatch(
     (signal) => usernameTaken(username, signal).then(() => username),
-    { onError: () => "USERNAME_UNAVAILABLE" as const },
+    { onError: () => "USERNAME_UNAVAILABLE" },
   );
 
 const validateRegistrationAsync = (
@@ -281,5 +281,5 @@ the trigger and visibility model around `Validation.keyed`.
 Error constructors preserve inline literal types, including
 `Validation.make.failed("USERNAME_REQUIRED")`. Inline object errors can infer readonly literal
 properties; supply a wider explicit type when needed. This is a TypeScript inference rule and does
-not freeze objects. TypeScript 5.5 can widen primitive literals returned by callbacks, so use
-`as const` when their exact error types are required.
+not freeze objects. Primitive literals returned by callbacks keep their exact type, so no `as const`
+is needed to retain an exact error union.

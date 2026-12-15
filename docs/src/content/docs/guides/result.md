@@ -81,13 +81,13 @@ const isConfig = (value: unknown): value is ServerConfig => {
 const loadConfig = (raw: string): Result<ConfigError, ServerConfig> =>
   pipe(
     Result.tryCatch((): unknown => JSON.parse(raw), {
-      onError: () => "INVALID_JSON" as const,
+      onError: () => "INVALID_JSON",
     }),
-    Result.ensure(isConfig, () => "INVALID_CONFIG" as const),
+    Result.ensure(isConfig, () => "INVALID_CONFIG"),
     Result.map((config) => ({ ...config, host: config.host.trim().toLowerCase() })),
     Result.ensure(
       (config) => Number.isInteger(config.port) && config.port >= 1 && config.port <= 65535,
-      () => "INVALID_PORT" as const,
+      () => "INVALID_PORT",
     ),
     Result.chain((config): Result<ConfigError, ServerConfig> =>
       config.host !== "localhost" && config.port < 1024
@@ -137,8 +137,8 @@ const failure = Result.make.err<{ code: string }>({ code: "INVALID_PORT" });
 failure.error.code = "INVALID_JSON";
 ```
 
-This affects inference, not runtime freezing. TypeScript 5.5 can widen primitive literals returned
-by callbacks; the full example uses `as const` to retain its exact error union on that version.
+This affects inference, not runtime freezing. Error constructors preserve the primitive literal
+types returned by callbacks, so no `as const` is needed to keep an exact error union.
 
 ### When the configuration arrives over the network
 
@@ -152,7 +152,7 @@ const loadRemoteConfig = (url: string): Task.Result<ConfigError, ServerConfig> =
   pipe(
     Task.Result.tryCatch(
       (signal) => fetch(url, { signal }).then((response) => response.text()),
-      { onError: () => "INVALID_JSON" as const },
+      { onError: () => "INVALID_JSON" },
     ),
     Task.Result.chain((text: string) => Task.make(loadConfig(text))),
   );

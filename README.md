@@ -21,7 +21,7 @@ observe a run or decide what happens when runs overlap.
 pnpm add @pplnd/core
 ```
 
-Use TypeScript 5.5 or later with `strict` enabled. Core runs on Node.js 18 and later and has no
+Use TypeScript 6.0 or later with `strict` enabled. Core runs on Node.js 18 and later and has no
 runtime dependencies. See the [installation guide](https://pplnd.dev/basics/installation/) for
 browser, Bun, and Deno support.
 
