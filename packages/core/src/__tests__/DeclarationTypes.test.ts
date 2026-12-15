@@ -41,7 +41,7 @@ const rec: Result<never, { readonly a: number; readonly b?: number }> = Rec.sequ
 void r; void m; void v; void d; void tr; void tm; void tv; void rec;
 `;
 
-test("DeclarationTypes: optional struct results assign under exactOptionalPropertyTypes on TS 7 and TS 5.5", () => {
+test("DeclarationTypes: optional struct results assign under exactOptionalPropertyTypes on TS 7 and TS 6", () => {
 	if (!fs.existsSync(distEntry)) {
 		execFileSync("pnpm", ["build"], { cwd: coreRoot, stdio: "pipe" });
 	}
@@ -83,9 +83,9 @@ test("DeclarationTypes: optional struct results assign under exactOptionalProper
 			}
 		};
 		const ts7 = runTsc(path.join(coreRoot, "node_modules/typescript/bin/tsc"));
-		const ts55 = runTsc(path.join(coreRoot, "node_modules/typescript-5.5/bin/tsc"));
+		const ts6 = runTsc(path.join(coreRoot, "node_modules/typescript-6/bin/tsc"));
 
-		expect({ ts7, ts55 }).toStrictEqual({ ts7: "", ts55: "" });
+		expect({ ts7, ts6 }).toStrictEqual({ ts7: "", ts6: "" });
 	} finally {
 		fs.rmSync(tempDirectory, { recursive: true, force: true });
 	}

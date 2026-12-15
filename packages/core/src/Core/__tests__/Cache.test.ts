@@ -504,3 +504,110 @@ test("flush: waits for a load started while the flush is waiting", async () => {
 
 	expect(settled).toBe(true);
 });
+
+test("startFlight: a loader that re-enters its own key joins the reserved flight", async () => {
+	let started = 0;
+	let reentrant!: () => Deferred<Result<string, number>>;
+	const cache = Cache.make<string, string, number>({
+		load: () => {
+			started++;
+			const deferred = Deferred.from.Promise(Promise.resolve(Result.make.ok(started)));
+			if (started === 1) {
+				reentrant = () => cache.load("k");
+			}
+			return deferred;
+		},
+		ttl: Duration.minutes(1),
+	});
+
+	const first = cache.load("k");
+	const joined = reentrant();
+
+	expect(started).toBe(1);
+	await expect(first).resolves.toStrictEqual(await joined);
+});
+
+test("startFlight: a loader that invalidates its own key does not populate the cache", async () => {
+	const cache = Cache.make<string, string, number>({
+		load: (key) => {
+			cache.invalidate(key);
+			return Deferred.from.Promise(Promise.resolve(Result.make.ok(1)));
+		},
+		ttl: Duration.minutes(1),
+	});
+
+	await cache.load("k");
+
+	expect(cache.size()).toBe(0);
+});
+
+test("flush: waits for a load that was invalidated while still running", async () => {
+	let finishLoad!: () => void;
+	const cache = Cache.make<string, string, number>({
+		load: () =>
+			Deferred.from.Promise(new Promise<Result<string, number>>((resolve) => {
+				finishLoad = () => resolve(Result.make.ok(1));
+			})),
+		ttl: Duration.minutes(1),
+	});
+
+	const pending = cache.load("k");
+	cache.invalidate("k");
+
+	let flushed = false;
+	const flushing = Deferred.to.Promise(cache.flush()).then(() => {
+		flushed = true;
+	});
+	await Promise.resolve();
+
+	expect(flushed).toBe(false);
+
+	finishLoad();
+	await pending;
+	await flushing;
+
+	expect(flushed).toBe(true);
+});
+
+test("startFlight: a synchronous loader throw propagates and releases the reservation", async () => {
+	let calls = 0;
+	const cache = Cache.make<string, string, number>({
+		load: () => {
+			calls++;
+			if (calls === 1) {
+				throw new Error("loader contract violation");
+			}
+			return Deferred.from.Promise(Promise.resolve(Result.make.ok(calls)));
+		},
+		ttl: Duration.minutes(1),
+	});
+
+	expect(() => cache.load("k")).toThrow("loader contract violation");
+
+	// The reservation was released, so a later lookup starts a fresh flight instead of joining a
+	// pending one that will never settle.
+	await cache.load("k");
+
+	expect(calls).toBe(2);
+});
+
+test("startFlight: a loader that invalidates its own key and then throws releases cleanly", async () => {
+	let calls = 0;
+	const cache = Cache.make<string, string, number>({
+		load: (key) => {
+			calls++;
+			if (calls === 1) {
+				cache.invalidate(key);
+				throw new Error("boom");
+			}
+			return Deferred.from.Promise(Promise.resolve(Result.make.ok(calls)));
+		},
+		ttl: Duration.minutes(1),
+	});
+
+	expect(() => cache.load("k")).toThrow("boom");
+
+	await cache.load("k");
+
+	expect(calls).toBe(2);
+});

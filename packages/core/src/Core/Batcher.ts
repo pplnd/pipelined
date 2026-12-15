@@ -35,7 +35,7 @@ export type Batcher<K, E, V> = {
 	 */
 	readonly load: {
 		(key: K): Deferred<Batcher.Outcome<E, V, K>>;
-		(key: K, signal: AbortSignal): Deferred<Batcher.Outcome<E | Aborted, V, K>>;
+		(key: K, signal: AbortSignal | undefined): Deferred<Batcher.Outcome<E | Aborted, V, K>>;
 	};
 
 	/**
@@ -50,7 +50,7 @@ export type Batcher<K, E, V> = {
 	 */
 	readonly loadMany: {
 		(keys: readonly K[]): Deferred<readonly Batcher.Outcome<E, V, K>[]>;
-		(keys: readonly K[], signal: AbortSignal): Deferred<readonly Batcher.Outcome<E | Aborted, V, K>[]>;
+		(keys: readonly K[], signal: AbortSignal | undefined): Deferred<readonly Batcher.Outcome<E | Aborted, V, K>[]>;
 	};
 
 	/**
@@ -196,7 +196,7 @@ const defaultSerialize = <K>(key: K): unknown => key;
 
 const getAbortReason = (signal: AbortSignal): Aborted => Aborted.make(signal.reason);
 
-const makeBatcher = <K, E, V>(
+const makeBatcher = <K, E = never, V = never>(
 	loadBatch: (keys: readonly K[]) => Task.Result<E, ReadonlyMap<K, V>>,
 	options: Batcher.Options<K> = {},
 ): Batcher<K, E, V> => {
@@ -421,13 +421,16 @@ const makeBatcher = <K, E, V>(
 	const flush = (): Deferred<void> => Deferred.from.Promise(flushQueue());
 
 	function load(key: K): Deferred<Batcher.Outcome<E, V, K>>;
-	function load(key: K, signal: AbortSignal): Deferred<Batcher.Outcome<E | Aborted, V, K>>;
+	function load(key: K, signal: AbortSignal | undefined): Deferred<Batcher.Outcome<E | Aborted, V, K>>;
 	function load(key: K, signal?: AbortSignal): Deferred<Batcher.Outcome<E | Aborted, V, K>> {
 		return loadInternal(key, signal);
 	}
 
 	function loadMany(keys: readonly K[]): Deferred<readonly Batcher.Outcome<E, V, K>[]>;
-	function loadMany(keys: readonly K[], signal: AbortSignal): Deferred<readonly Batcher.Outcome<E | Aborted, V, K>[]>;
+	function loadMany(
+		keys: readonly K[],
+		signal: AbortSignal | undefined,
+	): Deferred<readonly Batcher.Outcome<E | Aborted, V, K>[]>;
 	function loadMany(keys: readonly K[], signal?: AbortSignal): Deferred<readonly Batcher.Outcome<E | Aborted, V, K>[]> {
 		return loadManyInternal(keys, signal);
 	}

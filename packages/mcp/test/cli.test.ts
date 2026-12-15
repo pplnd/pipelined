@@ -438,17 +438,17 @@ test.for(["legacy", "modern"])(
 	},
 );
 
-test("check_snippet: compiles with a consumer's TypeScript 5.5", { timeout: 15_000 }, async ({ onTestFinished }) => {
-	const fixture = mkdtempSync(join(tmpdir(), "pplnd-mcp-ts55-"));
+test("check_snippet: compiles with a consumer's TypeScript 6", { timeout: 15_000 }, async ({ onTestFinished }) => {
+	const fixture = mkdtempSync(join(tmpdir(), "pplnd-mcp-ts6-"));
 	const modules = join(fixture, "node_modules");
 	mkdirSync(join(modules, "@pplnd"), { recursive: true });
 	symlinkSync(fileURLToPath(new URL("../../core/", import.meta.url)), join(modules, "@pplnd", "core"), "junction");
 	symlinkSync(
-		fileURLToPath(new URL("../node_modules/typescript-5.5", import.meta.url)),
+		fileURLToPath(new URL("../node_modules/typescript-6", import.meta.url)),
 		join(modules, "typescript"),
 		"junction",
 	);
-	const client = new Client({ name: "compiler-ts55-test", version: "1.0.0" });
+	const client = new Client({ name: "compiler-ts6-test", version: "1.0.0" });
 	onTestFinished(async () => {
 		await client.close();
 		rmSync(fixture, { recursive: true, force: true });
@@ -464,7 +464,7 @@ test("check_snippet: compiles with a consumer's TypeScript 5.5", { timeout: 15_0
 		}),
 	);
 	assert.equal(checked.ok, true);
-	assert.equal(checked.compilerVersion, "5.5.4");
+	assert.equal(checked.compilerVersion, "6.0.3");
 	assert.ok(typeof checked.inferredExports === "string");
 	assert.match(checked.inferredExports, /Result\.Ok<string>/u);
 });

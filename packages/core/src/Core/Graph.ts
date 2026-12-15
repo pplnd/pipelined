@@ -1,4 +1,4 @@
-import type { WithKind } from "../internal/InternalTypes";
+import type { WidenConstInput, WithKind } from "../internal/InternalTypes";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
 import { Result } from "./Result.ts";
@@ -145,16 +145,6 @@ type NodeInput<D, I> = [D] extends [Record<string, Graph.AnyNode>]
 	: unknown extends (I & DependencyInput<D>) ? void : I & DependencyInput<D>
 	: unknown extends I ? void
 	: I;
-
-// `const` inference turns an inline array literal into a readonly tuple, which a node that
-// consumes a mutable list would then reject. Widen only that synthesized tuple shape back to a
-// mutable tuple; a caller-supplied readonly array keeps its type, so it still cannot reach a
-// node that mutates it.
-type WidenConstInput<T> = T extends readonly [infer Head, ...infer Tail]
-	? [WidenConstInput<Head>, ...WidenConstInput<Tail>]
-	: T extends readonly (infer _Element)[] ? T
-	: T extends object ? { readonly [K in keyof T]: WidenConstInput<T[K]>; }
-	: T;
 
 // =============================================================================
 // Internal Representations

@@ -114,16 +114,31 @@ export namespace Cache {
 		/**
 		 * Starts loading a key. Called once per flight, and never for a fresh or stale hit.
 		 *
-		 * Return the deferred of a task (`loadUser(id)()`) or of a batcher lookup. The cache starts
-		 * the returned work immediately, so the contract takes a `Deferred` rather than a lazy
-		 * `Task`. Expected failures belong in the `Result`; a synchronous throw is a contract
-		 * violation and propagates to the caller.
+		 * Return the deferred of a task (`loadUser(id)()`). The cache starts the returned work
+		 * immediately, so the contract takes a `Deferred` rather than a lazy `Task`. Expected
+		 * failures belong in the `Result`; a synchronous throw is a contract violation and
+		 * propagates to the caller.
+		 *
+		 * A batcher lookup cannot be returned directly: `Batcher.Outcome` and `Result` carry
+		 * different discriminants. Convert it with {@link Batcher.Outcome.to.Result}, which is
+		 * also where a missing batch entry becomes an application error.
 		 *
 		 * @example
 		 * ```ts
 		 * Cache.make({
 		 *   load: (id: string) => Task.Result.tryCatch(() => directory.find(id), { onError: toLookupError })(),
 		 *   ttl: Duration.minutes(5),
+		 * });
+		 *
+		 * // A batcher lookup must be converted before it can be returned:
+		 * const priceBatcher = Batcher.make((skus: readonly string[]) => catalog.findBySkus(skus));
+		 *
+		 * Cache.make({
+		 *   load: (sku: string) =>
+		 *     Deferred.map(
+		 *       Batcher.Outcome.to.Result((key) => ({ kind: "PriceNotFound" as const, key })),
+		 *     )(priceBatcher.load(sku)),
+		 *   ttl: Duration.minutes(10),
 		 * });
 		 * ```
 		 */
@@ -195,7 +210,9 @@ const normalizeMaxSize = (maxSize: number | undefined): number => {
 	return Number.isFinite(maxSize) ? Math.max(0, Math.floor(maxSize)) : Number.POSITIVE_INFINITY;
 };
 
-const makeCache = <K, E, V, SerializedKey = K>(options: Cache.Options<K, E, V, SerializedKey>): Cache<K, E, V> => {
+const makeCache = <K, E = never, V = never, SerializedKey = K>(
+	options: Cache.Options<K, E, V, SerializedKey>,
+): Cache<K, E, V> => {
 	const keyBy = options.keyBy ?? ((key: K): SerializedKey => key as unknown as SerializedKey);
 	const ttlMs = normalizeTtl(options.ttl);
 	const staleMs = normalizeStale(options.staleWhileRevalidate);
@@ -204,6 +221,9 @@ const makeCache = <K, E, V, SerializedKey = K>(options: Cache.Options<K, E, V, S
 
 	const store = new Map<SerializedKey, Entry<V>>();
 	const flights = new Map<SerializedKey, Flight<E, V>>();
+	// Unfinished work, tracked independently of deduplication and storage eligibility: an
+	// invalidated load is detached from `flights` but still running, and shutdown must wait for it.
+	const running = new Set<Deferred<Result<E, V>>>();
 
 	const storeValue = (serializedKey: SerializedKey, value: V): void => {
 		if (!storageEnabled) {
@@ -213,10 +233,20 @@ const makeCache = <K, E, V, SerializedKey = K>(options: Cache.Options<K, E, V, S
 	};
 
 	const startFlight = (serializedKey: SerializedKey, key: K): Deferred<Result<E, V>> => {
-		const deferred = options.load(key);
+		// Reserve the flight before invoking the loader. A loader that re-enters the same key joins
+		// this flight instead of starting a second one, and an invalidation during the load marks
+		// the reservation inactive so its result is not stored.
+		let settleFlight!: (result: Result<E, V>) => void;
+		const reservation = new Promise<Result<E, V>>((resolve) => {
+			settleFlight = resolve;
+		});
+		const deferred = Deferred.from.Promise(reservation);
 		const flight: Flight<E, V> = { deferred, active: true };
 		flights.set(serializedKey, flight);
+		running.add(deferred);
+
 		deferred.then((result) => {
+			running.delete(deferred);
 			if (flights.get(serializedKey) === flight) {
 				flights.delete(serializedKey);
 			}
@@ -228,6 +258,20 @@ const makeCache = <K, E, V, SerializedKey = K>(options: Cache.Options<K, E, V, S
 				storeValue(serializedKey, result.value);
 			}
 		});
+
+		// A synchronous throw is a contract violation and propagates to the caller; the reservation
+		// is released so the key is not left with a pending flight.
+		let loaded: Deferred<Result<E, V>>;
+		try {
+			loaded = options.load(key);
+		} catch (error) {
+			running.delete(deferred);
+			if (flights.get(serializedKey) === flight) {
+				flights.delete(serializedKey);
+			}
+			throw error;
+		}
+		loaded.then(settleFlight);
 		return deferred;
 	};
 
@@ -282,8 +326,8 @@ const makeCache = <K, E, V, SerializedKey = K>(options: Cache.Options<K, E, V, S
 
 	const flush = (): Deferred<void> =>
 		Deferred.from.Promise((async (): Promise<void> => {
-			while (flights.size > 0) {
-				const pending = Array.from(flights.values(), (flight) => Deferred.to.Promise(flight.deferred));
+			while (running.size > 0) {
+				const pending = Array.from(running, (deferred) => Deferred.to.Promise(deferred));
 				await globalThis.Promise.all(pending);
 			}
 		})());

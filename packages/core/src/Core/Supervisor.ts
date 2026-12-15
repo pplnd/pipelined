@@ -127,7 +127,7 @@ type Session<E> = {
 	signalCleanup: () => void;
 };
 
-const makeSupervisor = <E>(
+const makeSupervisor = <E = never>(
 	task: Task.Result<E, void>,
 	config: { readonly restart: RetryPolicy<E>; readonly repeat?: RepeatPolicy; },
 ): Supervisor<E> => {

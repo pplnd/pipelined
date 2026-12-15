@@ -41,7 +41,10 @@ import { useDepsRevision } from "./useDepsRevision.ts";
  * }
  * ```
  */
-export function useLoad<E, A>(load: Task.Result<E, A>, options?: useLoad.Options): useLoad.Result<E, A> {
+export function useLoad<E = never, A = never>(
+	load: Task.Result<E, A>,
+	options?: useLoad.Options,
+): useLoad.Result<E, A> {
 	const keepPrevious = options?.keepPrevious ?? true;
 	const deps = options?.deps ?? [];
 	const [state, setState] = useState<RemoteData<E, A>>(RemoteData.make.notAsked());

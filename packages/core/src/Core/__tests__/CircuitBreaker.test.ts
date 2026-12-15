@@ -930,3 +930,69 @@ test("subscribe: a re-entrant reset inside a subscriber does not deliver a stale
 	expect(breaker.state().kind).toBe("Closed");
 	expect(seen).toStrictEqual(["Closed"]);
 });
+
+test("shouldTrip: a reset inside the policy callback is not overwritten by stale accounting", async () => {
+	// The policy callback needs the breaker it configures; a holder keeps the reference reachable
+	// without a reassigned binding.
+	const holder: { breaker?: CircuitBreaker<string>; } = {};
+	const breaker = CircuitBreaker.make<string>({
+		failureThreshold: 1,
+		resetTimeout: Duration.minutes(1),
+		shouldTrip: () => {
+			holder.breaker?.reset();
+			return true;
+		},
+	});
+	holder.breaker = breaker;
+
+	const outcome = await Deferred.to.Promise(breaker.run(Task.Result.make.err("boom")));
+
+	expect(Result.is.err(outcome)).toBe(true);
+	// The callback reset the breaker; a decision made for the previous accounting period must
+	// not reopen it.
+	expect(CircuitBreaker.is.closed(breaker.state())).toBe(true);
+});
+
+test("shouldTrip: a reset inside the policy callback is not overwritten by a probe decision", async () => {
+	const holder: { breaker?: CircuitBreaker<string>; } = {};
+	const breaker = CircuitBreaker.make<string>({
+		failureThreshold: 1,
+		resetTimeout: Duration.milliseconds(0),
+		shouldTrip: () => {
+			holder.breaker?.reset();
+			return true;
+		},
+	});
+	holder.breaker = breaker;
+
+	// Trip the breaker open, then let the reset timeout elapse so the next call is a HalfOpen probe.
+	await Deferred.to.Promise(breaker.run(Task.Result.make.err("boom")));
+	await new Promise((resolve) => setTimeout(resolve, 5));
+
+	const outcome = await Deferred.to.Promise(breaker.run(Task.Result.make.err("boom")));
+
+	expect(Result.is.err(outcome)).toBe(true);
+	expect(CircuitBreaker.is.closed(breaker.state())).toBe(true);
+});
+
+test("shouldTrip: a probe that starts a newer probe does not reopen the breaker", async () => {
+	const holder: { breaker?: CircuitBreaker<string>; } = {};
+	const breaker = CircuitBreaker.make<string>({
+		failureThreshold: 1,
+		resetTimeout: Duration.milliseconds(0),
+		shouldTrip: () => {
+			// The policy callback starts a fresh probe, so this probe no longer owns the state.
+			void holder.breaker?.run(Task.Result.make.ok("probe"));
+			return true;
+		},
+	});
+	holder.breaker = breaker;
+
+	await Deferred.to.Promise(breaker.run(Task.Result.make.err("boom")));
+	await new Promise((resolve) => setTimeout(resolve, 5));
+
+	const outcome = await Deferred.to.Promise(breaker.run(Task.Result.make.err("boom")));
+
+	expect(Result.is.err(outcome)).toBe(true);
+	expect(CircuitBreaker.is.closed(breaker.state())).toBe(true);
+});

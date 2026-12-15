@@ -308,3 +308,72 @@ test("run: reset can admit a burst larger than the limit without losing FIFO pos
 		await expect(Promise.all(admitted)).resolves.toStrictEqual([Result.make.ok(1), Result.make.ok(1)]);
 	});
 });
+
+test("reset: a caller cancelled during the reset walk never runs", async () => {
+	const started: string[] = [];
+	const controller = new AbortController();
+	const limiter = RateLimiter.make({ limit: 1, window: Duration.minutes(1) });
+
+	const blocker = (): Deferred<Result<never, number>> => {
+		started.push("blocker");
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(0)));
+	};
+	const first = (): Deferred<Result<never, number>> => {
+		started.push("first");
+		// The first queued task cancels the second caller before reset reaches it.
+		controller.abort();
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(1)));
+	};
+	const second = (): Deferred<Result<never, number>> => {
+		started.push("second");
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(2)));
+	};
+
+	// The blocker takes the only permit, so both later callers wait in the queue that `reset` walks.
+	const a = limiter.run(blocker);
+	const b = limiter.run(first);
+	const c = limiter.run(second, { signal: controller.signal });
+
+	limiter.reset();
+
+	await a;
+	await b;
+	const outcome = await c;
+
+	expect(Result.is.err(outcome)).toBe(true);
+	expect(started).toStrictEqual(["blocker", "first"]);
+});
+
+test("admitWaiting: a caller cancelled before its turn is skipped without charging a permit", async () => {
+	const started: string[] = [];
+	const controller = new AbortController();
+	const limiter = RateLimiter.make({ limit: 1, window: Duration.minutes(1) });
+
+	const first = (): Deferred<Result<never, number>> => {
+		started.push("first");
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(1)));
+	};
+	const second = (): Deferred<Result<never, number>> => {
+		started.push("second");
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(2)));
+	};
+	const third = (): Deferred<Result<never, number>> => {
+		started.push("third");
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(3)));
+	};
+
+	const a = limiter.run(first);
+	const b = limiter.run(second, { signal: controller.signal });
+	const c = limiter.run(third);
+
+	// The queued caller is cancelled, then a fresh arrival drains the queue.
+	controller.abort();
+	limiter.reset();
+
+	await a;
+	const outcomeB = await b;
+	await c;
+
+	expect(Result.is.err(outcomeB)).toBe(true);
+	expect(started).toStrictEqual(["first", "third"]);
+});

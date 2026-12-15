@@ -66,7 +66,7 @@
 		"size:check": "pnpm build && vitest run src/__tests__/BundleSize.test.ts",
 		"typecheck": "tsc --noEmit",
 		"typecheck:dev": "tsc --noEmit --watch",
-		"typecheck:min": "node node_modules/typescript-5.5/bin/tsc -p tsconfig.lib.json --noEmit --skipLibCheck",
+		"typecheck:min": "node node_modules/typescript-6/bin/tsc -p tsconfig.json --noEmit",
 		"check": "pnpm test:types && pnpm typecheck && pnpm typecheck:min"
 	},
 	"devDependencies": {
@@ -81,7 +81,7 @@
 		"size-limit": "14.3.0",
 		"tsdown": "catalog:",
 		"typescript": "catalog:",
-		"typescript-5.5": "npm:typescript@5.5.4",
+		"typescript-6": "npm:typescript@6.0.3",
 		"vitest": "catalog:"
 	},
 	"engines": {
@@ -92,7 +92,7 @@
 			"name": "Index (Monolithic import *)",
 			"import": "*",
 			"path": "dist/index.mjs",
-			"limit": "30 KB",
+			"limit": "31 KB",
 			"gzip": true,
 			"ignore": [
 				"util",

@@ -935,3 +935,80 @@ test.each(["broken", "idle", "expired", "cancelled"])(
 		}
 	},
 );
+
+test("acquire: a destroy body that aborts the caller mid-expiry-cleanup never checks out", async () => {
+	const controller = new AbortController();
+	let created = 0;
+	const pool = Pool.make<string, number>({
+		acquire: Task.Result.make.ok(1),
+		destroy: () => Task.make(undefined),
+		maxSize: 2,
+		maxLifetime: Duration.milliseconds(0),
+	});
+
+	const first = await Deferred.to.Promise(pool.acquire());
+
+	expect(Result.is.ok(first)).toBe(true);
+
+	if (Result.is.ok(first)) {
+		await Deferred.to.Promise(first.value.release());
+	}
+
+	// The only idle item is already expired; destroying it aborts this caller before checkout.
+	const destroyWithAbort = Pool.make<string, number>({
+		acquire: () => {
+			created++;
+			return Task.Result.make.ok(created)();
+		},
+		destroy: () => {
+			controller.abort();
+			return Task.make(undefined);
+		},
+		maxSize: 2,
+		maxLifetime: Duration.milliseconds(0),
+	});
+
+	const seeded = await Deferred.to.Promise(destroyWithAbort.acquire());
+	if (Result.is.ok(seeded)) {
+		await Deferred.to.Promise(seeded.value.release());
+	}
+
+	const outcome = await Deferred.to.Promise(destroyWithAbort.acquire({ signal: controller.signal }));
+
+	expect(Result.is.err(outcome)).toBe(true);
+});
+
+test("acquire: an expiry destroy that aborts the caller settles it without a checkout", async () => {
+	const controller = new AbortController();
+	let created = 0;
+	const pool = Pool.make<string, number>({
+		acquire: () => {
+			created++;
+			return Task.Result.make.ok(created)();
+		},
+		destroy: () => {
+			controller.abort();
+			return Task.make(undefined);
+		},
+		maxSize: 1,
+		maxLifetime: Duration.milliseconds(5),
+	});
+
+	const seeded = await Deferred.to.Promise(pool.acquire());
+
+	expect(Result.is.ok(seeded)).toBe(true);
+
+	if (Result.is.ok(seeded)) {
+		await Deferred.to.Promise(seeded.value.release());
+	}
+
+	// Let the released item pass its lifetime so it is still idle — and now expired — when the
+	// next caller inspects it.
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	const outcome = await Deferred.to.Promise(pool.acquire({ signal: controller.signal }));
+
+	expect(Result.is.err(outcome)).toBe(true);
+	// The aborted caller consumed neither the destroyed item nor a new allocation.
+	expect(created).toBe(1);
+});

@@ -921,7 +921,7 @@ const OpOutcome = {
 	},
 };
 
-function makeFn<Args extends readonly unknown[], E, A>(
+function makeFn<Args extends readonly unknown[], E = never, A = never>(
 	task: (...args: Args) => Task.Result<E, A>,
 	options?: { readonly id?: string; },
 ): Op<Args, E, A>;

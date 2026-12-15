@@ -1362,3 +1362,28 @@ test("repeat: returns an empty result without running when the signal is already
 	expect(calls).toBe(0);
 	expect(result).toStrictEqual([]);
 });
+
+test("race: a losing task settling later does not abort the winner's signal", async () => {
+	let winnerSignal: AbortSignal | undefined;
+	let releaseLoser!: () => void;
+	const winner: Task<number> = (signal) => {
+		winnerSignal = signal;
+		return Deferred.from.Promise(Promise.resolve(1));
+	};
+	const loser: Task<number> = (signal) =>
+		Deferred.from.Promise(new Promise<number>((resolve) => {
+			releaseLoser = () => resolve(2);
+			signal?.addEventListener("abort", () => resolve(2), { once: true });
+		}));
+
+	const outcome = await Task.race([winner, loser])();
+
+	expect(outcome).toBe(1);
+	// The loser is cancelled, but the winner keeps its own signal alive.
+	expect(winnerSignal?.aborted).toBe(false);
+
+	releaseLoser();
+	await Promise.resolve();
+
+	expect(winnerSignal?.aborted).toBe(false);
+});

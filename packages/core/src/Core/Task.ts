@@ -124,15 +124,22 @@ const raceTask = (<T extends readonly Task<unknown>[]>(tasks: readonly [...T]): 
 			}
 		}
 		const promises = new Array<Promise<unknown>>(len);
+		let decided = false;
 		for (let i = 0; i < len; i++) {
 			const ctrl = controllers[i];
+			// oxlint-disable-next-line no-loop-func -- `decided` is the shared winner flag by design
 			promises[i] = toPromise(tasks[i], ctrl.signal).then((result) => {
-				for (let j = 0; j < len; j++) {
-					if (j !== i) {
-						controllers[j].abort();
+				// The first task to settle decides the race. A loser finishing afterwards has no
+				// authority over the winner, so it must not abort a signal the winner still owns.
+				if (!decided) {
+					decided = true;
+					outerSignal?.removeEventListener("abort", onOuterAbort);
+					for (let j = 0; j < len; j++) {
+						if (j !== i) {
+							controllers[j].abort();
+						}
 					}
 				}
-				outerSignal?.removeEventListener("abort", onOuterAbort);
 				return result;
 			});
 		}
@@ -229,8 +236,10 @@ export const Task = {
 	 * )(); // Deferred<Preferences>
 	 * ```
 	 */
-	chain: <A, B>(transform: (value: A) => Task<B>) => (task: Task<A>): Task<Awaited<B>> =>
-		fromPromise((signal) => toPromise(task, signal).then((a) => toPromise(transform(a), signal))),
+	chain: <A, T extends Task<unknown>>(transform: (value: A) => T) => (task: Task<A>): Task<TaskValue<T>> =>
+		fromPromise<TaskValue<T>>((signal) =>
+			toPromise(task, signal).then((a) => toPromise(transform(a) as Task<TaskValue<T>>, signal))
+		),
 
 	/**
 	 * Applies a function wrapped in a Task to a value wrapped in a Task.

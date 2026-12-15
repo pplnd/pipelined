@@ -83,7 +83,10 @@ type ValidResources<R> = IsAny<R> extends true ? R
 		: never
 	: never;
 
-const makeResource = <E, A>(acquire: Task.Result<E, A>, release: (value: A) => Task<unknown>): Resource<E, A> =>
+const makeResource = <E = never, A = never>(
+	acquire: Task.Result<E, A>,
+	release: (value: A) => Task<unknown>,
+): Resource<E, A> =>
 	makeInternalResource(async (scope, signal) => {
 		const acquired = await Deferred.to.Promise(acquire(signal));
 		if (Result.is.ok(acquired)) {
@@ -266,7 +269,7 @@ const acquireResource = <E, A>(
 	return Deferred.from.Promise(run);
 };
 
-const use = <E1, A, E2, B>(
+const use = <E1 = never, A = never, E2 = never, B = never>(
 	resource: Resource<E1, A>,
 	options: { readonly run: (value: A) => Task.Result<E2, B>; readonly signal?: AbortSignal; },
 ): Deferred<Result<E1 | E2, B>> =>

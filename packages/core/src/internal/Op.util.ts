@@ -703,18 +703,23 @@ export const makeBuffered = <Args extends readonly unknown[], E, A>(
 
 	const abort = (): void => {
 		const hadWork = currentController !== undefined || reserved !== undefined || buffer.length > 0;
-		currentController?.abort();
+		// Detach the prior generation and settle its callers before dispatching cancellation. An
+		// abort listener may start a replacement run, and that new work must not be consumed by
+		// this pass.
+		const priorController = currentController;
+		const priorResolve = currentResolve;
+		const priorReserved = reserved;
+		const priorBuffer = buffer.splice(0, buffer.length);
 		currentController = undefined;
-		const cr = currentResolve;
 		currentResolve = undefined;
-		cr?.(_abortedNil);
-		reserved?.resolve(_abortedNil);
 		reserved = undefined;
-		for (const item of buffer) {
+		priorResolve?.(_abortedNil);
+		priorReserved?.resolve(_abortedNil);
+		for (const item of priorBuffer) {
 			item.resolve(_abortedNil);
 		}
-		buffer.length = 0;
 		if (hadWork) { emit(_abortedNil); }
+		priorController?.abort();
 	};
 
 	return withManagerMeta(
@@ -732,18 +737,20 @@ export const makeBuffered = <Args extends readonly unknown[], E, A>(
 				return () => subscribers.delete(cb);
 			},
 			reset: () => {
-				currentController?.abort();
+				const priorController = currentController;
+				const priorResolve = currentResolve;
+				const priorReserved = reserved;
+				const priorBuffer = buffer.splice(0, buffer.length);
 				currentController = undefined;
-				const cr = currentResolve;
 				currentResolve = undefined;
-				reserved?.resolve(_abortedNil);
 				reserved = undefined;
-				for (const item of buffer) {
+				priorResolve?.(_abortedNil);
+				priorReserved?.resolve(_abortedNil);
+				for (const item of priorBuffer) {
 					item.resolve(_abortedNil);
 				}
-				buffer.length = 0;
-				cr?.(_abortedNil);
 				emit(_idle);
+				priorController?.abort();
 			},
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);
@@ -1058,17 +1065,21 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 			cooldownTimer();
 			cooldownTimer = undefined;
 		}
-		for (const [c, r] of inFlightResolvers) {
-			c.abort();
-			r(_abortedNil);
-		}
+		// Detach the prior generation and settle its callers before dispatching cancellation.
+		const priorInFlight = Array.from(inFlightResolvers);
 		inFlightResolvers.clear();
 		latestController = undefined;
 		const pr = pendingResolve;
 		pendingResolve = undefined;
 		pendingInput = undefined;
+		for (const [, r] of priorInFlight) {
+			r(_abortedNil);
+		}
 		pr?.(_abortedNil);
 		if (hadWork) { emit(_abortedNil); }
+		for (const [c] of priorInFlight) {
+			c.abort();
+		}
 	};
 
 	return withManagerMeta(
@@ -1090,17 +1101,20 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 					cooldownTimer();
 					cooldownTimer = undefined;
 				}
-				for (const [c, r] of inFlightResolvers) {
-					c.abort();
-					r(_abortedNil);
-				}
+				const priorInFlight = Array.from(inFlightResolvers);
 				inFlightResolvers.clear();
 				latestController = undefined;
 				pendingInput = undefined;
 				const pr = pendingResolve;
 				pendingResolve = undefined;
+				for (const [, r] of priorInFlight) {
+					r(_abortedNil);
+				}
 				pr?.(_abortedNil);
 				emit(_idle);
+				for (const [c] of priorInFlight) {
+					c.abort();
+				}
 			},
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);
@@ -1217,20 +1231,25 @@ export const makeConcurrent = <Args extends readonly unknown[], E, A>(
 	const abort = (): void => {
 		const hadWork = inflight > 0 || overflowQueue.length > 0;
 		generation++;
-		for (const c of controllers) {
-			c.abort();
+		// Detach the prior generation and settle its callers before dispatching cancellation, so a
+		// replacement run started by an abort listener belongs to the new generation.
+		const priorControllers = Array.from(controllers);
+		const priorResolvers = inflightResolvers.splice(0, inflightResolvers.length);
+		const priorQueue = overflowQueue.splice(0, overflowQueue.length);
+		inflight = 0;
+		for (const c of priorControllers) {
+			controllers.delete(c);
 		}
-		controllers.clear();
-		for (const r of inflightResolvers) {
+		for (const r of priorResolvers) {
 			r(_abortedNil);
 		}
-		inflightResolvers.length = 0;
-		for (const item of overflowQueue) {
+		for (const item of priorQueue) {
 			item.resolve(_abortedNil);
 		}
-		overflowQueue.length = 0;
-		inflight = 0;
 		if (hadWork) { emit(_abortedNil); }
+		for (const c of priorControllers) {
+			c.abort();
+		}
 	};
 
 	return withManagerMeta(
@@ -1249,20 +1268,23 @@ export const makeConcurrent = <Args extends readonly unknown[], E, A>(
 			},
 			reset: () => {
 				generation++;
-				for (const c of controllers) {
-					c.abort();
+				const priorControllers = Array.from(controllers);
+				const priorResolvers = inflightResolvers.splice(0, inflightResolvers.length);
+				const priorQueue = overflowQueue.splice(0, overflowQueue.length);
+				inflight = 0;
+				for (const c of priorControllers) {
+					controllers.delete(c);
 				}
-				controllers.clear();
-				for (const r of inflightResolvers) {
+				for (const r of priorResolvers) {
 					r(_abortedNil);
 				}
-				inflightResolvers.length = 0;
-				for (const item of overflowQueue) {
+				for (const item of priorQueue) {
 					item.resolve(_abortedNil);
 				}
-				overflowQueue.length = 0;
-				inflight = 0;
 				emit(_idle);
+				for (const c of priorControllers) {
+					c.abort();
+				}
 			},
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);

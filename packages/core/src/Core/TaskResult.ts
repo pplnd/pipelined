@@ -40,8 +40,15 @@ type StructSimplify<T> = { [K in keyof T]: T[K]; };
 type AnyErrorsOf<T extends readonly Task.Result<unknown, unknown>[]> = { readonly [K in keyof T]: TaskErrOf<T[K]>; };
 type AnyValuesOf<T extends readonly Task.Result<unknown, unknown>[]> = { [K in keyof T]: TaskValueOf<T[K]>; }[number];
 
-const mapTaskResult = <A, B>(transform: (value: A) => B) => <E = never>(task: Task.Result<E, A>): Task.Result<E, B> =>
-	Task.map(CoreResult.map<A, B>(transform))(task);
+// Infer the callback channel from every possible upstream task, not from one branch. A conditional
+// between an Ok-only and an Err-only task carries both channels, and reading only one would make
+// the valid callback input disappear.
+const mapTaskResult =
+	<A, B, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+		transform: (value: A & TaskValueOf<S>) => B,
+	) =>
+	<E = never>(task: S & Task.Result<E, NoInfer<A & TaskValueOf<S>>>): Task.Result<E, B> =>
+		Task.map(CoreResult.map<A & TaskValueOf<S>, B>(transform))(task);
 
 // Infer the callback from every possible upstream task in a pipeline. A separately
 // stored callback can still specify its own input before the task is available.
@@ -50,7 +57,7 @@ const chainTaskResult =
 		transform: (value: A & TaskValueOf<S>) => T,
 	) =>
 	<E1 = never>(task: S & Task.Result<E1, NoInfer<A & TaskValueOf<S>>>): Task.Result<E1 | TaskErrOf<T>, TaskValueOf<T>> =>
-		Task.chain<Result<E1, A & TaskValueOf<S>>, Result<E1 | TaskErrOf<T>, TaskValueOf<T>>>((result) =>
+		Task.chain<Result<E1, A & TaskValueOf<S>>, Task.Result<E1 | TaskErrOf<T>, TaskValueOf<T>>>((result) =>
 			CoreResult.is.ok(result)
 				? transform(result.value) as Task.Result<E1 | TaskErrOf<T>, TaskValueOf<T>>
 				: Task.make(CoreResult.make.err(result.error) as Result<E1 | TaskErrOf<T>, TaskValueOf<T>>)
@@ -133,7 +140,7 @@ export const TaskResult = {
 		 * Task.Result.from.Maybe(() => "empty")(Maybe.make.none());   // resolves to Err("empty")
 		 * ```
 		 */
-		Maybe: <const E>(onNone: () => E) => <A>(maybe: Maybe<A>): Task.Result<E, A> => () =>
+		Maybe: <const E>(onNone: () => E) => <A = never>(maybe: Maybe<A>): Task.Result<E, A> => () =>
 			Deferred.from.Promise(
 				Promise.resolve(CoreMaybe.is.none(maybe) ? CoreResult.make.err(onNone()) : CoreResult.make.ok(maybe.value)),
 			),
@@ -146,7 +153,7 @@ export const TaskResult = {
 		 * Task.Result.from.Result(Result.make.ok(42)); // resolves to Ok(42)
 		 * ```
 		 */
-		Result: <E, A>(result: Result<E, A>): Task.Result<E, A> => Task.make(result),
+		Result: <E = never, A = never>(result: Result<E, A>): Task.Result<E, A> => Task.make(result),
 
 		/**
 		 * Lifts an infallible Task into a Task.Result with error type `never`.
@@ -233,8 +240,12 @@ export const TaskResult = {
 	 * ); // Task.Result resolving to Err("Error: not found")
 	 * ```
 	 */
-	mapError: <E, F>(transform: (error: E) => F) => <A = never>(task: Task.Result<E, A>): Task.Result<F, A> =>
-		Task.map(CoreResult.mapError<E, F>(transform))(task),
+	mapError:
+		<E, F, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+			transform: (error: E & TaskErrOf<S>) => F,
+		) =>
+		<A = never>(task: S & Task.Result<NoInfer<E & TaskErrOf<S>>, A>): Task.Result<F, A> =>
+			Task.map(CoreResult.mapError<E & TaskErrOf<S>, F>(transform))(task),
 
 	/**
 	 * Chains Task.Result computations. If the first succeeds, passes the value to transform.
@@ -312,11 +323,17 @@ export const TaskResult = {
 	 * ```
 	 */
 	recover:
-		<E1, E2 = never, B = never>(fallback: (error: E1) => Task.Result<E2, B>) =>
-		<A = never>(task: Task.Result<E1, A>): Task.Result<E2, A | B> =>
-			Task.chain((result: Result<E1, A>) =>
-				CoreResult.is.err(result) ? fallback(result.error) : Task.make(result as Result<E2, A | B>)
-			)(task as Task<Result<E1, A>>),
+		<
+			E1,
+			T extends Task.Result<unknown, unknown>,
+			S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>,
+		>(fallback: (error: E1 & TaskErrOf<S>) => T) =>
+		<A = never>(task: S & Task.Result<NoInfer<E1 & TaskErrOf<S>>, A>): Task.Result<TaskErrOf<T>, A | TaskValueOf<T>> =>
+			Task.chain((result: Result<E1 & TaskErrOf<S>, A>) =>
+				CoreResult.is.err(result)
+					? fallback(result.error) as Task.Result<TaskErrOf<T>, A | TaskValueOf<T>>
+					: Task.make(result as Result<TaskErrOf<T>, A | TaskValueOf<T>>)
+			)(task as Task<Result<E1 & TaskErrOf<S>, A>>),
 
 	/**
 	 * Recovers from an error unless the predicate `isBlocked` returns true for that error.
@@ -375,8 +392,12 @@ export const TaskResult = {
 	 * );
 	 * ```
 	 */
-	tap: <A>(sideEffect: (value: A) => void) => <E = never>(task: Task.Result<E, A>): Task.Result<E, A> =>
-		Task.map(CoreResult.tap<A>(sideEffect))(task),
+	tap:
+		<A, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+			sideEffect: (value: A & TaskValueOf<S>) => void,
+		) =>
+		<E = never>(task: S & Task.Result<E, NoInfer<A & TaskValueOf<S>>>): Task.Result<E, A & TaskValueOf<S>> =>
+			Task.map(CoreResult.tap<A & TaskValueOf<S>>(sideEffect))(task),
 
 	/**
 	 * Executes a side effect on the error value without changing the Task.Result.
@@ -435,7 +456,7 @@ export const TaskResult = {
 	 * if (Result.is.ok(result)) render(result.value);
 	 * ```
 	 */
-	run: (signal?: AbortSignal) => <E, A>(task: Task.Result<E, A>): Deferred<Result<E, A>> => task(signal),
+	run: (signal?: AbortSignal) => <E = never, A = never>(task: Task.Result<E, A>): Deferred<Result<E, A>> => task(signal),
 
 	/**
 	 * Converts a Task.Result value into an object containing a single property.

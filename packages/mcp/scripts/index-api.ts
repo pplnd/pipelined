@@ -1,5 +1,5 @@
 import { normalize, relative, sep } from "node:path";
-import ts from "typescript-5.5";
+import ts from "typescript-6";
 import type { ApiEntry } from "../src/snapshot.ts";
 
 const publicName = /^[a-z_$][\w$]*$/iu;

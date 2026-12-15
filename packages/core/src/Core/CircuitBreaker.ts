@@ -54,7 +54,7 @@ export type CircuitBreaker<E = unknown> = {
 	 * @param task - The fallible async computation to run.
 	 * @param options - Optional cancellation signal for this call.
 	 */
-	readonly run: <EIn extends E = E, A = unknown>(
+	readonly run: <EIn extends E = never, A = never>(
 		task: Task.Result<EIn, A>,
 		options?: { readonly signal?: AbortSignal; },
 	) => Deferred<Result<EIn | CircuitBreaker.OpenError<E>, A>>;
@@ -340,7 +340,14 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 				}
 
 				const err = result.error;
+				const policyEpoch = epoch;
 				const trips = shouldTrip(err as E);
+				// A policy callback that resets the breaker starts a fresh accounting period; a
+				// decision made for the previous period must not reopen it.
+				if (epoch !== policyEpoch) {
+					resolve(result);
+					return;
+				}
 				const tripped = trips && recordClosedFailure(err as E);
 
 				resolve(result);
@@ -399,7 +406,14 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 				}
 
 				const err = result.error;
+				const policyEpoch = epoch;
 				const trips = shouldTrip(err as E);
+
+				// A policy callback that resets the breaker ends this probe's accounting period.
+				if (epoch !== policyEpoch || activeProbe !== undefined) {
+					resolve(result);
+					return;
+				}
 
 				if (trips) {
 					currentKind = "Open";
