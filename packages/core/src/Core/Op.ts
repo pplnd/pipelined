@@ -401,10 +401,15 @@ type TimeoutErrorOf<O> = O extends { timeout?: infer T; }
 type CombinedError<E, O> = E | TimeoutErrorOf<O>;
 
 // Extracts the key type from the `keyed` strategy's `keyBy` function, defaulting to the first argument type.
+// When `keyBy` is optional or explicitly `undefined`, both the callback return and the first argument are valid keys.
+type KeyByReturn<Args extends readonly unknown[], K> = [NonNullable<K>] extends [never] ? never
+	: NonNullable<K> extends (...args: Args) => infer R ? R
+	: never;
 type KeyType<Args extends readonly unknown[], O> = "keyBy" extends keyof O
-	? NonNullable<O["keyBy"]> extends (...args: Args) => infer K ? K
-	: Args extends readonly [infer First, ...unknown[]] ? First
-	: unknown
+	? undefined extends O["keyBy"]
+		? (Args extends readonly [infer First, ...unknown[]] ? First : unknown) | KeyByReturn<Args, O["keyBy"]>
+	: KeyByReturn<Args, O["keyBy"]> extends never ? (Args extends readonly [infer First, ...unknown[]] ? First : unknown)
+	: KeyByReturn<Args, O["keyBy"]>
 	: Args extends readonly [infer First, ...unknown[]] ? First
 	: unknown;
 
@@ -982,6 +987,10 @@ export const Op = {
 		/**
 		 * Type guard that checks if an Op state is Retrying after a failure.
 		 *
+		 * A manager created without a `retry` policy never enters `Retrying`, so calling this guard
+		 * on such a manager's state narrows the branch to `never`; guard only managers configured
+		 * with a retry policy.
+		 *
 		 * @see {@link Op.is.pending} to check if an Op is actively executing.
 		 *
 		 * @example
@@ -1015,6 +1024,9 @@ export const Op = {
 	 * The factory receives the arguments passed to `manager.run(...)` and returns a
 	 * `Task.Result`, so the error channel is already typed before `Op` sees it. Map raw
 	 * promises at the boundary with `Task.Result.tryCatch`; `Op` never inspects thrown values.
+	 *
+	 * Under a retry policy the factory runs once per attempt; state captured inside the factory
+	 * is recreated on every retry, so per-attempt state belongs inside the task it returns.
 	 *
 	 * @see {@link Op.interpret} to attach a concurrency strategy to the blueprint.
 	 *

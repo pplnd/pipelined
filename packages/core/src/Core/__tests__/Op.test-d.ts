@@ -782,3 +782,40 @@ test("keyed states: timeout alone adds the timeout error without Retrying", () =
 	>();
 	expectTypeOf<Extract<Op.KeyedExclusivePerKey<"Offline" | "Timeout", string>, Op.Retrying<"Offline">>>().toBeNever();
 });
+
+test("keyed: optional and conditional keyBy unions the callback return with the first argument", () => {
+	const optionalKeyBy: ((n: number) => string) | undefined = constTruthyBool() ? (n: number) => String(n) : undefined;
+	const optional = Op.interpret(delayedOp, { strategy: "keyed", keyBy: optionalKeyBy });
+
+	expectTypeOf(optional.state).toEqualTypeOf<ReadonlyMap<string | number, Op.KeyedExclusivePerKey<string, number>>>();
+
+	const explicitUndefined = Op.interpret(delayedOp, { strategy: "keyed", keyBy: undefined });
+
+	expectTypeOf(explicitUndefined.state).toEqualTypeOf<ReadonlyMap<number, Op.KeyedExclusivePerKey<string, number>>>();
+
+	const conditional = Op.interpret(delayedOp, {
+		strategy: "keyed",
+		keyBy: constTruthyBool() ? (n: number) => String(n) : undefined,
+	});
+
+	expectTypeOf(conditional.state).toEqualTypeOf<ReadonlyMap<string | number, Op.KeyedExclusivePerKey<string, number>>>();
+
+	const defined = Op.interpret(delayedOp, { strategy: "keyed", keyBy: (n: number) => String(n) });
+
+	expectTypeOf(defined.state).toEqualTypeOf<ReadonlyMap<string, Op.KeyedExclusivePerKey<string, number>>>();
+});
+
+test("is.retrying: narrows retry-enabled manager state and narrows non-retryable state to never", () => {
+	const retry: RetryPolicy<string> = RetryPolicy.constant({ attempts: 2, delay: Duration.milliseconds(10) });
+	const retryable = Op.interpret(delayedOp, { strategy: "restartable", retry });
+
+	if (Op.is.retrying(retryable.state)) {
+		expectTypeOf(retryable.state).toEqualTypeOf<Op.Retrying<string>>();
+	}
+
+	const nonRetryable = Op.interpret(delayedOp, { strategy: "restartable" });
+
+	if (Op.is.retrying(nonRetryable.state)) {
+		expectTypeOf(nonRetryable.state).toBeNever();
+	}
+});

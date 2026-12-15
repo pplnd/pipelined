@@ -74,6 +74,7 @@ const isFailure = <E, A>(remoteData: RemoteData<E, A>): remoteData is RemoteData
 const isSuccess = <E, A>(remoteData: RemoteData<E, A>): remoteData is RemoteData.Success<A> =>
 	remoteData.kind === "Success";
 
+type FieldKeys<T> = T extends unknown ? keyof T : never;
 type StructErrorOf<T> = T extends RemoteData.Failure<infer E> ? E : never;
 type StructValueOf<T> = T extends RemoteData.Success<infer A> ? A : never;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
@@ -308,7 +309,7 @@ export const RemoteData = {
 	 *
 	 * The record is `Success` only when every field is `Success`. Otherwise the first `Failure`
 	 * wins, then `Loading`, then `NotAsked`, matching `RemoteData.apply`. Own keys are processed
-	 * in order; inherited fields are not supported.
+	 * in order; inherited fields are not supported. A field whose value is `undefined` is skipped and typed optional in the output record.
 	 *
 	 * @see {@link RemoteData.apply} to combine two values with a wrapped function.
 	 *
@@ -320,9 +321,8 @@ export const RemoteData = {
 	 * }); // Loading
 	 * ```
 	 */
-	struct: <T extends object>(
-		fields: T extends readonly unknown[] ? never
-			: T & { readonly [K in keyof T]: RemoteData<unknown, unknown> | undefined; },
+	struct: <T extends object = {}>(
+		fields: T & { readonly [K in FieldKeys<T>]?: RemoteData<unknown, unknown> | undefined; },
 	): RemoteData<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
 		type Out = StructOutput<T>;
 		const result = {} as Out;

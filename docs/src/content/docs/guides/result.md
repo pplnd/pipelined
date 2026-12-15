@@ -218,6 +218,8 @@ Wrap a throwing operation explicitly where it enters the pipeline.
 `struct` receives results that have already been created: JavaScript evaluates object property
 expressions before `struct` sees them. Its first-error behavior does not prevent those expressions
 from running. Use `chain` or `assign` to defer a dependent operation until the previous step passes.
+A field whose value is `undefined` is skipped and typed optional in the output record, so a
+partially populated input object assigns under `exactOptionalPropertyTypes`.
 
 For example, both checks below run, even though `struct` returns the host error.
 

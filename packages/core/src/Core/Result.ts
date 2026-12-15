@@ -52,6 +52,7 @@ const makeErr = <const E>(error: E): Result.Err<E> => ({ kind: "Err", error });
 const isOk = <E, A>(result: Result<E, A>): result is Result.Ok<A> => result.kind === "Ok";
 const isErr = <E, A>(result: Result<E, A>): result is Result.Err<E> => result.kind === "Err";
 
+type FieldKeys<T> = T extends unknown ? keyof T : never;
 type StructErrorOf<T> = T extends Result.Err<infer E> ? E : never;
 type StructValueOf<T> = T extends Result.Ok<infer A> ? A : never;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
@@ -532,7 +533,7 @@ export const Result = {
 
 	/**
 	 * Combines a record of Results into a single Result of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Evaluates fields in key order and short-circuits on the first failure.
+	 * Evaluates fields in key order and short-circuits on the first failure. A field whose value is `undefined` is skipped and typed optional in the output record.
 	 *
 	 * @see {@link Result.assign} to combine values sequentially with inter-field dependencies.
 	 *
@@ -544,8 +545,8 @@ export const Result = {
 	 * }); // Ok({ name: "Alice", age: 30 })
 	 * ```
 	 */
-	struct: <T extends object>(
-		fields: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: Result<unknown, unknown> | undefined; },
+	struct: <T extends object = {}>(
+		fields: T & { readonly [K in FieldKeys<T>]?: Result<unknown, unknown> | undefined; },
 	): Result<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
 		type Out = StructOutput<T>;
 		const result = {} as Out;

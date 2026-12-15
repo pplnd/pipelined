@@ -1,5 +1,5 @@
 import type { MatchHandlerReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
-import { clampTimerDelay } from "../internal/timers.ts";
+import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
@@ -220,7 +220,7 @@ const makeBatcher = <K, E, V>(
 
 	let queue = new Map<KeyHash, PendingKeySlot>();
 	let scheduled = false;
-	let timerHandle: ReturnType<typeof setTimeout> | undefined;
+	let timerHandle: (() => void) | undefined;
 
 	let inFlightBatches = 0;
 	const pendingChunks: PendingKeySlot[][] = [];
@@ -302,7 +302,7 @@ const makeBatcher = <K, E, V>(
 
 	const flushQueue = (): Promise<void> => {
 		if (timerHandle !== undefined) {
-			clearTimeout(timerHandle);
+			timerHandle();
 			timerHandle = undefined;
 		}
 		scheduled = false;
@@ -338,9 +338,9 @@ const makeBatcher = <K, E, V>(
 
 		if (options.window !== undefined) {
 			const ms = Duration.to.milliseconds(options.window);
-			timerHandle = setTimeout(() => {
+			timerHandle = scheduleTimer(ms, () => {
 				void flushQueue();
-			}, clampTimerDelay(ms));
+			});
 		} else {
 			queueMicrotask(() => {
 				void flushQueue();
@@ -379,7 +379,7 @@ const makeBatcher = <K, E, V>(
 				if (callers.length === 0 && queue.get(hash) === currentSlot) {
 					queue.delete(hash);
 					if (queue.size === 0 && timerHandle !== undefined) {
-						clearTimeout(timerHandle);
+						timerHandle();
 						timerHandle = undefined;
 						scheduled = false;
 					}

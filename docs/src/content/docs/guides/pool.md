@@ -112,5 +112,6 @@ double release any more than `Resource` guards against double close. Releasing a
 safe — the item is destroyed instead of returning to the idle set — and `close()` itself waits for
 every in-flight lease before it settles, so `await pool.close()` is the shutdown wait.
 
-Idle eviction and `maxLifetime` use the same clamped-timer hygiene as the other engines: timers are
+Idle eviction and `maxLifetime` use the same long-delay timer hygiene as the other engines: delays
+longer than the platform's single-timer limit are chained instead of truncated, and timers are
 cleared on checkout and on close, so nothing outlives the pool it belongs to.

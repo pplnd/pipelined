@@ -458,3 +458,42 @@ test("struct: union record inputs keep branch-specific values and errors", () =>
 		>
 	>();
 });
+
+test("struct: accepts generic record wrappers, wrapped length fields, and rejects arrays", () => {
+	const generic = <T extends Record<string, Result<string, number>>>(fields: T) => Result.struct(fields);
+	const a: Result<string, number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("e");
+	const b: Result<string, number> = constTruthyBool() ? Result.make.ok(2) : Result.make.err("e");
+	const wrapped = generic({ a, b });
+
+	expectTypeOf(wrapped).toEqualTypeOf<Result<string, { a: number; b: number; }>>();
+
+	const withLength = Result.struct({ length: Result.make.ok(1), name: Result.make.ok("x") });
+
+	expectTypeOf(withLength).toEqualTypeOf<Result<never, { length: number; name: string; }>>();
+
+	// @ts-expect-error arrays are not records of results
+	Result.struct([Result.make.ok(1)]);
+	// @ts-expect-error readonly tuples are not records of results
+	Result.struct([Result.make.ok(1)] as const);
+	// @ts-expect-error unwrapped fields are rejected
+	Result.struct({ a: "raw" });
+});
+
+test("struct: validates numeric keys and disjoint union branches", () => {
+	const numeric = Result.struct({ name: Result.make.ok("Alice"), 42: Result.make.ok(7) });
+
+	expectTypeOf(numeric).toEqualTypeOf<Result<never, { name: string; 42: number; }>>();
+
+	type Disjoint = { readonly email: Result<"bad-email", string>; } | { readonly age: Result<"bad-age", number>; };
+	const disjoint = constTruthyBool() ? { email: Result.make.ok("a@b.c") } : { age: Result.make.ok(42) };
+	const disjointResult = Result.struct(disjoint as Disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<
+		Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
+	>();
+
+	// @ts-expect-error numeric key must hold a Result
+	Result.struct({ name: Result.make.ok("Alice"), 42: "raw" });
+	// @ts-expect-error a union branch that is not a Result record must be rejected
+	Result.struct(constTruthyBool() ? { email: Result.make.ok("a") } : { age: 42 } as const);
+});

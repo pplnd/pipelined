@@ -1,6 +1,6 @@
 import type { WithKind } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers";
-import { clampTimerDelay } from "../internal/timers.ts";
+import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
@@ -139,17 +139,13 @@ export namespace Pool {
 	export type State = Idle | Active | Closed;
 }
 
-type ItemHandle<A> = {
-	readonly item: A;
-	readonly createdAt: number;
-	idleTimer: ReturnType<typeof setTimeout> | undefined;
-};
+type ItemHandle<A> = { readonly item: A; readonly createdAt: number; idleTimer: (() => void) | undefined; };
 
 type Waiter<E, A> = {
 	readonly resolve: (result: Result<PoolError<E>, Pool.Lease<A>>) => void;
 	readonly signal: AbortSignal | undefined;
 	abortListener: (() => void) | undefined;
-	timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+	timeoutTimer: (() => void) | undefined;
 	settled: boolean;
 };
 
@@ -185,13 +181,21 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 	let closePromise: Promise<void> | undefined;
 
 	// `destroy` maps an item to a task definition; run it and settle when the destroy settles.
+	// Track the destruction before invoking the task: a destroy body that calls close()
+	// synchronously must be seen by that close's drain, or close would settle early.
 	const runDestroy = (item: A): Promise<unknown> => {
-		const task = Deferred.to.Promise(destroyTask(item)());
-		destroyTasks.add(task);
-		void Promise.allSettled([task]).then(() => {
-			destroyTasks.delete(task);
+		let settle!: (value: unknown) => void;
+		const completion = new Promise<unknown>((resolve) => {
+			settle = resolve;
 		});
-		return task;
+		destroyTasks.add(completion);
+		const task = Deferred.to.Promise(destroyTask(item)());
+		void Promise.allSettled([task]).then(([result]) => {
+			destroyTasks.delete(completion);
+			settle(result);
+			return undefined;
+		});
+		return completion;
 	};
 
 	const snapshot = (): Pool.State => {
@@ -234,7 +238,7 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 
 	const clearIdleTimer = (handle: ItemHandle<A>): void => {
 		if (handle.idleTimer !== undefined) {
-			clearTimeout(handle.idleTimer);
+			handle.idleTimer();
 			handle.idleTimer = undefined;
 		}
 	};
@@ -248,7 +252,7 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 			waiters.splice(idx, 1);
 		}
 		if (waiter.timeoutTimer !== undefined) {
-			clearTimeout(waiter.timeoutTimer);
+			waiter.timeoutTimer();
 			waiter.timeoutTimer = undefined;
 		}
 		if (waiter.signal !== undefined && waiter.abortListener !== undefined) {
@@ -332,7 +336,7 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 		if (idleTimeoutMs === undefined) {
 			return;
 		}
-		handle.idleTimer = setTimeout(() => {
+		handle.idleTimer = scheduleTimer(idleTimeoutMs, () => {
 			handle.idleTimer = undefined;
 			// The timer only survives while the item is idle — grantLease and destroyAll clear it
 			// on checkout and close — so the handle is still in the idle set here.
@@ -341,7 +345,7 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 			void runDestroy(handle.item);
 			notify();
 			fill();
-		}, clampTimerDelay(idleTimeoutMs));
+		});
 	};
 
 	function startCreation(waiter: Waiter<E, A>): void {
@@ -402,9 +406,9 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 	const enqueueWaiter = (waiter: Waiter<E, A>): void => {
 		waiters.push(waiter);
 		if (acquireTimeoutMs !== undefined) {
-			waiter.timeoutTimer = setTimeout(() => {
+			waiter.timeoutTimer = scheduleTimer(acquireTimeoutMs, () => {
 				settleWaiter(waiter, Result.make.err(poolTimeout()));
-			}, clampTimerDelay(acquireTimeoutMs));
+			});
 		}
 		if (waiter.signal !== undefined) {
 			// A signal that is already aborted never reaches the queue: acquire() rejects it before
@@ -437,6 +441,13 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 					clearIdleTimer(idleHandle);
 					if (isExpired(idleHandle)) {
 						void runDestroy(idleHandle.item);
+						// A synchronous close() from the destroy body closes the pool before this
+						// caller is registered anywhere; settle it here instead of starting a
+						// creation the closed pool would never settle.
+						if (isClosed) {
+							resolve(Result.make.err(poolClosed()));
+							return;
+						}
 						continue;
 					}
 					grantLease(idleHandle, waiter);

@@ -1,4 +1,4 @@
-import { clampTimerDelay } from "./timers.ts";
+import { scheduleTimer } from "./timers.ts";
 
 export const waitForDelay = (duration: number, signal?: AbortSignal): Promise<void> =>
 	new Promise((resolve) => {
@@ -6,16 +6,16 @@ export const waitForDelay = (duration: number, signal?: AbortSignal): Promise<vo
 			resolve();
 			return;
 		}
-		// The abort callback and timer callback share this handle.
-		// oxlint-disable-next-line prefer-const
-		let timer: ReturnType<typeof setTimeout>;
-		const onAbort = () => {
-			clearTimeout(timer);
-			resolve();
-		};
-		timer = setTimeout(() => {
+		let cancel = undefined as (() => void) | undefined;
+		const onAbort = (): void => {
+			cancel?.();
 			signal?.removeEventListener("abort", onAbort);
 			resolve();
-		}, clampTimerDelay(duration));
+		};
+		const onTimer = (): void => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		};
+		cancel = scheduleTimer(duration, onTimer);
 		signal?.addEventListener("abort", onAbort, { once: true });
 	});

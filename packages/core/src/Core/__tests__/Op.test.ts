@@ -3992,3 +3992,144 @@ test("interpret: keyed retry and timeout emit Retrying and settle with the timeo
 	expect(outcome).toStrictEqual({ kind: "OpErr", error: "Timeout" });
 	expect(calls).toBeGreaterThanOrEqual(1);
 });
+
+test("retry: a predicate that resets keyed manager does not resurrect Retrying state", async () => {
+	const resetRef: { reset?: () => void; } = {};
+	const op = Op.make((id: string): Task.Result<"fail", string> =>
+		Task.Result.tryCatch(() => Promise.reject(new Error(`boom:${id}`)), { onError: () => "fail" as const })
+	);
+	const retry: RetryPolicy<"fail"> = RetryPolicy.constant({
+		attempts: 3,
+		delay: Duration.milliseconds(1),
+		when: () => {
+			resetRef.reset?.();
+			return true;
+		},
+	});
+	const manager = Op.interpret(op, { strategy: "keyed", keyBy: (id: string) => id, retry });
+	resetRef.reset = () => manager.reset();
+	const kinds: string[] = [];
+	manager.subscribe((snapshot) => {
+		const state = snapshot.get("a");
+		if (state !== undefined) { kinds.push(state.kind); }
+	});
+	const outcome = await manager.run("a");
+
+	expect(outcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(manager.state.size).toBe(0);
+	expect(kinds).not.toContain("Retrying");
+});
+
+test("retry: a predicate that resets an exclusive manager leaves Idle state", async () => {
+	const resetRef: { reset?: () => void; } = {};
+	const op = Op.make((id: string): Task.Result<"fail", string> =>
+		Task.Result.tryCatch(() => Promise.reject(new Error(`boom:${id}`)), { onError: () => "fail" as const })
+	);
+	const retry: RetryPolicy<"fail"> = RetryPolicy.constant({
+		attempts: 3,
+		delay: Duration.milliseconds(1),
+		when: () => {
+			resetRef.reset?.();
+			return true;
+		},
+	});
+	const manager = Op.interpret(op, { strategy: "exclusive", retry });
+	resetRef.reset = () => manager.reset();
+	const kinds: string[] = [];
+	manager.subscribe((state) => kinds.push(state.kind));
+	const outcome = await manager.run("a");
+
+	expect(outcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(manager.state).toStrictEqual({ kind: "Idle" });
+	expect(kinds).not.toContain("Retrying");
+});
+
+test("abort: a replacement started by an abort listener keeps its slot and is reachable by abort-all", async () => {
+	let starts = 0;
+	let replacement: Deferred<Op.Outcome<string, number>> | undefined;
+	const spawn: { fn?: () => void; } = {};
+	const op = Op.make((_id: string): Task.Result<string, number> => (signal) => {
+		starts++;
+		if (starts === 1) {
+			return Deferred.from.Promise(new Promise<Result<string, number>>(() => {
+				signal?.addEventListener("abort", () => {
+					spawn.fn?.();
+				}, { once: true });
+			}));
+		}
+		return Deferred.from.Promise(new Promise<Result<string, number>>(() => {}));
+	});
+	const manager = Op.interpret(op, { strategy: "keyed", keyBy: (id: string) => id, perKey: "restartable" });
+	spawn.fn = () => {
+		replacement = manager.run("a");
+	};
+	const first = manager.run("a");
+	await Promise.resolve();
+	await Promise.resolve();
+	manager.abort("a");
+	const firstOutcome = await first;
+
+	expect(firstOutcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(manager.state.get("a")).toStrictEqual({ kind: "Pending" });
+	expect(replacement).toBeDefined();
+
+	manager.abort();
+	const replacementOutcome = await replacement!;
+
+	expect(replacementOutcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(manager.state.get("a")).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(starts).toBe(2);
+});
+
+test("retry: aborting from getDelay, onRetry, or Retrying notification settles aborted without resurrecting state", async () => {
+	const failOp = Op.make((id: string): Task.Result<"fail", string> =>
+		Task.Result.tryCatch(() => Promise.reject(new Error(`boom:${id}`)), { onError: () => "fail" as const })
+	);
+
+	const fromGetDelay: { abort?: () => void; } = {};
+	const viaGetDelay = Op.interpret(failOp, {
+		strategy: "exclusive",
+		retry: {
+			attempts: 3,
+			getDelay: () => {
+				fromGetDelay.abort?.();
+				return Duration.milliseconds(1);
+			},
+		},
+	});
+	fromGetDelay.abort = () => viaGetDelay.abort();
+	const getDelayKinds: string[] = [];
+	viaGetDelay.subscribe((state) => getDelayKinds.push(state.kind));
+	const getDelayOutcome = await viaGetDelay.run("a");
+
+	expect(getDelayOutcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(getDelayKinds).not.toContain("Retrying");
+	expect(viaGetDelay.state).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+
+	const fromOnRetry: { abort?: () => void; } = {};
+	const viaOnRetry = Op.interpret(failOp, {
+		strategy: "exclusive",
+		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(1), onRetry: () => fromOnRetry.abort?.() }),
+	});
+	fromOnRetry.abort = () => viaOnRetry.abort();
+	const onRetryOutcome = await viaOnRetry.run("a");
+
+	expect(onRetryOutcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(viaOnRetry.state).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+
+	const viaSubscriber = Op.interpret(failOp, {
+		strategy: "exclusive",
+		retry: RetryPolicy.constant({ attempts: 3, delay: Duration.milliseconds(1) }),
+	});
+	let abortedFromRetrying = false;
+	viaSubscriber.subscribe((state) => {
+		if (state.kind === "Retrying" && !abortedFromRetrying) {
+			abortedFromRetrying = true;
+			viaSubscriber.abort();
+		}
+	});
+	const subscriberOutcome = await viaSubscriber.run("a");
+
+	expect(subscriberOutcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(viaSubscriber.state).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+});

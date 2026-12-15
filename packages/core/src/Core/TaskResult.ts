@@ -1,7 +1,7 @@
 import { type Awaitable, type KeysOfUnion, type MatchHandlerReturn } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { isBudgetExhausted, normalizeBudgetMs } from "../internal/RetryBudget.ts";
-import { clampTimerDelay } from "../internal/timers.ts";
+import { scheduleTimer } from "../internal/timers.ts";
 import { waitForDelay } from "../internal/waitForDelay.ts";
 import { Duration } from "../Types/Duration.ts";
 import type { RetryPolicy } from "../Types/RetryPolicy.ts";
@@ -17,10 +17,11 @@ import { Task } from "./Task.ts";
 const makeOk = <A>(value: A): Task.Result<never, A> => Task.make(CoreResult.make.ok(value));
 const makeErr = <const E>(error: E): Task.Result<E, never> => Task.make(CoreResult.make.err(error));
 
+type FieldKeys<T> = T extends unknown ? keyof T : never;
 type TaskErrOf<T> = T extends Task.Result<infer E, unknown> ? E : never;
 type TaskValueOf<T> = T extends Task.Result<unknown, infer A> ? A : never;
 type TaskFieldsOf<T> = T extends object ? T[keyof T] : never;
-type TaskStructOutput<T> = T extends unknown
+export type TaskStructOutput<T> = T extends unknown
 	? StructSimplify<
 		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskValueOf<T[K]>; }
 		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskValueOf<NonNullable<T[K]>>; }
@@ -38,13 +39,16 @@ type AnyValuesOf<T extends readonly Task.Result<unknown, unknown>[]> = {
 const mapTaskResult = <A, B>(transform: (value: A) => B) => <E = never>(task: Task.Result<E, A>): Task.Result<E, B> =>
 	Task.map(CoreResult.map<A, B>(transform))(task);
 
+type ChainTaskResultError<T> = T extends Task.Result<infer E, unknown> ? E : never;
+type ChainTaskResultValue<T> = T extends Task.Result<unknown, infer A> ? A : never;
+
 const chainTaskResult =
-	<E2 = never, A = unknown, B = unknown>(transform: (value: A) => Task.Result<E2, B>) =>
-	<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, B> =>
-		Task.chain((result: Result<E1, A>) =>
+	<A, T extends Task.Result<unknown, unknown>>(transform: (value: A) => T) =>
+	<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | ChainTaskResultError<T>, ChainTaskResultValue<T>> =>
+		Task.chain<Result<E1, A>, Result<E1 | ChainTaskResultError<T>, ChainTaskResultValue<T>>>((result) =>
 			CoreResult.is.ok(result)
-				? transform(result.value)
-				: Task.make(CoreResult.make.err(result.error) as Result<E1 | E2, B>)
+				? transform(result.value) as Task.Result<E1 | ChainTaskResultError<T>, ChainTaskResultValue<T>>
+				: Task.make(CoreResult.make.err(result.error) as Result<E1 | ChainTaskResultError<T>, ChainTaskResultValue<T>>)
 		)(task);
 
 const matchTaskResultCases =
@@ -458,7 +462,7 @@ export const TaskResult = {
 			transform: (value: A) => Task.Result<E2, B>,
 		) =>
 		<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, A & { [P in K]: B; }> =>
-			chainTaskResult<E2, A, A & { [P in K]: B; }>((acc) =>
+			chainTaskResult<A, Task.Result<E2, A & { [P in K]: B; }>>((acc) =>
 				mapTaskResult<B, A & { [P in K]: B; }>((val) => {
 					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & { [P in K]: B; };
 					return accumulator;
@@ -468,7 +472,7 @@ export const TaskResult = {
 	/**
 	 * Combines a record of Task.Results into a single Task.Result of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
 	 * Evaluates all tasks in parallel, forwarding the AbortSignal down to each sub-task.
-	 * Returns the first Err encountered in key order.
+	 * Returns the first Err encountered in key order. A field whose value is `undefined` is skipped and typed optional in the output record.
 	 *
 	 * @example
 	 * ```ts
@@ -479,9 +483,8 @@ export const TaskResult = {
 	 * ```
 	 */
 	struct:
-		<T extends object>(
-			fields: T extends readonly unknown[] ? never
-				: T & { readonly [K in keyof T]: Task.Result<unknown, unknown> | undefined; },
+		<T extends object = {}>(
+			fields: T & { readonly [K in FieldKeys<T>]?: Task.Result<unknown, unknown> | undefined; },
 		): Task.Result<TaskErrOf<TaskFieldsOf<T>>, TaskStructOutput<T>> =>
 		(signal) =>
 			Deferred.from.Promise((() => {
@@ -686,14 +689,15 @@ export const TaskResult = {
 		(outerSignal) =>
 			Deferred.from.Promise((() => {
 				const controller = new AbortController();
-				let timerId: ReturnType<typeof setTimeout> | undefined;
+				let cancelTimer: (() => void) | undefined;
 
 				const onOuterAbort = () => {
 					controller.abort();
 				};
 
 				const cleanUp = () => {
-					clearTimeout(timerId);
+					cancelTimer?.();
+					cancelTimer = undefined;
 					outerSignal?.removeEventListener("abort", onOuterAbort);
 				};
 
@@ -711,11 +715,11 @@ export const TaskResult = {
 						return res;
 					}),
 					new Promise<Result<E1 | E2, A>>((resolve) => {
-						timerId = setTimeout(() => {
+						cancelTimer = scheduleTimer(Duration.to.milliseconds(policy.duration), () => {
 							cleanUp();
 							resolve(CoreResult.make.err(policy.onTimeout()));
 							controller.abort();
-						}, clampTimerDelay(Duration.to.milliseconds(policy.duration)));
+						});
 					}),
 				]);
 			})()),

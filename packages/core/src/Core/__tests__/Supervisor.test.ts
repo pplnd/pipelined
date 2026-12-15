@@ -717,3 +717,66 @@ test("run: fractional jitter schedules one attempt per cadence boundary", async 
 		}
 	});
 });
+
+test("run: a repeat interval above the native timer maximum fires only at the full interval", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const supervisor = Supervisor.make(
+			Task.from.sync(() => {
+				calls++;
+				return Result.make.ok(undefined);
+			}),
+			{
+				restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+				repeat: RepeatPolicy.spacing({ every: Duration.days(30) }),
+			},
+		);
+		const lifetime = supervisor.run();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(calls).toBe(1);
+
+		// Just short of 30 days: the old clamped timer would have fired more than once by now.
+		await vi.advanceTimersByTimeAsync(2_592_000_000 - 1);
+
+		expect(calls).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(calls).toBe(2);
+
+		supervisor.abort();
+		await vi.advanceTimersByTimeAsync(0);
+
+		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+	});
+});
+
+test("run: aborting during a long repeat wait cancels the chained timer", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const supervisor = Supervisor.make(
+			Task.from.sync(() => {
+				calls++;
+				return Result.make.ok(undefined);
+			}),
+			{
+				restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+				repeat: RepeatPolicy.spacing({ every: Duration.days(30) }),
+			},
+		);
+		const lifetime = supervisor.run();
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(2_147_483_647);
+
+		expect(calls).toBe(1);
+
+		supervisor.abort();
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(2_592_000_000);
+
+		expect(calls).toBe(1);
+		expect(vi.getTimerCount()).toBe(0);
+		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+	});
+});

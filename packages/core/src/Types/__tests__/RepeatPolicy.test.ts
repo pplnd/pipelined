@@ -118,3 +118,18 @@ test("cadence: rounds fractional jitter delays up to the next millisecond", () =
 		random.mockRestore();
 	}
 });
+
+test("spacing: preserves intervals above the native timer maximum", () => {
+	const thirtyDays = 2_592_000_000;
+	const policy = RepeatPolicy.spacing({ every: Duration.milliseconds(thirtyDays) });
+
+	expect(delayMs(policy.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) }))).toBe(thirtyDays);
+});
+
+test("cadence: preserves intervals above the native timer maximum", () => {
+	const thirtyDays = 2_592_000_000;
+	const policy = RepeatPolicy.cadence({ every: Duration.milliseconds(thirtyDays) });
+
+	expect(delayMs(policy.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) }))).toBe(thirtyDays);
+	expect(delayMs(policy.getDelay({ tick: 1, elapsed: Duration.milliseconds(1) }))).toBe(thirtyDays - 1);
+});

@@ -16,8 +16,8 @@ same set.
   returns `None`.
 - `merge` is shallow and gives the supplied object precedence; `mergeWith` combines colliding values
   with a callback.
-- `traverse` and `sequence` combine `Maybe` or `Result` values across own enumerable keys and stop
-  at the first `None` or `Err`.
+- `traverse` and `sequence` combine `Maybe` or `Result` values across own enumerable string and
+  numeric keys and stop at the first `None` or `Err`; symbol keys are omitted.
 - `map`, `filter`, and `size` read `Object.keys`, so only own enumerable string keys are included.
 
 Reach for `Rec` when keys are strings and the value is a plain object. [`Dict`](/guides/dict/) keeps
@@ -140,14 +140,15 @@ Rec.lookup("missing")({ present: undefined }); // None
 only the two colliding values. `mapKeys` and `mapEntries` keep the later entry when two keys
 collide, in enumeration order.
 
-`map`, `filter`, `keys`, and `size` use `Object.keys` and `Object.values`, so non-enumerable,
-inherited, and symbol-keyed fields are ignored. An object whose only fields are symbol keys is empty
-for these operations, and `Rec.is.nonEmpty` returns false.
+`map`, `filter`, `keys`, `size`, `sequence`, and `compact` use `Object.keys` and `Object.values`, so
+non-enumerable, inherited, and symbol-keyed fields are ignored. An object whose only fields are
+symbol keys is empty for these operations, and `Rec.is.nonEmpty` returns false.
 
 `updateIn` copies each object along the path and copies an array with `slice`. The callback receives
 `undefined` when the leaf key is absent, including on a path that does not exist yet.
 
 `traverse.Maybe` returns `Some({})` for an empty object, and `traverse.Result` returns `Ok({})`;
-there is no missing value to stop on. `sequence` combines values that were already created. For a
-keyed collection that must keep at least one entry, [Non-Empty Collections](/guides/nonempty/)
-covers the guards that `Rec` provides.
+there is no missing value to stop on. `sequence` combines values that were already created; a field
+whose value is `undefined` is skipped and typed optional in the output record. For a keyed
+collection that must keep at least one entry, [Non-Empty Collections](/guides/nonempty/) covers the
+guards that `Rec` provides.

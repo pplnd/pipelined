@@ -190,9 +190,12 @@ aligns to fixed grid multiples, and both accept `jitter`.
 | `supervisor.subscribe(listener)` | Observes transitions.      | An unsubscribe function                                 |
 
 `Running` carries `restarts`, the attempts that failed since the last success, and `completed`, the
-successful attempts since the lifetime started. `BackingOff` carries the failed `attempt`, the
-`delay` before the next one, and its `error`. `Stopped` carries the `reason`, either `"completed"`
-or `"aborted"`. `Failed` carries `attempts` and the final error.
+successful attempts since the lifetime started. It is published when an attempt starts and again
+after each successful attempt under a repeat policy (`restarts: 0`, updated `completed`), so a
+repeat cycle publishes the same `restarts: 0` payload twice; key subscribers on the `completed`
+transition rather than on arrival. `BackingOff` carries the failed `attempt`, the `delay` before the
+next one, and its `error`. `Stopped` carries the `reason`, either `"completed"` or `"aborted"`.
+`Failed` carries `attempts` and the final error.
 
 ## Failure Behavior and Edge Cases
 

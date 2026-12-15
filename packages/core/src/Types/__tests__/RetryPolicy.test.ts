@@ -114,7 +114,7 @@ test("constant: preserves when and onRetry callbacks", () => {
 	expect(retryCalled).toBe(true);
 });
 
-test("exponential: respects zero maxDelay and clamps invalid delays", () => {
+test("exponential: respects zero maxDelay, preserves long delays, and clamps invalid delays", () => {
 	const zero = RetryPolicy.exponential({
 		attempts: 2,
 		initial: Duration.milliseconds(100),
@@ -125,7 +125,7 @@ test("exponential: respects zero maxDelay and clamps invalid delays", () => {
 
 	const huge = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), factor: 2 });
 
-	expect(Duration.to.milliseconds(huge.getDelay(40))).toBe(2_147_483_647);
+	expect(Duration.to.milliseconds(huge.getDelay(40))).toBe(54_975_581_388_800);
 
 	const invalid = RetryPolicy.exponential({
 		attempts: 2,
@@ -156,7 +156,13 @@ test("exponential: normalizes non-finite factors and attempts", () => {
 
 	const overflow = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), factor: 2 });
 
-	expect(Duration.to.milliseconds(overflow.getDelay(2_000))).toBe(2_147_483_647);
+	expect(Duration.to.milliseconds(overflow.getDelay(2_000))).toBe(Number.POSITIVE_INFINITY);
+});
+
+test("exponential: jitter keeps a non-finite overflow delay unbounded", () => {
+	const policy = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), jitter: true });
+
+	expect(Duration.to.milliseconds(policy.getDelay(2_000))).toBe(Number.POSITIVE_INFINITY);
 });
 
 test("exponential: forwards an optional budget onto the policy", () => {

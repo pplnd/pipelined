@@ -110,6 +110,7 @@ function apply<E2 = never, A = never>(
 	};
 }
 
+type FieldKeys<T> = T extends unknown ? keyof T : never;
 type StructErrorOf<T> = T extends Validation.Failed<infer E> ? E : never;
 type StructValueOf<T> = T extends Validation.Passed<infer A> ? A : never;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
@@ -185,11 +186,19 @@ export const Validation = {
 		failed: makeFailed,
 
 		/**
-		 * Creates a failed Validation from multiple errors.
+		 * Creates a failed Validation from a non-empty array of errors.
+		 *
+		 * The parameter is `NonEmptyArr<E>`: narrow a plain error array with `Arr.is.nonEmpty`
+		 * before calling, and return a passed value when the array is empty.
+		 *
+		 * @see {@link Validation.make.failed} to fail with a single error.
 		 *
 		 * @example
 		 * ```ts
-		 * Validation.make.failedAll(["Invalid input"]);
+		 * const errors: string[] = collectErrors(input);
+		 * const validation = Arr.is.nonEmpty(errors)
+		 *   ? Validation.make.failedAll(errors)
+		 *   : Validation.make.passed(input);
 		 * ```
 		 */
 		failedAll: makeFailedAll,
@@ -556,7 +565,7 @@ export const Validation = {
 
 	/**
 	 * Combines a record of Validations into a single Validation of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Accumulates all failed branches' errors.
+	 * Accumulates all failed branches' errors. A field whose value is `undefined` is skipped and typed optional in the output record.
 	 *
 	 * @example
 	 * ```ts
@@ -571,9 +580,8 @@ export const Validation = {
 	 * }); // Failed(["Name required", "Age must be >= 0"])
 	 * ```
 	 */
-	struct: <T extends object>(
-		fields: T extends readonly unknown[] ? never
-			: T & { readonly [K in keyof T]: Validation<unknown, unknown> | undefined; },
+	struct: <T extends object = {}>(
+		fields: T & { readonly [K in FieldKeys<T>]?: Validation<unknown, unknown> | undefined; },
 	): Validation<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
 		type ErrUnion = StructErrorOf<StructFieldsOf<T>>;
 		type Out = StructOutput<T>;

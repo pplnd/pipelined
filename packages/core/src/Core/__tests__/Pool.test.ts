@@ -841,3 +841,49 @@ test("close: a factory-triggered shutdown waits for the late item to be destroye
 	expect(settled).toBe(true);
 	expect(destroyed).toBe(1);
 });
+
+test("acquire: synchronous close from an expired item's destroy settles the checkout with PoolClosed", async () => {
+	let creations = 0;
+	let destroyCalls = 0;
+	let releaseDestroy: (() => void) | undefined;
+	const pool: Pool<"offline", string> = Pool.make<"offline", string>({
+		acquire: Task.Result.tryCatch(() => {
+			creations++;
+			return Promise.resolve(`db-${creations}`);
+		}, { onError: () => "offline" as const }),
+		destroy: () => () => {
+			destroyCalls++;
+			void pool.close();
+			return Deferred.from.Promise(new Promise<void>((resolve) => {
+				releaseDestroy = resolve;
+			}));
+		},
+		maxSize: 1,
+		maxLifetime: Duration.milliseconds(10),
+	});
+	const first = await pool.acquire();
+	if (Result.is.err(first)) { throw new Error("expected lease"); }
+	await first.value.release();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	const outcome = await pool.acquire();
+
+	expect(outcome).toStrictEqual(Result.make.err({ kind: "PoolClosed" }));
+	expect(creations).toBe(1);
+	expect(destroyCalls).toBe(1);
+
+	let closeSettled = false;
+	void Deferred.to.Promise(pool.close()).then(() => {
+		closeSettled = true;
+	});
+	await Promise.resolve();
+	await Promise.resolve();
+
+	expect(closeSettled).toBe(false);
+
+	if (releaseDestroy === undefined) { throw new Error("expected destroy to start"); }
+	releaseDestroy();
+	await Deferred.to.Promise(pool.close());
+
+	expect(closeSettled).toBe(true);
+});

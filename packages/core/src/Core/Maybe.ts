@@ -50,6 +50,7 @@ function makeNone(): Maybe<unknown> {
 const isSome = <A>(maybe: Maybe<A>): maybe is Maybe.Some<A> => maybe.kind === "Some";
 const isNone = <A>(maybe: Maybe<A>): maybe is Maybe.None => maybe.kind === "None";
 
+type FieldKeys<T> = T extends unknown ? keyof T : never;
 type StructValueOf<T> = T extends Maybe.Some<infer A> ? A : never;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
@@ -534,7 +535,7 @@ export const Maybe = {
 
 	/**
 	 * Combines a record of Maybes into a single Maybe of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Evaluates fields in key order and short-circuits on the first None.
+	 * Evaluates fields in key order and short-circuits on the first None. A field whose value is `undefined` is skipped and typed optional in the output record.
 	 *
 	 * @see {@link Maybe.assign} to combine values sequentially with inter-field dependencies.
 	 *
@@ -546,8 +547,8 @@ export const Maybe = {
 	 * }); // Some({ name: "Alice", age: 30 })
 	 * ```
 	 */
-	struct: <T extends object>(
-		fields: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: Maybe<unknown> | undefined; },
+	struct: <T extends object = {}>(
+		fields: T & { readonly [K in FieldKeys<T>]?: Maybe<unknown> | undefined; },
 	): Maybe<StructOutput<T>> => {
 		type Out = StructOutput<T>;
 		const result = {} as Out;

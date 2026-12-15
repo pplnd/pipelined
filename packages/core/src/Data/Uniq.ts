@@ -72,6 +72,9 @@ const singleton = <A>(item: A): ReadonlySet<A> => new globalThis.Set([item]);
 /**
  * Creates a unique set from an array of elements.
  *
+ * @see {@link Uniq.NonEmpty.from.set} to refine the result to a set with at least one value.
+ * @see {@link Arr.NonEmpty.from.array} to refine an array to a non-empty array, the array counterpart.
+ *
  * @example
  * ```ts
  * Uniq.from.array([1, 2, 2, 3]); // Set(3) { 1, 2, 3 }
@@ -314,6 +317,9 @@ const UniqNonEmptyConst = {
 	from: {
 		/**
 		 * Refines a standard Set to a NonEmptySet, returning `Some` if size > 0, `None` otherwise.
+		 *
+		 * @see {@link Uniq.from.array} to build a set from an array first; the non-empty refinement is a separate step.
+		 * @see {@link Arr.NonEmpty.from.array} to refine an array to a non-empty array.
 		 *
 		 * @example
 		 * ```ts

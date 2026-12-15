@@ -186,6 +186,8 @@ options.
 
 `Task.Result.struct` starts every field and waits for all of them, even when one returns `Err`
 early. If several fields fail, the first error in field order wins, regardless of completion order.
+A field whose value is `undefined` is skipped and typed optional in the output record, so a
+partially populated input object assigns under `exactOptionalPropertyTypes`.
 
 ```ts
 import { Duration, Task, pipe } from "@pplnd/core";

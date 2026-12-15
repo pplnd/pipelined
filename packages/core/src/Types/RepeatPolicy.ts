@@ -1,4 +1,3 @@
-import { clampTimerDelay } from "../internal/timers.ts";
 import { Duration } from "./Duration.ts";
 
 /**
@@ -70,7 +69,7 @@ export const RepeatPolicy = {
 			getDelay: () => {
 				if (everyMs === null) { return null; }
 				const ms = jitter ? everyMs / 2 + Math.random() * (everyMs / 2) : everyMs;
-				return Duration.milliseconds(clampTimerDelay(ms));
+				return Duration.milliseconds(ms);
 			},
 		};
 	},
@@ -100,7 +99,7 @@ export const RepeatPolicy = {
 				const periods = relative < 0 ? 0 : Math.floor(relative / everyMs) + 1;
 				const target = anchorOffsetMs + periods * everyMs;
 				const delay = target - elapsedMs;
-				return Duration.milliseconds(clampTimerDelay(Math.ceil(delay)));
+				return Duration.milliseconds(Math.ceil(delay));
 			},
 		};
 	},

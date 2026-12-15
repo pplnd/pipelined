@@ -185,11 +185,12 @@ discarded it. A dropped call is not a failed request, so render the reasons sepa
 it does not inspect thrown values, and a task that rejects breaks the settlement guarantee and can
 leave the caller's run unsettled.
 
-Retry runs the whole task again and reports `Retrying` to subscribers between attempts. A policy
-whose `attempts` is not a positive integer means a single attempt, a zero delay skips the wait,
-`when` filters which errors are retried, and `onRetry` runs before each delay. Timeout produces
-`OpErr` from `onTimeout` and covers the entire retry sequence; when the deadline fires, the manager
-aborts the work's signal.
+Retry runs the whole task again and reports `Retrying` to subscribers between attempts. Each retry
+re-invokes the factory passed to `Op.make`, so state captured inside the factory resets per attempt;
+keep per-attempt state inside the returned task. A policy whose `attempts` is not a positive integer
+means a single attempt, a zero delay skips the wait, `when` filters which errors are retried, and
+`onRetry` runs before each delay. Timeout produces `OpErr` from `onTimeout` and covers the entire
+retry sequence; when the deadline fires, the manager aborts the work's signal.
 
 Aborting a manager settles its pending run as `OpNil("aborted")` and reports the aborted state. The
 manager can settle the caller before the work stops, so pass its signal to work that supports

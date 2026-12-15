@@ -15,11 +15,25 @@ import { Dict } from "./Dict.ts";
  */
 type NonEmptyRecord<A, K extends string = string> = Brand<InternalNonEmpty<"Rec">, Readonly<Record<K, A>>>;
 
+type RecKey<T> = T extends unknown ? keyof T & (string | number) : never;
 type MaybeValue<T> = T extends CoreMaybe.Some<infer A> ? A : never;
 type ResultValue<T> = T extends CoreResult.Ok<infer A> ? A : never;
 type ResultError<T> = T extends CoreResult.Err<infer E> ? E : never;
-type MaybeFieldsOf<T> = T extends object ? NonNullable<T[keyof T]> : never;
-type ResultFieldsOf<T> = T extends object ? NonNullable<T[keyof T]> : never;
+type MaybeFieldsOf<T> = T extends unknown ? NonNullable<T[RecKey<T>]> : never;
+type Simplify<T> = { [K in keyof T]: T[K]; };
+type SequenceResultOutput<T> = T extends unknown
+	? Simplify<
+		& { readonly [K in RecKey<T> as undefined extends T[K] ? never : K]: ResultValue<T[K]>; }
+		& { readonly [K in RecKey<T> as undefined extends T[K] ? K : never]?: ResultValue<NonNullable<T[K]>>; }
+	>
+	: never;
+type SequenceResultError<T> = T extends unknown ? ResultError<NonNullable<T[RecKey<T>]>> : never;
+type SequenceMaybeOutput<T> = T extends unknown
+	? Simplify<
+		& { readonly [K in RecKey<T> as undefined extends T[K] ? never : K]: MaybeValue<T[K]>; }
+		& { readonly [K in RecKey<T> as undefined extends T[K] ? K : never]?: MaybeValue<NonNullable<T[K]>>; }
+	>
+	: never;
 
 // =============================================================================
 // Private Helpers & Traverse/Sequence Implementations
@@ -54,9 +68,23 @@ const traverseMaybe =
 		return { kind: "Some", value: result };
 	};
 
-const sequenceMaybe = <T extends object>(
-	record: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: CoreMaybe<unknown> | undefined; },
-): CoreMaybe<Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>> => {
+/**
+ * Sequences a record of Maybes into a single Maybe of a record.
+ *
+ * Combines own enumerable string and numeric keys in key order and stops at the first `None`.
+ * Symbol keys are ignored. A field whose value is `undefined` is skipped and typed optional in
+ * the output record.
+ *
+ * @see {@link Rec.sequence.Result} to sequence Results instead.
+ *
+ * @example
+ * ```ts
+ * Rec.sequence.Maybe({ a: Maybe.make.some(1), b: Maybe.make.none() }); // None
+ * ```
+ */
+const sequenceMaybe = <T extends object = {}>(
+	record: T & { readonly [K in RecKey<T>]?: CoreMaybe<unknown> | undefined; },
+): CoreMaybe<SequenceMaybeOutput<T>> => {
 	const result: Record<string, unknown> = {};
 	const recordKeys = Object.keys(record);
 	for (let i = 0; i < recordKeys.length; i++) {
@@ -66,11 +94,11 @@ const sequenceMaybe = <T extends object>(
 			continue;
 		}
 		if (maybeVal.kind === "None") {
-			return maybeVal as CoreMaybe<Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>>;
+			return maybeVal as CoreMaybe<SequenceMaybeOutput<T>>;
 		}
 		_setKey(result, key, maybeVal.value);
 	}
-	return { kind: "Some", value: result } as CoreMaybe<Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>>;
+	return { kind: "Some", value: result } as CoreMaybe<SequenceMaybeOutput<T>>;
 };
 
 const traverseResult =
@@ -89,14 +117,24 @@ const traverseResult =
 		return { kind: "Ok", value: result };
 	};
 
-const sequenceResult = <T extends object>(
-	record: T extends readonly unknown[] ? never
-		: T & { readonly [K in keyof T]: CoreResult<unknown, unknown> | undefined; },
-): CoreResult<ResultError<ResultFieldsOf<T>>, Readonly<Record<string, ResultValue<ResultFieldsOf<T>>>>> => {
-	type SequenceResult = CoreResult<
-		ResultError<ResultFieldsOf<T>>,
-		Readonly<Record<string, ResultValue<ResultFieldsOf<T>>>>
-	>;
+/**
+ * Sequences a record of Results into a single Result of a record.
+ *
+ * Combines own enumerable string and numeric keys in key order and stops at the first `Err`.
+ * Symbol keys are ignored. A field whose value is `undefined` is skipped and typed optional in
+ * the output record.
+ *
+ * @see {@link Rec.sequence.Maybe} to sequence Maybes instead.
+ *
+ * @example
+ * ```ts
+ * Rec.sequence.Result({ a: Result.make.ok(1), b: Result.make.err("bad") }); // Err("bad")
+ * ```
+ */
+const sequenceResult = <T extends object = {}>(
+	record: T & { readonly [K in RecKey<T>]?: CoreResult<unknown, unknown> | undefined; },
+): CoreResult<SequenceResultError<T>, SequenceResultOutput<T>> => {
+	type SequenceResult = CoreResult<SequenceResultError<T>, SequenceResultOutput<T>>;
 	const result: Record<string, unknown> = {};
 	const recordKeys = Object.keys(record);
 	for (let i = 0; i < recordKeys.length; i++) {
@@ -542,7 +580,8 @@ const mapKeys =
 
 /**
  * Removes all `None` values from a `Record<string, Maybe<A>>`, returning a plain `Record<string, A>`.
- * Useful when building records from fallible lookups.
+ * Useful when building records from fallible lookups. Own enumerable string and numeric keys are
+ * processed; symbol keys are ignored, and a field whose value is `undefined` is skipped.
  *
  * @example
  * ```ts
@@ -550,8 +589,8 @@ const mapKeys =
  * // { a: 1, c: 3 }
  * ```
  */
-const compact = <T extends object>(
-	record: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: CoreMaybe<unknown> | undefined; },
+const compact = <T extends object = {}>(
+	record: T & { readonly [K in RecKey<T>]?: CoreMaybe<unknown> | undefined; },
 ): Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>> => {
 	const recKeys = Object.keys(record);
 	if (recKeys.length === 0) {

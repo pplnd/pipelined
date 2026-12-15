@@ -170,3 +170,38 @@ test("struct: marks required task fields that can be undefined as optional in th
 
 	expectTypeOf(structured).toEqualTypeOf<Task.Maybe<{ avatar?: string | undefined; name: string; }>>();
 });
+
+test("struct: accepts generic record wrappers, wrapped length fields, and rejects arrays", () => {
+	const generic = <T extends Record<string, Task.Maybe<number>>>(fields: T) => Task.Maybe.struct(fields);
+	const a: Task.Maybe<number> = constTruthyBool() ? Task.Maybe.make.some(1) : Task.Maybe.make.none();
+	const b: Task.Maybe<number> = constTruthyBool() ? Task.Maybe.make.some(2) : Task.Maybe.make.none();
+	const wrapped = generic({ a, b });
+
+	expectTypeOf(wrapped).toEqualTypeOf<Task.Maybe<{ a: number; b: number; }>>();
+
+	const withLength = Task.Maybe.struct({ length: Task.Maybe.make.some(1), name: Task.Maybe.make.some("x") });
+
+	expectTypeOf(withLength).toEqualTypeOf<Task.Maybe<{ length: number; name: string; }>>();
+
+	// @ts-expect-error arrays are not records of tasks
+	Task.Maybe.struct([Task.Maybe.make.some(1)]);
+	// @ts-expect-error unwrapped fields are rejected
+	Task.Maybe.struct({ a: "raw" });
+});
+
+test("struct: validates numeric keys and disjoint union branches", () => {
+	const numeric = Task.Maybe.struct({ name: Task.Maybe.make.some("Alice"), 42: Task.Maybe.make.some(7) });
+
+	expectTypeOf(numeric).toEqualTypeOf<Task.Maybe<{ name: string; 42: number; }>>();
+
+	type Disjoint = { readonly email: Task.Maybe<string>; } | { readonly age: Task.Maybe<number>; };
+	const disjoint = constTruthyBool() ? { email: Task.Maybe.make.some("a") } : { age: Task.Maybe.make.some(42) };
+	const disjointResult = Task.Maybe.struct(disjoint as Disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<Task.Maybe<{ readonly email: string; } | { readonly age: number; }>>();
+
+	// @ts-expect-error numeric key must hold a Task.Maybe
+	Task.Maybe.struct({ name: Task.Maybe.make.some("Alice"), 42: "raw" });
+	// @ts-expect-error a union branch that is not a Task.Maybe record must be rejected
+	Task.Maybe.struct(constTruthyBool() ? { email: Task.Maybe.make.some("a") } : { age: 42 } as const);
+});

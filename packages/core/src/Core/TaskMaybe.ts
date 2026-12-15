@@ -5,8 +5,9 @@ import { type Result, Result as CoreResult } from "./Result.ts";
 import { Task } from "./Task.ts";
 
 const makeSome = <A>(value: A): Task.Maybe<A> => Task.make(CoreMaybe.make.some(value));
+type FieldKeys<T> = T extends unknown ? keyof T : never;
 type TaskMaybeValueOf<T> = T extends Task.Maybe<infer A> ? A : never;
-type TaskMaybeStructOutput<T> = T extends unknown
+export type TaskMaybeStructOutput<T> = T extends unknown
 	? StructSimplify<
 		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskMaybeValueOf<T[K]>; }
 		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskMaybeValueOf<NonNullable<T[K]>>; }
@@ -367,7 +368,7 @@ export const TaskMaybe = {
 
 	/**
 	 * Combines a record of Task.Maybes into a single Task.Maybe of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Evaluates fields in parallel and returns None if any task resolves to None.
+	 * Evaluates fields in parallel and returns None if any task resolves to None. A field whose value is `undefined` is skipped and typed optional in the output record.
 	 *
 	 * @example
 	 * ```ts
@@ -378,8 +379,8 @@ export const TaskMaybe = {
 	 * ```
 	 */
 	struct:
-		<T extends object>(
-			fields: T extends readonly unknown[] ? never : T & { readonly [K in keyof T]: Task.Maybe<unknown> | undefined; },
+		<T extends object = {}>(
+			fields: T & { readonly [K in FieldKeys<T>]?: Task.Maybe<unknown> | undefined; },
 		): Task.Maybe<TaskMaybeStructOutput<T>> =>
 		(signal) =>
 			Deferred.from.Promise((() => {

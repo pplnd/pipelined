@@ -228,3 +228,55 @@ test("struct: marks required task fields that can be undefined as optional in th
 
 	expectTypeOf(structured).toEqualTypeOf<Task.Validation<string, { avatar?: string | undefined; name: string; }>>();
 });
+
+test("struct: accepts generic record wrappers, wrapped length fields, and rejects arrays", () => {
+	const generic = <T extends Record<string, Task.Validation<string, number>>>(fields: T) =>
+		Task.Validation.struct(fields);
+	const a: Task.Validation<string, number> = constTruthyBool()
+		? Task.Validation.make.passed(1)
+		: Task.Validation.make.failed("e");
+	const b: Task.Validation<string, number> = constTruthyBool()
+		? Task.Validation.make.passed(2)
+		: Task.Validation.make.failed("e");
+	const wrapped = generic({ a, b });
+
+	expectTypeOf(wrapped).toEqualTypeOf<Task.Validation<string, { a: number; b: number; }>>();
+
+	const withLength = Task.Validation.struct({
+		length: Task.Validation.make.passed(1),
+		name: Task.Validation.make.passed("x"),
+	});
+
+	expectTypeOf(withLength).toEqualTypeOf<Task.Validation<never, { length: number; name: string; }>>();
+
+	// @ts-expect-error arrays are not records of tasks
+	Task.Validation.struct([Task.Validation.make.passed(1)]);
+	// @ts-expect-error unwrapped fields are rejected
+	Task.Validation.struct({ a: "raw" });
+});
+
+test("struct: validates numeric keys and disjoint union branches", () => {
+	const numeric = Task.Validation.struct({
+		name: Task.Validation.make.passed("Alice"),
+		42: Task.Validation.make.passed(7),
+	});
+
+	expectTypeOf(numeric).toEqualTypeOf<Task.Validation<never, { name: string; 42: number; }>>();
+
+	type Disjoint = { readonly email: Task.Validation<string, string>; } | {
+		readonly age: Task.Validation<string, number>;
+	};
+	const disjoint = constTruthyBool()
+		? { email: Task.Validation.make.passed("a") }
+		: { age: Task.Validation.make.passed(42) };
+	const disjointResult = Task.Validation.struct(disjoint as Disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<
+		Task.Validation<string, { readonly email: string; } | { readonly age: number; }>
+	>();
+
+	// @ts-expect-error numeric key must hold a Task.Validation
+	Task.Validation.struct({ name: Task.Validation.make.passed("Alice"), 42: "raw" });
+	// @ts-expect-error a union branch that is not a Task.Validation record must be rejected
+	Task.Validation.struct(constTruthyBool() ? { email: Task.Validation.make.passed("a") } : { age: 42 } as const);
+});

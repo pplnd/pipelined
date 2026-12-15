@@ -419,3 +419,58 @@ test("struct: union record inputs keep branch-specific values and errors", () =>
 		>
 	>();
 });
+
+test("struct: accepts generic record wrappers, wrapped length fields, and rejects arrays", () => {
+	const generic = <T extends Record<string, Task.Result<string, number>>>(fields: T) => Task.Result.struct(fields);
+	const a: Task.Result<string, number> = constTruthyBool() ? Task.Result.make.ok(1) : Task.Result.make.err("e");
+	const b: Task.Result<string, number> = constTruthyBool() ? Task.Result.make.ok(2) : Task.Result.make.err("e");
+	const wrapped = generic({ a, b });
+
+	expectTypeOf(wrapped).toEqualTypeOf<Task.Result<string, { a: number; b: number; }>>();
+
+	const withLength = Task.Result.struct({ length: Task.Result.make.ok(1), name: Task.Result.make.ok("x") });
+
+	expectTypeOf(withLength).toEqualTypeOf<Task.Result<never, { length: number; name: string; }>>();
+
+	// @ts-expect-error arrays are not records of tasks
+	Task.Result.struct([Task.Result.make.ok(1)]);
+	// @ts-expect-error unwrapped fields are rejected
+	Task.Result.struct({ a: "raw" });
+});
+
+test("chain: infers union-returning callbacks and preserves the task shape", () => {
+	const a: Task.Result<"offline", number> = Task.Result.make.ok(1);
+	const b: Task.Result<"missing", string> = Task.Result.make.err("missing");
+	const c: Task.Result<"denied", number> = Task.Result.make.err("denied");
+
+	const chained = pipe(Task.Result.make.ok(1), Task.Result.chain((n) => constTruthyBool() ? (n > 0 ? a : b) : c));
+
+	expectTypeOf(chained).toEqualTypeOf<Task.Result<"offline" | "missing" | "denied", number | string>>();
+
+	const declared: (n: number) => Task.Result<"x", number> | Task.Result<"y", string> = (n) =>
+		constTruthyBool() ? Task.Result.make.ok(n) : Task.Result.make.err("y" as const);
+	const declaredChained = pipe(Task.Result.make.ok(1), Task.Result.chain(declared));
+
+	expectTypeOf(declaredChained).toEqualTypeOf<Task.Result<"x" | "y", number | string>>();
+});
+
+test("struct: validates numeric keys and disjoint union branches", () => {
+	const numeric = Task.Result.struct({ name: Task.Result.make.ok("Alice"), 42: Task.Result.make.ok(7) });
+
+	expectTypeOf(numeric).toEqualTypeOf<Task.Result<never, { name: string; 42: number; }>>();
+
+	type Disjoint = { readonly email: Task.Result<"bad-email", string>; } | {
+		readonly age: Task.Result<"bad-age", number>;
+	};
+	const disjoint = constTruthyBool() ? { email: Task.Result.make.ok("a@b.c") } : { age: Task.Result.make.ok(42) };
+	const disjointResult = Task.Result.struct(disjoint as Disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<
+		Task.Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
+	>();
+
+	// @ts-expect-error numeric key must hold a Task.Result
+	Task.Result.struct({ name: Task.Result.make.ok("Alice"), 42: "raw" });
+	// @ts-expect-error a union branch that is not a Task.Result record must be rejected
+	Task.Result.struct(constTruthyBool() ? { email: Task.Result.make.ok("a") } : { age: 42 } as const);
+});

@@ -1,7 +1,7 @@
 import type { WithKind } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers";
 import { isBudgetExhausted, normalizeBudgetMs } from "../internal/RetryBudget.ts";
-import { clampTimerDelay } from "../internal/timers.ts";
+import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import type { RepeatPolicy } from "../Types/RepeatPolicy.ts";
 import type { RetryPolicy } from "../Types/RetryPolicy.ts";
@@ -80,6 +80,11 @@ export namespace Supervisor {
 	/**
 	 * An attempt is running. `restarts` counts the attempts that already failed since the last
 	 * success; `completed` counts the successful attempts since the lifetime started.
+	 *
+	 * Published when an attempt starts and again after each successful attempt under a repeat
+	 * policy (`restarts: 0`, with the updated `completed`). A repeat cycle therefore publishes
+	 * the same `restarts: 0` payload twice — once after success and once when the next attempt
+	 * starts — so subscribers key on the `completed` transition, not on arrival alone.
 	 */
 	export type Running = WithKind<"SupervisorRunning"> & { readonly restarts: number; readonly completed: number; };
 
@@ -112,8 +117,8 @@ type Session<E> = {
 	readonly resolve: (result: Result<E, Supervisor.Stopped>) => void;
 	readonly cleanup: () => void;
 	controller: AbortController | undefined;
-	backoff: ReturnType<typeof setTimeout> | undefined;
-	repeat: ReturnType<typeof setTimeout> | undefined;
+	backoff: (() => void) | undefined;
+	repeat: (() => void) | undefined;
 	aborting: boolean;
 	startedAt: number;
 	/** Successful attempts since this lifetime started — resets on every new `run`. */
@@ -153,11 +158,11 @@ const makeSupervisor = <E>(
 
 	const clearTimers = (current: Session<E>): void => {
 		if (current.backoff !== undefined) {
-			clearTimeout(current.backoff);
+			current.backoff();
 			current.backoff = undefined;
 		}
 		if (current.repeat !== undefined) {
-			clearTimeout(current.repeat);
+			current.repeat();
 			current.repeat = undefined;
 		}
 	};
@@ -222,10 +227,10 @@ const makeSupervisor = <E>(
 					return;
 				}
 				const repeatMs = Duration.to.milliseconds(delay);
-				current.repeat = setTimeout(() => {
+				current.repeat = scheduleTimer(repeatMs, () => {
 					current.repeat = undefined;
 					startAttempt(current, 1);
-				}, clampTimerDelay(repeatMs));
+				});
 				return;
 			}
 
@@ -259,10 +264,10 @@ const makeSupervisor = <E>(
 
 			// No fire-time guard is needed: finish() and requestAbort() both clear the armed
 			// backoff timer, so it can never outlive the session it belongs to.
-			current.backoff = setTimeout(() => {
+			current.backoff = scheduleTimer(Duration.to.milliseconds(delay), () => {
 				current.backoff = undefined;
 				startAttempt(current, attempt + 1);
-			}, clampTimerDelay(Duration.to.milliseconds(delay)));
+			});
 		});
 	};
 

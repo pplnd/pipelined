@@ -144,6 +144,7 @@ function readRootExports(root: string, sourceEntry: string, packageName: string)
 interface Diagnostic {
 	readonly file: string;
 	readonly line: number;
+	readonly column: number;
 	readonly code: string;
 	readonly message: string;
 }
@@ -179,11 +180,12 @@ export function runTsc(configPath: string, cwd: string): TscRun {
 	const positionedLines = new Set<number>();
 	const lines = output.split(/\r?\n/u);
 	for (const [index, line] of lines.entries()) {
-		const match = /^(?<file>.+?)\((?<line>\d+),\d+\): error (?<code>TS\d+): (?<message>.*)$/u.exec(line);
+		const match = /^(?<file>.+?)\((?<line>\d+),(?<column>\d+)\): error (?<code>TS\d+): (?<message>.*)$/u.exec(line);
 		if (match?.groups?.file && match.groups.code && match.groups.message) {
 			diagnostics.push({
 				file: path.resolve(cwd, match.groups.file),
 				line: Number(match.groups.line),
+				column: Number(match.groups.column),
 				code: match.groups.code,
 				message: match.groups.message,
 			});
@@ -198,151 +200,566 @@ export function runTsc(configPath: string, cwd: string): TscRun {
 		}
 		const match = /^(?<location>[^:]*):? ?(?<category>error|message) (?<code>TS\d+): (?<message>.*)$/u.exec(line);
 		if (match?.groups?.code && match.groups.message) {
-			diagnostics.push({ file: configPath, line: 1, code: match.groups.code, message: match.groups.message });
+			diagnostics.push({ file: configPath, line: 1, column: 1, code: match.groups.code, message: match.groups.message });
 		}
 	}
 	if (diagnostics.length === 0 && status !== 0) {
 		diagnostics.push({
 			file: configPath,
 			line: 1,
+			column: 1,
 			code: "TS0000",
 			message: spawnFailure
 				?? `tsc exited with status ${status} without a diagnostic${output.trim() === "" ? "" : `: ${output.trim()}`}`,
 		});
 	} else if (spawnFailure !== undefined) {
-		diagnostics.push({ file: configPath, line: 1, code: "TS0000", message: spawnFailure });
+		diagnostics.push({ file: configPath, line: 1, column: 1, code: "TS0000", message: spawnFailure });
 	}
 	return { diagnostics };
 }
 
-interface StatementRange {
-	readonly start: number;
-	readonly end: number;
-	readonly text: string;
-	readonly declared: readonly string[];
+interface Token {
+	readonly kind: "ident" | "punct" | "literal";
+	readonly value: string;
+	readonly line: number;
+	readonly column: number;
+	readonly endLine: number;
+	readonly endColumn: number;
 }
 
-const CONTINUATION_END = /(?:=>|=|\(|\[|\{|,|\.|\?|:|&&|\|\||\?\?|[+\-*/%<>&|^])$/u;
-const CONTINUATION_START = /^[.)\]}?:,]/u;
+interface StatementNode {
+	readonly ownTokens: readonly number[];
+	readonly children: readonly StatementNode[];
+	readonly declared: ReadonlySet<string>;
+	related: boolean;
+}
 
-/** Splits example source into top-level statements with line ranges, for stub attribution. */
-function statementRanges(source: string): StatementRange[] {
-	const lines = source.split(/\r?\n/u);
-	const ranges: StatementRange[] = [];
-	let startLine = 0;
-	let depth = 0;
-	let inBlockComment = false;
-	const pushRange = (endLine: number): void => {
-		if (endLine < startLine) {
-			return;
+const IDENT_START = /[A-Za-z_$]/u;
+const IDENT_PART = /[\w$]/u;
+const STATEMENT_START_WORDS = new Set([
+	"const",
+	"let",
+	"var",
+	"function",
+	"class",
+	"interface",
+	"type",
+	"return",
+	"if",
+	"for",
+	"while",
+	"switch",
+	"try",
+	"throw",
+	"export",
+	"import",
+	"async",
+	"await",
+	"declare",
+	"enum",
+]);
+const CONTINUATION_KEYWORDS = new Set([
+	"else",
+	"catch",
+	"finally",
+	"while",
+	"extends",
+	"implements",
+	"as",
+	"satisfies",
+	"in",
+	"instanceof",
+	"of",
+]);
+const CONTINUATION_PUNCT = new Set([
+	",",
+	".",
+	"(",
+	"[",
+	"=",
+	"?",
+	":",
+	"+",
+	"-",
+	"*",
+	"/",
+	"%",
+	"&",
+	"|",
+	"^",
+	"!",
+	"~",
+	"<",
+	">",
+]);
+
+function createLocator(source: string): (offset: number) => { readonly line: number; readonly column: number; } {
+	const lineStarts: number[] = [0];
+	for (let i = 0; i < source.length; i++) {
+		if (source[i] === "\n") {
+			lineStarts.push(i + 1);
 		}
-		const text = lines.slice(startLine, endLine + 1).join("\n");
-		const declared: string[] = [];
-		const declaration = /^(?:export\s+)?(?:const|let|var)\s+(?<name>[A-Za-z_$][\w$]*)/u.exec(text.trimStart());
-		if (declaration?.groups?.name) {
-			declared.push(declaration.groups.name);
-		}
-		const functionDeclaration = /^(?:export\s+)?(?:async\s+)?(?:function|class)\s+(?<name>[A-Za-z_$][\w$]*)/u.exec(
-			text.trimStart(),
-		);
-		if (functionDeclaration?.groups?.name) {
-			declared.push(functionDeclaration.groups.name);
-		}
-		const destructured = /^(?:export\s+)?(?:const|let|var)\s*[[{](?<names>[^\]=]+)[\]}]*\s*=/u.exec(text.trimStart());
-		if (destructured?.groups?.names) {
-			for (const name of destructured.groups.names.matchAll(/[A-Za-z_$][\w$]*/gu)) {
-				declared.push(name[0]);
-			}
-		}
-		ranges.push({ start: startLine + 1, end: endLine + 1, text, declared });
-	};
-	const lineContent = (line: string): string => {
-		let stripped = "";
-		let i = 0;
-		let quote: string | null = null;
-		while (i < line.length) {
-			const ch = line[i]!;
-			const next = line[i + 1];
-			if (inBlockComment) {
-				if (ch === "*" && next === "/") {
-					inBlockComment = false;
-					i += 2;
-					continue;
-				}
-				i++;
-				continue;
-			}
-			if (quote !== null) {
-				if (ch === "\\") {
-					i += 2;
-					continue;
-				}
-				if (ch === quote) {
-					quote = null;
-				}
-				i++;
-				continue;
-			}
-			if (ch === "/" && next === "*") {
-				inBlockComment = true;
-				i += 2;
-				continue;
-			}
-			if (ch === "/" && next === "/") {
-				break;
-			}
-			if (ch === '"' || ch === "'" || ch === "`") {
-				quote = ch;
-				i++;
-				continue;
-			}
-			stripped += ch;
-			i++;
-		}
-		return stripped;
-	};
-	const lineStartsStatement = (index: number): boolean => {
-		const line = lines[index]?.trimStart() ?? "";
-		return /^(?:export\s+)?(?:const|let|var|function|class|interface|type|import|return|if|for|while|switch|try|throw|await|async)\b/u
-			.test(line);
-	};
-	const lineEndsStatement = (line: string): boolean => {
-		const trimmed = line.trimEnd();
-		return trimmed.endsWith(";") || trimmed.endsWith("}") || trimmed.endsWith(")") || trimmed.endsWith("]");
-	};
-	for (let index = 0; index < lines.length; index++) {
-		const raw = lines[index]!;
-		const line = lineContent(raw);
-		for (const ch of line) {
-			if (ch === "(" || ch === "[" || ch === "{") {
-				depth++;
-			} else if (ch === ")" || ch === "]" || ch === "}") {
-				depth = Math.max(0, depth - 1);
-			}
-		}
-		const nextLine = lines[index + 1]?.trimStart() ?? "";
-		const shouldEnd = depth === 0
-			&& (raw.trim().length === 0
-				|| lineEndsStatement(line)
-				|| (index + 1 < lines.length && raw.trim().length > 0
-					&& !CONTINUATION_END.test(line.trimEnd())
-					&& !CONTINUATION_START.test(nextLine)
-					&& (lineStartsStatement(index + 1)
-						|| (!lineStartsStatement(index + 1) && !CONTINUATION_END.test(raw.trimEnd()) && raw.trim().length > 0))));
-		if (shouldEnd) {
-			if (raw.trim().length === 0) {
-				pushRange(index - 1);
-				startLine = index + 1;
+	}
+	return (offset: number) => {
+		let low = 0;
+		let high = lineStarts.length - 1;
+		let found = 0;
+		while (low <= high) {
+			const mid = (low + high) >> 1;
+			if (lineStarts[mid]! <= offset) {
+				found = mid;
+				low = mid + 1;
 			} else {
-				pushRange(index);
-				startLine = index + 1;
+				high = mid - 1;
+			}
+		}
+		return { line: found + 1, column: offset - lineStarts[found]! + 1 };
+	};
+}
+
+function tokenize(source: string): Token[] {
+	const tokens: Token[] = [];
+	const { length } = source;
+	const locate = createLocator(source);
+	const pushToken = (kind: Token["kind"], start: number, end: number, value?: string): void => {
+		const startPos = locate(start);
+		const endPos = locate(Math.max(start, end - 1));
+		tokens.push({
+			kind,
+			value: value ?? source.slice(start, end),
+			line: startPos.line,
+			column: startPos.column,
+			endLine: endPos.line,
+			endColumn: endPos.column,
+		});
+	};
+	const scanLineComment = (start: number): number => {
+		let cursor = start + 2;
+		while (cursor < length && source[cursor] !== "\n") {
+			cursor++;
+		}
+		return cursor;
+	};
+	const scanBlockComment = (start: number): number => {
+		let cursor = start + 2;
+		while (cursor < length) {
+			if (source[cursor] === "*" && source[cursor + 1] === "/") {
+				return cursor + 2;
+			}
+			cursor++;
+		}
+		return length;
+	};
+	const scanString = (start: number, quote: string): number => {
+		let cursor = start + 1;
+		while (cursor < length) {
+			const ch = source[cursor]!;
+			if (ch === "\\") {
+				cursor += 2;
+				continue;
+			}
+			cursor++;
+			if (ch === quote) {
+				return cursor;
+			}
+		}
+		return length;
+	};
+	const scanTemplate = (start: number): number => {
+		let cursor = start + 1;
+		while (cursor < length) {
+			const ch = source[cursor]!;
+			if (ch === "\\") {
+				cursor += 2;
+				continue;
+			}
+			if (ch === "`") {
+				return cursor + 1;
+			}
+			if (ch === "$" && source[cursor + 1] === "{") {
+				cursor += 2;
+				let depth = 1;
+				while (cursor < length && depth > 0) {
+					const inner = source[cursor]!;
+					if (inner === "{") {
+						depth++;
+						cursor++;
+						continue;
+					}
+					if (inner === "}") {
+						depth--;
+						cursor++;
+						continue;
+					}
+					if (inner === '"' || inner === "'") {
+						cursor = scanString(cursor, inner);
+						continue;
+					}
+					if (inner === "`") {
+						cursor = scanTemplate(cursor);
+						continue;
+					}
+					if (inner === "/" && source[cursor + 1] === "/") {
+						cursor = scanLineComment(cursor);
+						continue;
+					}
+					if (inner === "/" && source[cursor + 1] === "*") {
+						cursor = scanBlockComment(cursor);
+						continue;
+					}
+					cursor++;
+				}
+				continue;
+			}
+			cursor++;
+		}
+		return length;
+	};
+	const canStartRegex = (): boolean => {
+		const prev = tokens[tokens.length - 1];
+		if (prev === undefined) {
+			return true;
+		}
+		if (prev.kind === "ident") {
+			return !["return", "case", "throw", "typeof", "delete", "void", "in", "of", "new", "yield", "await"].includes(
+				prev.value,
+			);
+		}
+		if (prev.kind === "punct") {
+			return ![")", "]", "}"].includes(prev.value);
+		}
+		return false;
+	};
+	let index = 0;
+	while (index < length) {
+		const ch = source[index]!;
+		const next = source[index + 1];
+		if (/\s/u.test(ch)) {
+			index++;
+			continue;
+		}
+		if (ch === "/" && next === "/") {
+			index = scanLineComment(index);
+			continue;
+		}
+		if (ch === "/" && next === "*") {
+			index = scanBlockComment(index);
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			const start = index;
+			index = scanString(index, ch);
+			pushToken("literal", start, index);
+			continue;
+		}
+		if (ch === "`") {
+			const start = index;
+			index = scanTemplate(index);
+			pushToken("literal", start, index, "`template`");
+			continue;
+		}
+		if (ch === "/" && canStartRegex()) {
+			const start = index;
+			index++;
+			let inClass = false;
+			while (index < length) {
+				const c = source[index]!;
+				if (c === "\\") {
+					index += 2;
+					continue;
+				}
+				if (c === "[") {
+					inClass = true;
+					index++;
+					continue;
+				}
+				if (c === "]") {
+					inClass = false;
+					index++;
+					continue;
+				}
+				if (c === "/" && !inClass) {
+					index++;
+					break;
+				}
+				if (c === "\n") {
+					break;
+				}
+				index++;
+			}
+			pushToken("literal", start, Math.min(index, length), "/regex/");
+			continue;
+		}
+		if (IDENT_START.test(ch)) {
+			const start = index;
+			while (index < length && IDENT_PART.test(source[index]!)) {
+				index++;
+			}
+			pushToken("ident", start, index);
+			continue;
+		}
+		if (/[0-9]/u.test(ch)) {
+			const start = index;
+			while (index < length && /[\w.]/u.test(source[index]!)) {
+				index++;
+			}
+			pushToken("literal", start, index);
+			continue;
+		}
+		const start = index;
+		index++;
+		pushToken("punct", start, index);
+	}
+	tokens.sort((left, right) => left.line - right.line || left.column - right.column);
+	return tokens;
+}
+
+const canEndStatement = (token: Token): boolean => {
+	if (token.kind === "literal") {
+		return true;
+	}
+	if (token.kind === "ident") {
+		return !STATEMENT_START_WORDS.has(token.value) && !CONTINUATION_KEYWORDS.has(token.value);
+	}
+	return token.value === ")" || token.value === "]" || token.value === "}";
+};
+
+const canStartStatement = (token: Token): boolean => {
+	if (token.kind === "ident") {
+		return !CONTINUATION_KEYWORDS.has(token.value);
+	}
+	return token.kind === "punct" && token.value === "{";
+};
+
+function collectDeclaredNames(tokens: readonly Token[], ownTokens: readonly number[]): Set<string> {
+	const declared = new Set<string>();
+	for (let position = 0; position < ownTokens.length; position++) {
+		const token = tokens[ownTokens[position]!]!;
+		if (token.kind !== "ident") {
+			continue;
+		}
+		if (token.value === "const" || token.value === "let" || token.value === "var") {
+			const nextIndex = ownTokens[position + 1];
+			const next = nextIndex === undefined ? undefined : tokens[nextIndex]!;
+			if (next?.kind === "ident") {
+				declared.add(next.value);
+			}
+		} else if (token.value === "function" || token.value === "class") {
+			const nextIndex = ownTokens[position + 1];
+			const next = nextIndex === undefined ? undefined : tokens[nextIndex]!;
+			if (next?.kind === "ident") {
+				declared.add(next.value);
 			}
 		}
 	}
-	if (startLine < lines.length) {
-		pushRange(lines.length - 1);
+	return declared;
+}
+
+function buildStatements(
+	source: string,
+): {
+	readonly tokens: readonly Token[];
+	readonly roots: readonly StatementNode[];
+	readonly tokenOwners: readonly (StatementNode | undefined)[];
+} {
+	const tokens = tokenize(source);
+	const tokenOwners: (StatementNode | undefined)[] = new Array(tokens.length);
+
+	const parseRegion = (start: number, end: number): StatementNode[] => {
+		const nodes: StatementNode[] = [];
+		const splitStatements = (regionStart: number, regionEnd: number): Array<[number, number]> => {
+			const ranges: Array<[number, number]> = [];
+			let statementStart = regionStart;
+			let paren = 0;
+			let bracket = 0;
+			let brace = 0;
+			let index = regionStart;
+			while (index < regionEnd) {
+				const token = tokens[index]!;
+				if (token.kind === "punct") {
+					if (token.value === "(") {
+						paren++;
+					} else if (token.value === ")") {
+						paren = Math.max(0, paren - 1);
+					} else if (token.value === "[") {
+						bracket++;
+					} else if (token.value === "]") {
+						bracket = Math.max(0, bracket - 1);
+					} else if (token.value === "{") {
+						brace++;
+					} else if (token.value === "}") {
+						brace = Math.max(0, brace - 1);
+					}
+				}
+				const atTop = paren === 0 && bracket === 0 && brace === 0;
+				let endsStatement = false;
+				if (atTop) {
+					if (token.kind === "punct" && token.value === ";") {
+						endsStatement = true;
+					} else if (token.kind === "punct" && token.value === "}") {
+						const next = tokens[index + 1];
+						const continues = next !== undefined
+							&& next.line === token.endLine
+							&& (next.kind === "ident"
+								? ["else", "catch", "finally", "while"].includes(next.value)
+								: CONTINUATION_PUNCT.has(next.value));
+						endsStatement = !continues;
+					} else if (index + 1 < regionEnd) {
+						const next = tokens[index + 1]!;
+						endsStatement = next.line > token.endLine && canEndStatement(token) && canStartStatement(next);
+					}
+				}
+				if (endsStatement) {
+					let statementEnd = index + 1;
+					if (token.kind === "punct" && token.value === "}" && tokens[statementEnd]?.value === ";") {
+						statementEnd++;
+					}
+					ranges.push([statementStart, statementEnd]);
+					statementStart = statementEnd;
+					index = statementEnd;
+					continue;
+				}
+				index++;
+			}
+			if (statementStart < regionEnd) {
+				ranges.push([statementStart, regionEnd]);
+			}
+			return ranges;
+		};
+
+		const buildNode = (rangeStart: number, rangeEnd: number): StatementNode => {
+			const ownTokens: number[] = [];
+			const children: StatementNode[] = [];
+			let index = rangeStart;
+			while (index < rangeEnd) {
+				const token = tokens[index]!;
+				const previous = index > rangeStart ? tokens[index - 1]! : undefined;
+				const beforePrevious = index > rangeStart + 1 ? tokens[index - 2]! : undefined;
+				const headerWords = ownTokens.some((tokenIndex) => {
+					const { value } = tokens[tokenIndex]!;
+					return value === "function" || value === "class";
+				});
+				const opensBlock = token.kind === "punct" && token.value === "{"
+					&& (previous !== undefined
+						&& (previous.value === ")" || previous.value === "else"
+							|| previous.value === "try" || previous.value === "finally" || previous.value === "do"
+							|| (previous.value === ">" && beforePrevious?.value === "=")
+							|| headerWords));
+				if (opensBlock) {
+					let depth = 0;
+					let closeIndex = rangeEnd - 1;
+					for (let scan = index; scan < rangeEnd; scan++) {
+						const candidate = tokens[scan]!;
+						if (candidate.kind !== "punct") {
+							continue;
+						}
+						if (candidate.value === "{") {
+							depth++;
+						} else if (candidate.value === "}") {
+							depth--;
+							if (depth === 0) {
+								closeIndex = scan;
+								break;
+							}
+						}
+					}
+					ownTokens.push(index);
+					if (closeIndex > index + 1) {
+						for (const child of parseRegion(index + 1, closeIndex)) {
+							children.push(child);
+						}
+					}
+					if (closeIndex < rangeEnd) {
+						ownTokens.push(closeIndex);
+					}
+					index = closeIndex + 1;
+					continue;
+				}
+				ownTokens.push(index);
+				index++;
+			}
+			const node: StatementNode = {
+				ownTokens,
+				children,
+				declared: collectDeclaredNames(tokens, ownTokens),
+				related: false,
+			};
+			for (const tokenIndex of ownTokens) {
+				if (tokenOwners[tokenIndex] === undefined) {
+					tokenOwners[tokenIndex] = node;
+				}
+			}
+			return node;
+		};
+
+		for (const [rangeStart, rangeEnd] of splitStatements(start, end)) {
+			nodes.push(buildNode(rangeStart, rangeEnd));
+		}
+		return nodes;
+	};
+
+	const roots = parseRegion(0, tokens.length);
+	return { tokens, roots, tokenOwners };
+}
+
+function nodeOwnName(node: StatementNode, tokens: readonly Token[], names: ReadonlySet<string>): boolean {
+	for (const tokenIndex of node.ownTokens) {
+		const token = tokens[tokenIndex]!;
+		if (token.kind === "ident" && names.has(token.value)) {
+			return true;
+		}
 	}
-	return ranges;
+	return false;
+}
+
+function markRelated(node: StatementNode, tokens: readonly Token[], names: Set<string>, inherited: boolean): boolean {
+	const related = inherited || node.related || nodeOwnName(node, tokens, names);
+	let changed = node.related !== related;
+	node.related = related;
+	if (related) {
+		for (const declared of node.declared) {
+			if (!names.has(declared)) {
+				names.add(declared);
+				changed = true;
+			}
+		}
+	}
+	for (const child of node.children) {
+		if (markRelated(child, tokens, names, related)) {
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+function findDiagnosticToken(tokens: readonly Token[], line: number, column: number): number | undefined {
+	let low = 0;
+	let high = tokens.length - 1;
+	let candidate = -1;
+	while (low <= high) {
+		const mid = (low + high) >> 1;
+		const token = tokens[mid]!;
+		if (token.line < line || (token.line === line && token.column <= column)) {
+			candidate = mid;
+			low = mid + 1;
+		} else {
+			high = mid - 1;
+		}
+	}
+	for (let offset = 0; offset <= 4 && candidate - offset >= 0; offset++) {
+		const index = candidate - offset;
+		const token = tokens[index]!;
+		if (token.line > line || (token.line === line && token.column > column)) {
+			continue;
+		}
+		if (token.endLine > line || (token.endLine === line && token.endColumn >= column)) {
+			return index;
+		}
+		if (token.line < line) {
+			return index;
+		}
+	}
+	return candidate >= 0 ? candidate : undefined;
 }
 
 /** Compiles the examples, stubbing domain identifiers until only real errors remain. */
@@ -426,37 +843,29 @@ export function compileDocExamples(root: string, examples: readonly ExampleFile[
 				stubbedFiles.set(file, names);
 			}
 		}
-		const relatedStatements = new Map<string, StatementRange[]>();
+		const relatedAttribution = new Map<
+			string,
+			{ readonly tokens: readonly Token[]; readonly tokenOwners: readonly (StatementNode | undefined)[]; }
+		>();
 		for (const [file, stubNames] of stubbedFiles) {
 			const source = fs.readFileSync(file, "utf8");
-			const ranges = statementRanges(source);
+			const { tokens, roots, tokenOwners } = buildStatements(source);
 			const names = new Set<string>(stubNames);
 			let changed = true;
 			while (changed) {
 				changed = false;
-				for (const range of ranges) {
-					if (range.text.includes("declare var ") || range.text.includes("declare type ")) {
-						continue;
-					}
-					const matches = [...names].some((name) =>
-						new RegExp(`\\b${name.replace(/\$/gu, "\\$")}\\b`, "u").test(range.text)
-					);
-					if (!matches) {
-						continue;
-					}
-					for (const declared of range.declared) {
-						if (!names.has(declared)) {
-							names.add(declared);
-							changed = true;
-						}
+				for (const topNode of roots) {
+					if (markRelated(topNode, tokens, names, false)) {
+						changed = true;
 					}
 				}
 			}
-			relatedStatements.set(
+			relatedAttribution.set(
 				file,
-				ranges.filter((range) =>
-					[...names].some((name) => new RegExp(`\\b${name.replace(/\$/gu, "\\$")}\\b`, "u").test(range.text))
-				),
+				{ tokens, tokenOwners } as {
+					readonly tokens: readonly Token[];
+					readonly tokenOwners: readonly (StatementNode | undefined)[];
+				},
 			);
 		}
 		return lastRun.diagnostics.filter((diagnostic) => {
@@ -476,8 +885,16 @@ export function compileDocExamples(root: string, examples: readonly ExampleFile[
 			if (!cascade) {
 				return true;
 			}
-			const ranges = relatedStatements.get(diagnostic.file) ?? [];
-			return !ranges.some((range) => diagnostic.line >= range.start && diagnostic.line <= range.end);
+			const attribution = relatedAttribution.get(diagnostic.file);
+			if (attribution === undefined) {
+				return true;
+			}
+			const tokenIndex = findDiagnosticToken(attribution.tokens, diagnostic.line, diagnostic.column);
+			if (tokenIndex === undefined) {
+				return true;
+			}
+			const owner = attribution.tokenOwners[tokenIndex];
+			return owner === undefined || !owner.related;
 		});
 	} finally {
 		fs.rmSync(tempDirectory, { recursive: true, force: true });

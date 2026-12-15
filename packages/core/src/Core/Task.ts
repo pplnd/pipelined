@@ -3,7 +3,7 @@
 // =============================================================================
 import type { Awaitable, KeysOfUnion, Thenable } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
-import { clampTimerDelay } from "../internal/timers.ts";
+import { scheduleTimer } from "../internal/timers.ts";
 import { waitForDelay } from "../internal/waitForDelay.ts";
 import { Duration } from "../Types/Duration.ts";
 import type { TimeoutPolicy } from "../Types/TimeoutPolicy.ts";
@@ -338,24 +338,20 @@ export const Task = {
 	delay: (duration: Duration) => <A>(task: Task<A>): Task<A> =>
 		fromPromise((signal) =>
 			new Promise<A>((res) => {
-				// oxlint-disable-next-line prefer-const
-				let timerId: ReturnType<typeof setTimeout> | undefined;
+				if (signal?.aborted) {
+					res(toPromise(task, signal));
+					return;
+				}
+				let cancel = undefined as (() => void) | undefined;
 				const onAbort = () => {
-					clearTimeout(timerId);
+					cancel?.();
 					res(toPromise(task, signal));
 				};
-
-				if (signal) {
-					if (signal.aborted) {
-						return res(toPromise(task, signal));
-					}
-					signal.addEventListener("abort", onAbort, { once: true });
-				}
-
-				timerId = setTimeout(() => {
+				cancel = scheduleTimer(getMs(duration), () => {
 					signal?.removeEventListener("abort", onAbort);
 					res(toPromise(task, signal));
-				}, clampTimerDelay(getMs(duration)));
+				});
+				signal?.addEventListener("abort", onAbort, { once: true });
 			})
 		),
 
@@ -460,14 +456,15 @@ export const Task = {
 		fromPromise((outerSignal) => {
 			const { duration, onTimeout } = policy;
 			const controller = new AbortController();
-			let timerId: ReturnType<typeof setTimeout> | undefined;
+			let cancelTimer: (() => void) | undefined;
 
 			const onOuterAbort = () => {
 				controller.abort();
 			};
 
 			const cleanUp = () => {
-				clearTimeout(timerId);
+				cancelTimer?.();
+				cancelTimer = undefined;
 				outerSignal?.removeEventListener("abort", onOuterAbort);
 			};
 
@@ -485,11 +482,11 @@ export const Task = {
 					return CoreResult.make.ok(a);
 				}),
 				new Promise<CoreResult<E, A>>((res) => {
-					timerId = setTimeout(() => {
+					cancelTimer = scheduleTimer(getMs(duration), () => {
 						cleanUp();
 						res(CoreResult.make.err(onTimeout()));
 						controller.abort();
-					}, clampTimerDelay(getMs(duration)));
+					});
 				}),
 			]);
 		}),

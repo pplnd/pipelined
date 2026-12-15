@@ -386,3 +386,38 @@ test("struct: marks required fields that can be undefined as optional in the out
 
 	expectTypeOf(structured).toEqualTypeOf<Maybe<{ avatar?: string | undefined; name: string; }>>();
 });
+
+test("struct: accepts generic record wrappers, wrapped length fields, and rejects arrays", () => {
+	const generic = <T extends Record<string, Maybe<number>>>(fields: T) => Maybe.struct(fields);
+	const a: Maybe<number> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+	const b: Maybe<number> = constTruthyBool() ? Maybe.make.some(2) : Maybe.make.none();
+	const wrapped = generic({ a, b });
+
+	expectTypeOf(wrapped).toEqualTypeOf<Maybe<{ a: number; b: number; }>>();
+
+	const withLength = Maybe.struct({ length: Maybe.make.some(1), name: Maybe.make.some("x") });
+
+	expectTypeOf(withLength).toEqualTypeOf<Maybe<{ length: number; name: string; }>>();
+
+	// @ts-expect-error arrays are not records of maybes
+	Maybe.struct([Maybe.make.some(1)]);
+	// @ts-expect-error unwrapped fields are rejected
+	Maybe.struct({ a: "raw" });
+});
+
+test("struct: validates numeric keys and disjoint union branches", () => {
+	const numeric = Maybe.struct({ name: Maybe.make.some("Alice"), 42: Maybe.make.some(7) });
+
+	expectTypeOf(numeric).toEqualTypeOf<Maybe<{ name: string; 42: number; }>>();
+
+	type Disjoint = { readonly email: Maybe<string>; } | { readonly age: Maybe<number>; };
+	const disjoint = constTruthyBool() ? { email: Maybe.make.some("a") } : { age: Maybe.make.some(42) };
+	const disjointResult = Maybe.struct(disjoint as Disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<Maybe<{ readonly email: string; } | { readonly age: number; }>>();
+
+	// @ts-expect-error numeric key must hold a Maybe
+	Maybe.struct({ name: Maybe.make.some("Alice"), 42: "raw" });
+	// @ts-expect-error a union branch that is not a Maybe record must be rejected
+	Maybe.struct(constTruthyBool() ? { email: Maybe.make.some("a") } : { age: 42 } as const);
+});

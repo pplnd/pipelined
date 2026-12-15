@@ -1,6 +1,5 @@
 import type { Predicate } from "../Core/Predicate.ts";
 import { toPositiveInteger } from "../internal/Numbers.ts";
-import { clampTimerDelay, MAX_TIMER_MS } from "../internal/timers.ts";
 import { Duration } from "./Duration.ts";
 
 /**
@@ -142,10 +141,9 @@ export const RetryPolicy = {
 			getDelay: (attempt: number) => {
 				const safeAttempt = Number.isFinite(attempt) ? Math.max(0, attempt) : 1;
 				const rawMs = initialMs * (factor ** Math.max(0, safeAttempt - 1));
-				const finiteRaw = Number.isFinite(rawMs) ? rawMs : maxMs ?? MAX_TIMER_MS;
-				const cappedMs = maxMs !== undefined ? Math.min(finiteRaw, maxMs) : finiteRaw;
-				const finalMs = jitter ? Math.random() * cappedMs : cappedMs;
-				return Duration.milliseconds(clampTimerDelay(finalMs));
+				const cappedMs = maxMs !== undefined ? Math.min(rawMs, maxMs) : rawMs;
+				const finalMs = jitter ? (Number.isFinite(cappedMs) ? Math.random() * cappedMs : cappedMs) : cappedMs;
+				return Duration.milliseconds(finalMs);
 			},
 			...(options.budget !== undefined ? { budget: options.budget } : {}),
 			...(options.when !== undefined ? { when: options.when } : {}),

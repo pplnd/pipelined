@@ -122,11 +122,11 @@ test("traverse & sequence: maps or transposes effects over records", () => {
 
 	const seqMaybe = Rec.sequence.Maybe({ a: Maybe.make.some(1) });
 
-	expectTypeOf(seqMaybe).toEqualTypeOf<Maybe<Readonly<Record<string, number>>>>();
+	expectTypeOf(seqMaybe).toEqualTypeOf<Maybe<{ readonly a: number; }>>();
 
 	const seqResult = Rec.sequence.Result({ a: constTruthyBool() ? Result.make.ok(1) : Result.make.err("err") });
 
-	expectTypeOf(seqResult).toEqualTypeOf<Result<"err", Readonly<Record<string, number>>>>();
+	expectTypeOf(seqResult).toEqualTypeOf<Result<"err", { readonly a: number; }>>();
 });
 
 test("from.entries & to.Dict: converts between record and other structures", () => {
@@ -184,8 +184,8 @@ test("interface support and key soundness", () => {
 });
 
 test("absent channels: empty traversal defaults to never", () => {
-	expectTypeOf(Rec.sequence.Maybe({})).toEqualTypeOf<Maybe<Readonly<Record<string, never>>>>();
-	expectTypeOf(Rec.sequence.Result({})).toEqualTypeOf<Result<never, Readonly<Record<string, never>>>>();
+	expectTypeOf(Rec.sequence.Maybe({})).toEqualTypeOf<Maybe<{}>>();
+	expectTypeOf(Rec.sequence.Result({})).toEqualTypeOf<Result<never, {}>>();
 	expectTypeOf(Rec.compact({})).toEqualTypeOf<Readonly<Record<string, never>>>();
 });
 
@@ -227,7 +227,7 @@ test("compact and sequence: interface records of Maybe/Result preserve value ext
 
 	expectTypeOf(Rec.compact(fields)).toEqualTypeOf<Readonly<Record<string, { readonly name: string; } | number>>>();
 	expectTypeOf(Rec.sequence.Maybe(fields)).toEqualTypeOf<
-		Maybe<Readonly<Record<string, { readonly name: string; } | number>>>
+		Maybe<{ readonly user: { readonly name: string; }; readonly count: number; }>
 	>();
 });
 
@@ -239,7 +239,9 @@ test("compact and sequence: accept optional wrapper fields", () => {
 	const maybeFields: OptionalMaybeFields = { name: Maybe.make.some("Alice") };
 
 	expectTypeOf(Rec.compact(maybeFields)).toEqualTypeOf<Readonly<Record<string, string>>>();
-	expectTypeOf(Rec.sequence.Maybe(maybeFields)).toEqualTypeOf<Maybe<Readonly<Record<string, string>>>>();
+	expectTypeOf(Rec.sequence.Maybe(maybeFields)).toEqualTypeOf<
+		Maybe<{ readonly name: string; readonly email?: string | undefined; }>
+	>();
 
 	interface OptionalResultFields {
 		readonly name: Result<string, string>;
@@ -248,7 +250,7 @@ test("compact and sequence: accept optional wrapper fields", () => {
 	const resultFields: OptionalResultFields = { name: Result.make.ok("Alice") };
 
 	expectTypeOf(Rec.sequence.Result(resultFields)).toEqualTypeOf<
-		Result<string | boolean, Readonly<Record<string, string>>>
+		Result<string | boolean, { readonly name: string; readonly email?: string | undefined; }>
 	>();
 });
 
@@ -274,7 +276,9 @@ test("compact and sequence: union records preserve every branch's fields", () =>
 	const fields: ResultFields = constTruthyBool() ? { email: Result.make.ok("a") } : { age: Result.make.ok(1) };
 	const sequenced = Rec.sequence.Result(fields);
 
-	expectTypeOf(sequenced).toEqualTypeOf<Result<"bad-email" | "bad-age", Readonly<Record<string, string | number>>>>();
+	expectTypeOf(sequenced).toEqualTypeOf<
+		Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
+	>();
 
 	type MaybeFields = { readonly email: Maybe<string>; } | { readonly age: Maybe<number>; };
 	const maybeFields: MaybeFields = constTruthyBool() ? { email: Maybe.make.some("a") } : { age: Maybe.make.some(1) };
@@ -294,6 +298,50 @@ test("sequence and compact: union records with shared and branch-specific keys k
 	const sequenced = Rec.sequence.Result(fields);
 
 	expectTypeOf(sequenced).toEqualTypeOf<
-		Result<"bad" | "bad-email" | "bad-age", Readonly<Record<string, string | number>>>
+		Result<
+			"bad" | "bad-email" | "bad-age",
+			{ readonly shared: string; readonly email: string; } | { readonly shared: string; readonly age: number; }
+		>
 	>();
+});
+
+test("sequence and compact: accept generic record wrappers and wrapped length fields", () => {
+	const genericResult = <T extends Record<string, Result<string, number>>>(fields: T) => Rec.sequence.Result(fields);
+	const genericMaybe = <T extends Record<string, Maybe<number>>>(fields: T) => Rec.sequence.Maybe(fields);
+	const genericCompact = <T extends Record<string, Maybe<number>>>(fields: T) => Rec.compact(fields);
+
+	const a: Result<string, number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("e");
+	const b: Maybe<number> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+
+	expectTypeOf(genericResult({ a })).toEqualTypeOf<Result<string, { readonly a: number; }>>();
+	expectTypeOf(genericMaybe({ b })).toEqualTypeOf<Maybe<{ readonly b: number; }>>();
+	expectTypeOf(genericCompact({ b })).toEqualTypeOf<Readonly<Record<string, number>>>();
+
+	const withLength = Rec.sequence.Result({ length: Result.make.ok(1), name: Result.make.ok("x") });
+
+	expectTypeOf(withLength).toEqualTypeOf<Result<never, { readonly length: number; readonly name: string; }>>();
+});
+
+test("sequence and compact: symbol keys are omitted from inputs and outputs", () => {
+	const id: unique symbol = Symbol("id");
+	const symbolOnly = Rec.sequence.Result({ [id]: Result.make.ok(42) });
+
+	expectTypeOf(symbolOnly).toEqualTypeOf<Result<never, {}>>();
+
+	const mixed = Rec.sequence.Result({ user: Result.make.ok("u"), 42: Result.make.ok(7), [id]: Result.make.ok(9) });
+
+	expectTypeOf(mixed).toEqualTypeOf<Result<never, { readonly 42: number; readonly user: string; }>>();
+
+	const maybeSymbol = Rec.sequence.Maybe({ [id]: Maybe.make.some(1) });
+
+	expectTypeOf(maybeSymbol).toEqualTypeOf<Maybe<{}>>();
+
+	const compactSymbol = Rec.compact({ [id]: Maybe.make.some(1) });
+
+	expectTypeOf(compactSymbol).toEqualTypeOf<Readonly<Record<string, never>>>();
+
+	const rawSymbol = { [id]: "raw" };
+	const ignored = Rec.sequence.Result(rawSymbol);
+
+	expectTypeOf(ignored).toEqualTypeOf<Result<never, {}>>();
 });

@@ -437,3 +437,40 @@ test("struct: marks required fields that can be undefined as optional in the out
 
 	expectTypeOf(structured).toEqualTypeOf<Validation<never, { avatar?: string | undefined; name: string; }>>();
 });
+
+test("struct: accepts generic record wrappers, wrapped length fields, and rejects arrays", () => {
+	const generic = <T extends Record<string, Validation<string, number>>>(fields: T) => Validation.struct(fields);
+	const a: Validation<string, number> = constTruthyBool() ? Validation.make.passed(1) : Validation.make.failed("e");
+	const b: Validation<string, number> = constTruthyBool() ? Validation.make.passed(2) : Validation.make.failed("e");
+	const wrapped = generic({ a, b });
+
+	expectTypeOf(wrapped).toEqualTypeOf<Validation<string, { a: number; b: number; }>>();
+
+	const withLength = Validation.struct({ length: Validation.make.passed(1), name: Validation.make.passed("x") });
+
+	expectTypeOf(withLength).toEqualTypeOf<Validation<never, { length: number; name: string; }>>();
+
+	// @ts-expect-error arrays are not records of validations
+	Validation.struct([Validation.make.passed(1)]);
+	// @ts-expect-error unwrapped fields are rejected
+	Validation.struct({ a: "raw" });
+});
+
+test("struct: validates numeric keys and disjoint union branches", () => {
+	const numeric = Validation.struct({ name: Validation.make.passed("Alice"), 42: Validation.make.passed(7) });
+
+	expectTypeOf(numeric).toEqualTypeOf<Validation<never, { name: string; 42: number; }>>();
+
+	type Disjoint = { readonly email: Validation<string, string>; } | { readonly age: Validation<string, number>; };
+	const disjoint = constTruthyBool() ? { email: Validation.make.passed("a") } : { age: Validation.make.passed(42) };
+	const disjointResult = Validation.struct(disjoint as Disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<
+		Validation<string, { readonly email: string; } | { readonly age: number; }>
+	>();
+
+	// @ts-expect-error numeric key must hold a Validation
+	Validation.struct({ name: Validation.make.passed("Alice"), 42: "raw" });
+	// @ts-expect-error a union branch that is not a Validation record must be rejected
+	Validation.struct(constTruthyBool() ? { email: Validation.make.passed("a") } : { age: 42 } as const);
+});

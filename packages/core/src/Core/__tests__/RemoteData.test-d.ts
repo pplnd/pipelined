@@ -383,3 +383,40 @@ test("struct: marks required fields that can be undefined as optional in the out
 
 	expectTypeOf(structured).toEqualTypeOf<RemoteData<never, { avatar?: string | undefined; name: string; }>>();
 });
+
+test("struct: accepts generic record wrappers, wrapped length fields, and rejects arrays", () => {
+	const generic = <T extends Record<string, RemoteData<string, number>>>(fields: T) => RemoteData.struct(fields);
+	const a: RemoteData<string, number> = constTruthyBool() ? RemoteData.make.success(1) : RemoteData.make.failure("e");
+	const b: RemoteData<string, number> = constTruthyBool() ? RemoteData.make.success(2) : RemoteData.make.failure("e");
+	const wrapped = generic({ a, b });
+
+	expectTypeOf(wrapped).toEqualTypeOf<RemoteData<string, { a: number; b: number; }>>();
+
+	const withLength = RemoteData.struct({ length: RemoteData.make.success(1), name: RemoteData.make.success("x") });
+
+	expectTypeOf(withLength).toEqualTypeOf<RemoteData<never, { length: number; name: string; }>>();
+
+	// @ts-expect-error arrays are not records of remote data
+	RemoteData.struct([RemoteData.make.success(1)]);
+	// @ts-expect-error unwrapped fields are rejected
+	RemoteData.struct({ a: "raw" });
+});
+
+test("struct: validates numeric keys and disjoint union branches", () => {
+	const numeric = RemoteData.struct({ name: RemoteData.make.success("Alice"), 42: RemoteData.make.success(7) });
+
+	expectTypeOf(numeric).toEqualTypeOf<RemoteData<never, { name: string; 42: number; }>>();
+
+	type Disjoint = { readonly email: RemoteData<string, string>; } | { readonly age: RemoteData<string, number>; };
+	const disjoint = constTruthyBool() ? { email: RemoteData.make.success("a") } : { age: RemoteData.make.success(42) };
+	const disjointResult = RemoteData.struct(disjoint as Disjoint);
+
+	expectTypeOf(disjointResult).toEqualTypeOf<
+		RemoteData<string, { readonly email: string; } | { readonly age: number; }>
+	>();
+
+	// @ts-expect-error numeric key must hold a RemoteData
+	RemoteData.struct({ name: RemoteData.make.success("Alice"), 42: "raw" });
+	// @ts-expect-error a union branch that is not a RemoteData record must be rejected
+	RemoteData.struct(constTruthyBool() ? { email: RemoteData.make.success("a") } : { age: 42 } as const);
+});

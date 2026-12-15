@@ -45,3 +45,38 @@ test("DocExamples: an unrelated domain call does not suppress genuine errors", (
 	expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain("TS7006");
 	expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain("TS2322");
 });
+
+test("DocExamples: a domain call inside a nested function does not suppress sibling errors", () => {
+	const diagnostics = compileDocExamples(projectRoot, [{
+		source: "nested-function-domain-call.ts",
+		extension: "ts",
+		code:
+			'import { Task } from "@pplnd/core";\nfunction run() {\n  const doubled = (value) => value * 2;\n  const text: string = (null as unknown);\n  sendAnalytics("ok");\n}\nexport { run, Task };\n',
+	}]);
+
+	expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain("TS7006");
+	expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain("TS2322");
+});
+
+test("DocExamples: an arrow body domain call does not suppress sibling errors", () => {
+	const diagnostics = compileDocExamples(projectRoot, [{
+		source: "arrow-body-domain-call.ts",
+		extension: "ts",
+		code:
+			'import { Task } from "@pplnd/core";\nconst run = () => {\n  const doubled = (value) => value * 2;\n  const text: string = (null as unknown);\n  sendAnalytics("ok");\n};\nexport { run, Task };\n',
+	}]);
+
+	expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain("TS7006");
+	expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain("TS2322");
+});
+
+test("DocExamples: a comment mentioning a stub does not suppress a genuine error", () => {
+	const diagnostics = compileDocExamples(projectRoot, [{
+		source: "comment-mentions-stub.ts",
+		extension: "ts",
+		code:
+			'import { Task } from "@pplnd/core";\n// sendAnalytics is mentioned here\nconst text: string = (null as unknown);\nsendAnalytics("ok");\nexport { Task };\n',
+	}]);
+
+	expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain("TS2322");
+});

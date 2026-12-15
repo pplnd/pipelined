@@ -13,10 +13,11 @@ const makeFailed = <const E>(error: E): Task.Validation<E, never> => Task.make(C
 const makeFailedAll = <E>(errors: NonEmptyArr<E>): Task.Validation<E, never> =>
 	Task.make(CoreValidation.make.failedAll(errors));
 
+type FieldKeys<T> = T extends unknown ? keyof T : never;
 type TaskValidationErrOf<T> = T extends Task.Validation<infer E, unknown> ? E : never;
 type TaskValidationValueOf<T> = T extends Task.Validation<unknown, infer A> ? A : never;
 type TaskValidationFieldsOf<T> = T extends object ? T[keyof T] : never;
-type TaskValidationStructOutput<T> = T extends unknown
+export type TaskValidationStructOutput<T> = T extends unknown
 	? StructSimplify<
 		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskValidationValueOf<T[K]>; }
 		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskValidationValueOf<NonNullable<T[K]>>; }
@@ -70,7 +71,12 @@ export const TaskValidation = {
 		failed: makeFailed,
 
 		/**
-		 * Creates a failed Task.Validation from multiple errors.
+		 * Creates a failed Task.Validation from a non-empty array of errors.
+		 *
+		 * The parameter is `NonEmptyArr<E>`: narrow a plain error array with `Arr.is.nonEmpty`
+		 * before calling.
+		 *
+		 * @see {@link Task.Validation.make.failed} to fail with a single error.
 		 *
 		 * @example
 		 * ```ts
@@ -402,7 +408,7 @@ export const TaskValidation = {
 
 	/**
 	 * Combines a record of Task.Validations into a single Task.Validation of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Evaluates fields in parallel and accumulates all validation errors.
+	 * Evaluates fields in parallel and accumulates all validation errors. A field whose value is `undefined` is skipped and typed optional in the output record.
 	 *
 	 * @example
 	 * ```ts
@@ -413,9 +419,8 @@ export const TaskValidation = {
 	 * ```
 	 */
 	struct:
-		<T extends object>(
-			fields: T extends readonly unknown[] ? never
-				: T & { readonly [K in keyof T]: Task.Validation<unknown, unknown> | undefined; },
+		<T extends object = {}>(
+			fields: T & { readonly [K in FieldKeys<T>]?: Task.Validation<unknown, unknown> | undefined; },
 		): Task.Validation<TaskValidationErrOf<TaskValidationFieldsOf<T>>, TaskValidationStructOutput<T>> =>
 		(signal) =>
 			Deferred.from.Promise((() => {

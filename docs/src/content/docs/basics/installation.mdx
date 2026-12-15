@@ -21,6 +21,7 @@ import ExportsTable from "../../../components/ExportsTable.astro";
 - **Node.js Runtime Compatibility**: Built-in runtime feature detection provides zero-dependency fallbacks for newer ECMAScript features (such as `Set.prototype.union` and `Array.prototype.toSorted`), while `Intl.Segmenter` is loaded lazily for `Str.graphemeSize`, allowing `@pplnd/core` to run on Node.js 18+ and all modern JS runtimes.
 - **TypeScript 5.5+**: Required because the ECMAScript 2024 Set methods (`.union()`, `.intersection()`, `.isSubsetOf()`) were introduced into TypeScript's standard library (`lib.es2024`) in version 5.5; the ECMAScript 2023 Array copying methods (`.toSorted()`, `.toReversed()`) entered the standard library (`lib.es2023`) earlier, in version 5.2.
 - **Strict Mode**: Required for type-level guarantees — specifically exhaustiveness checking in `match` pattern branches and narrowing in type guards.
+- **Exact Optional Property Types**: `exactOptionalPropertyTypes` is supported. Struct and sequence results type skipped fields as optional (`{ name: string; avatar?: string }`), so they assign under both standard and exact optional property semantics.
 
 ## Importing from `@pplnd/core`
 
@@ -29,6 +30,13 @@ import ExportsTable from "../../../components/ExportsTable.astro";
 ```ts
 import { Arr, Maybe, pipe, Result, Task } from "@pplnd/core";
 ```
+
+Each module exports both a type and a value under the same name, and the value is what carries the
+namespace (`Task.Result`, `Result.make`, and so on). A type-only import (`import type { Task }`)
+erases the value, so `Task.Result` is not available at runtime. Keep runtime module imports
+value-imported, and use `import type` only for names read purely in type positions; TypeScript
+reports this as `TS1361` when typechecking runs, while transpile-only setups can surface it as a
+runtime `TypeError`.
 
 ## What's included
 

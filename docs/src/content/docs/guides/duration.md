@@ -120,5 +120,6 @@ Conversion can return a fraction. `Duration.to.seconds(Duration.milliseconds(150
 at the call site when the consumer requires an integer.
 
 `RetryPolicy.exponential` clamps its initial and maximum delays to non-negative values and caps
-generated delays at `maxDelay`; it does not modify the durations passed in. See [`Op`](/guides/op/)
-for retry execution.
+generated delays at `maxDelay`; a delay that overflows stays unbounded (`Infinity`), and the timer
+scheduler caps platform delivery at the native maximum. It does not modify the durations passed in.
+See [`Op`](/guides/op/) for retry execution.

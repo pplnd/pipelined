@@ -11,7 +11,7 @@ import type { RetryPolicy } from "../Types/RetryPolicy.ts";
 import type { TimeoutPolicy } from "../Types/TimeoutPolicy.ts";
 import { toPositiveInteger } from "./Numbers.ts";
 import { isBudgetExhausted, normalizeBudgetMs } from "./RetryBudget.ts";
-import { clampTimerDelay, MAX_TIMER_MS } from "./timers.ts";
+import { MAX_TIMER_MS, scheduleTimer } from "./timers.ts";
 import { waitForDelay } from "./waitForDelay.ts";
 
 // ---------------------------------------------------------------------------
@@ -161,18 +161,24 @@ export const runWithRetry = <Args extends readonly unknown[], E, A>(
 		if (!Number.isFinite(left) || left <= 1) { return result; }
 		if (shouldRetry !== undefined) {
 			if (!shouldRetry(result.error)) { return result; }
+			// The predicate is a caller callback: it can abort or reset the manager synchronously.
+			if (signal.aborted) { return null; }
 		}
 		const attemptNumber = attempts - left + 1;
 		const delayDuration = policy.getDelay(attemptNumber);
 		const ms = getMs(delayDuration);
 		if (isBudgetExhausted(startedAt, ms, budgetMs)) { return result; }
+		if (signal.aborted) { return null; }
 		onRetrying({
 			kind: "Retrying",
 			attempt: attemptNumber,
 			lastError: result.error,
 			...(ms > 0 ? { nextRetryIn: ms } : {}),
 		});
+		// A subscriber observing Retrying can also abort or reset the manager synchronously.
+		if (signal.aborted) { return null; }
 		onRetry?.({ attempt: attemptNumber, error: result.error, delay: delayDuration });
+		if (signal.aborted) { return null; }
 		if (ms > 0) {
 			await cancellableWait(delayDuration, signal);
 		}
@@ -213,29 +219,27 @@ export const execute = <Args extends readonly unknown[], E, A>(
 	// Only the deadline path needs a promise to race the timer against.
 	const runPromise: Promise<Op.Outcome<E, A>> = Deferred.to.Promise(outcomeDeferred);
 
-	let timerId: ReturnType<typeof setTimeout> | undefined;
+	let cancelTimer: (() => void) | undefined;
 	const onAbort = () => {
-		clearTimeout(timerId);
-		timerId = undefined;
+		cancelTimer?.();
+		cancelTimer = undefined;
 	};
 	signal.addEventListener("abort", onAbort, { once: true });
 
 	return Deferred.from.Promise(Promise.race([
 		runPromise.then((outcome) => {
 			signal.removeEventListener("abort", onAbort);
-			if (timerId !== undefined) {
-				clearTimeout(timerId);
-				timerId = undefined;
-			}
+			cancelTimer?.();
+			cancelTimer = undefined;
 			return outcome;
 		}),
 		new Promise<Op.Outcome<E, A>>((resolve) => {
-			timerId = setTimeout(() => {
+			cancelTimer = scheduleTimer(getMs(timeoutOptions.duration), () => {
 				signal.removeEventListener("abort", onAbort);
-				timerId = undefined;
+				cancelTimer = undefined;
 				controller.abort();
 				resolve(err(timeoutOptions.onTimeout()));
-			}, clampTimerDelay(getMs(timeoutOptions.duration)));
+			});
 		}),
 	]));
 };
@@ -374,7 +378,7 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 	let currentState: Op.State<E, A> = _idle;
 	let currentController: AbortController | undefined;
 	let currentResolve: ((o: Op.Outcome<E, A>) => void) | undefined;
-	let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+	let cooldownTimer: (() => void) | undefined;
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
 	let emitVersion = 0;
@@ -415,9 +419,9 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 				if (cooldown !== undefined) {
 					const rawCooldown = getMs(cooldown);
 					if (rawCooldown > 0) {
-						cooldownTimer = setTimeout(() => {
+						cooldownTimer = scheduleTimer(rawCooldown, () => {
 							cooldownTimer = undefined;
-						}, clampTimerDelay(rawCooldown));
+						});
 					}
 				}
 
@@ -429,7 +433,7 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 	const abort = (): void => {
 		const hadWork = currentController !== undefined;
 		if (cooldownTimer !== undefined) {
-			clearTimeout(cooldownTimer);
+			cooldownTimer();
 			cooldownTimer = undefined;
 		}
 		currentController?.abort();
@@ -456,7 +460,7 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 			},
 			reset: () => {
 				if (cooldownTimer !== undefined) {
-					clearTimeout(cooldownTimer);
+					cooldownTimer();
 					cooldownTimer = undefined;
 				}
 				currentController?.abort();
@@ -808,7 +812,7 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 	let leadingResolve: ((o: Op.Outcome<E, A>) => void) | undefined;
 	// Pending (waiting for timer) state
 	let pendingResolve: ((o: Op.Outcome<E, A>) => void) | undefined;
-	let timerId: ReturnType<typeof setTimeout> | undefined;
+	let timerId: (() => void) | undefined;
 	let pendingInput: Args | undefined;
 	let firstCallAt = 0; // timestamp of first call in current burst; 0 = no burst
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
@@ -889,13 +893,13 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 	};
 
 	const scheduleTrailing = (): void => {
-		if (timerId !== undefined) { clearTimeout(timerId); }
+		if (timerId !== undefined) { timerId(); }
 		let delay = getMs(duration);
 		if (maxWait !== undefined && firstCallAt > 0) {
 			const maxDelay = firstCallAt + getMs(maxWait) - Date.now();
 			delay = Math.min(getMs(duration), Math.max(0, maxDelay));
 		}
-		timerId = setTimeout(fireTrailing, clampTimerDelay(delay));
+		timerId = scheduleTimer(delay, fireTrailing);
 	};
 
 	const inDebounceWindow = (): boolean =>
@@ -929,7 +933,7 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 	const abort = (): void => {
 		const hadWork = leadingController !== undefined || trailingResolvers.size > 0;
 		if (timerId !== undefined) {
-			clearTimeout(timerId);
+			timerId();
 			timerId = undefined;
 			pendingInput = undefined;
 			firstCallAt = 0;
@@ -967,7 +971,7 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 			},
 			reset: () => {
 				if (timerId !== undefined) {
-					clearTimeout(timerId);
+					timerId();
 					timerId = undefined;
 				}
 				pendingInput = undefined;
@@ -1010,7 +1014,7 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 	let executionEpoch = 0;
 	let latestController: AbortController | undefined;
 	const inFlightResolvers = new Map<AbortController, (o: Op.Outcome<E, A>) => void>();
-	let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+	let cooldownTimer: (() => void) | undefined;
 	let pendingInput: Args | undefined;
 	let pendingResolve: ((o: Op.Outcome<E, A>) => void) | undefined;
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
@@ -1055,7 +1059,7 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 	};
 
 	const startCooldown = (): void => {
-		cooldownTimer = setTimeout(() => {
+		cooldownTimer = scheduleTimer(getMs(duration), () => {
 			cooldownTimer = undefined;
 			if (trailing && pendingInput !== undefined) {
 				const toRun = pendingInput as Args;
@@ -1065,7 +1069,7 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 				startCooldown(); // trailing fire holds its own cooldown window
 				fireOp(toRun, resolve);
 			}
-		}, clampTimerDelay(getMs(duration)));
+		});
 	};
 
 	const run = (...args: Args): Deferred<Op.Outcome<E, A>> => {
@@ -1089,7 +1093,7 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 	const abort = (): void => {
 		const hadWork = inFlightResolvers.size > 0 || pendingResolve !== undefined;
 		if (cooldownTimer !== undefined) {
-			clearTimeout(cooldownTimer);
+			cooldownTimer();
 			cooldownTimer = undefined;
 		}
 		for (const [c, r] of inFlightResolvers) {
@@ -1121,7 +1125,7 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 			},
 			reset: () => {
 				if (cooldownTimer !== undefined) {
-					clearTimeout(cooldownTimer);
+					cooldownTimer();
 					cooldownTimer = undefined;
 				}
 				for (const [c, r] of inFlightResolvers) {
@@ -1344,12 +1348,13 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 			if (perKey === "exclusive") {
 				return droppedDeferred;
 			}
-			// restartable: cancel existing slot
+			// restartable: detach and settle the existing slot before dispatching its abort
+			// signal, so an abort listener that starts replacement work is not overwritten.
 			const existing = slots.get(k)!;
-			existing.controller.abort();
-			const prev = existing.resolve;
 			slots.delete(k);
+			const prev = existing.resolve;
 			prev(_replacedNil);
+			existing.controller.abort();
 		}
 
 		return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
@@ -1388,26 +1393,28 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 			const key = abortArgs[0] as K;
 			const slot = slots.get(key);
 			if (slot) {
-				slot.controller.abort();
-				const r = slot.resolve;
+				// Detach, settle, and publish before dispatching the signal: an abort listener
+				// that starts replacement work for the same key must keep its new slot.
 				slots.delete(key);
 				stateMap.set(key, _abortedNil as PerKeyS);
-				r(_abortedNil);
+				slot.resolve(_abortedNil);
 				emitSnapshot();
+				slot.controller.abort();
 			}
 		} else {
 			const hadWork = slots.size > 0;
-			const resolvers = [];
-			for (const [k, slot] of slots) {
-				slot.controller.abort();
-				stateMap.set(k, _abortedNil as PerKeyS);
-				resolvers.push(slot.resolve);
-			}
+			const entries = [...slots];
 			slots.clear();
-			for (const r of resolvers) {
-				r(_abortedNil);
+			for (const [k] of entries) {
+				stateMap.set(k, _abortedNil as PerKeyS);
+			}
+			for (const [, slot] of entries) {
+				slot.resolve(_abortedNil);
 			}
 			if (hadWork) { emitSnapshot(); }
+			for (const [, slot] of entries) {
+				slot.controller.abort();
+			}
 		}
 	};
 
@@ -1426,13 +1433,16 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 				return () => subscribers.delete(cb);
 			},
 			reset: () => {
-				for (const [, slot] of slots) {
-					slot.controller.abort();
-					slot.resolve(_abortedNil);
-				}
+				const entries = [...slots];
 				slots.clear();
 				stateMap.clear();
+				for (const [, slot] of entries) {
+					slot.resolve(_abortedNil);
+				}
 				emitSnapshot();
+				for (const [, slot] of entries) {
+					slot.controller.abort();
+				}
 			},
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);

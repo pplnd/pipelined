@@ -1,6 +1,6 @@
 import type { WithKind } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers";
-import { clampTimerDelay } from "../internal/timers.ts";
+import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
@@ -118,11 +118,11 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 
 	const admitted: number[] = [];
 	const queue = new Map<object, () => void>();
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let timer: (() => void) | undefined;
 
 	const clearTimer = (): void => {
 		if (timer !== undefined) {
-			clearTimeout(timer);
+			timer();
 			timer = undefined;
 		}
 	};
@@ -157,11 +157,11 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 			return;
 		}
 		const waitMs = Math.max(0, admitted[0] + windowMs - Date.now());
-		timer = setTimeout(() => {
+		timer = scheduleTimer(waitMs, () => {
 			timer = undefined;
 			admitWaiting();
 			armTimer();
-		}, clampTimerDelay(waitMs));
+		});
 	};
 
 	const available = (): number => {

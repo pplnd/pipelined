@@ -25,6 +25,10 @@ Reach for `Uniq` when values are unique by definition and the question is member
 [`Arr`](/guides/arr/) keeps order and duplicates and offers `Arr.uniq` for one-off deduplication.
 The [choosing guide](/basics/choosing/) covers the other collection modules.
 
+`from.array` always returns a plain `ReadonlySet`, the array counterpart is
+`Arr.NonEmpty.from.array` which refines an array to `Maybe<NonEmptyArr<A>>`, and the non-empty set
+comes from refining the set: `pipe(items, Uniq.from.array, Uniq.NonEmpty.from.set)`.
+
 ## Example: Deployment Regions
 
 An operator requests deployment regions, and a maintenance window disables a subset. The eligible

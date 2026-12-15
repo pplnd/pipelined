@@ -184,7 +184,7 @@ task returns one `Validation` with every failure from the local checks and the l
 | Operation                                      | What it does                                                | Error or return type      |
 | :--------------------------------------------- | :---------------------------------------------------------- | :------------------------ |
 | `make.passed(value)` / `make.failed(error)`    | Wrap a value / a single error.                              | `Passed<A>` / `Failed<E>` |
-| `make.failedAll(errors)`                       | Wrap an existing non-empty error array.                     | `Failed<E>`               |
+| `make.failedAll(errors)`                       | Wrap an existing non-empty error array (`NonEmptyArr<E>`).  | `Failed<E>`               |
 | `tryCatch(operation, { onError })`             | Run synchronous code and map a thrown value to one error.   | `Validation<E, A>`        |
 | `from.Predicate(predicate, onFalse)`           | Check a value; a type guard also narrows it.                | `Validation<E, A>`        |
 | `from.nullable(onNull)` / `from.Maybe(onNone)` | Replace a missing value with one error.                     | `Validation<E, A>`        |
@@ -248,6 +248,21 @@ const registration = Validation.struct({
   email: Validation.make.failed("INVALID_EMAIL"),
 });
 // Failed(["USERNAME_REQUIRED", "USERNAME_FORMAT", "INVALID_EMAIL"])
+```
+
+`make.failedAll` accepts a `NonEmptyArr<E>`, not a plain array: narrow collected errors with
+`Arr.is.nonEmpty` and pass the value when there are none.
+
+```ts
+import { Arr, Validation } from "@pplnd/core";
+
+const validateUser = (user: User): Validation<string, User> => {
+  const errors = collectErrors(user);
+
+  return Arr.is.nonEmpty(errors)
+    ? Validation.make.failedAll(errors)
+    : Validation.make.passed(user);
+};
 ```
 
 Independent checks can all report failures. A check that needs another check's output cannot run

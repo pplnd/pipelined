@@ -885,3 +885,30 @@ test("to.Dict: converts record to ReadonlyMap", () => {
 	expect(map.get("a")).toBe(1);
 	expect(map.get("b")).toBe(2);
 });
+
+test("sequence: ignores symbol-keyed entries", () => {
+	const id: unique symbol = Symbol("id");
+	const noneId: unique symbol = Symbol("none");
+
+	const result = Rec.sequence.Result({ [id]: Result.make.ok(42), [noneId]: Result.make.err("boo") });
+
+	expect(result).toStrictEqual({ kind: "Ok", value: {} });
+
+	const mixed = Rec.sequence.Result({ user: Result.make.ok("u"), [id]: Result.make.ok(9) });
+
+	expect(mixed).toStrictEqual({ kind: "Ok", value: { user: "u" } });
+
+	const maybe = Rec.sequence.Maybe({ [id]: Maybe.make.some(1), [noneId]: Maybe.make.none() });
+
+	expect(maybe).toStrictEqual({ kind: "Some", value: {} });
+});
+
+test("compact: ignores symbol-keyed entries", () => {
+	const id: unique symbol = Symbol("id");
+	const noneId: unique symbol = Symbol("none");
+
+	const compacted = Rec.compact({ [id]: Maybe.make.some(1), [noneId]: Maybe.make.none() });
+
+	expect(compacted).toStrictEqual({});
+	expect(Object.getOwnPropertySymbols(compacted)).toStrictEqual([]);
+});
