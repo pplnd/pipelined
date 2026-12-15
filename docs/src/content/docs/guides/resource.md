@@ -195,18 +195,28 @@ result error type is the union of the acquisition and work errors.
 | :----------------------------------------- | :------------------------------------------------------- | :------------------------------------------------- |
 | `Resource.Scope.make()`                    | Builds an empty batch finalizer stack.                   | Starts nothing.                                    |
 | `Resource.acquire(resource, scope, opts?)` | Acquires into the scope.                                 | Settles a deferred `Result<E, A>`; FIFO per scope. |
-| `scope.dispose({ signal? })`               | Releases everything in reverse (LIFO) acquisition order. | Idempotent; async-disposal protocol supported.     |
+| `scope.dispose({ signal? })`               | Releases everything in reverse (LIFO) acquisition order. | Idempotent; waits for admitted acquisitions.       |
 
 `Resource.use` ties a resource's lifetime to a single callback. When a consumer must acquire once
 and hold the asset across its own lifetime — a component, a server, a test harness — a scope is the
 release mechanism: acquire into it with `Resource.acquire`, and dispose releases every asset in
 reverse acquisition order. Acquisitions into one scope serialize FIFO, so LIFO order is a guarantee.
-Disposal is idempotent, and disposal racing an in-flight acquisition is deterministic: the
-acquisition settles normally and the resource is released immediately, so no asset is ever held past
-disposal. The scope implements the async-disposal protocol, so
-`await using scope = Resource.Scope.make()` releases everything at block exit.
+Disposal is idempotent, and concurrent `dispose` calls share one completion. Disposal serializes
+behind every acquisition already admitted to the scope, including its rollback, so a parent is never
+released before the children that depend on it have finished acquiring and releasing. The scope
+implements the async-disposal protocol, so `await using scope = Resource.Scope.make()` releases
+everything at block exit.
+
+Because disposal waits for admitted acquisitions, an acquisition that never settles keeps disposal
+pending for as long as it runs. There is no timeout and no forced release: resource lifetime
+correctness takes priority over shutdown speed. Pass a `signal` to `dispose` or to
+`Resource.acquire` so unresponsive work can be cancelled by its own contract.
 
 ## Failure Behavior and Edge Cases
+
+Give `Resource.all` a complete tuple or a plain record of required resources. Choose between
+complete groups when acquisition depends on configuration. Records follow `Object.keys` order.
+Symbol keys are skipped during acquisition and omitted from both the values and errors.
 
 Only a successful acquisition registers a release. A failed acquisition returns its error, the work
 callback is skipped, and the releases already registered run in reverse order. A release that
@@ -214,8 +224,9 @@ returns an error is invisible to `use`, because release is a `Task`; handle expe
 failures inside that task.
 
 The same rules govern scopes. Double disposal is a no-op, a disposal that races an in-flight
-acquisition releases the asset as soon as it settles, and acquiring into a disposed scope still
-settles with the resource's own result — the release simply runs immediately.
+acquisition waits for it to settle and for its rollback to finish before releasing anything, and
+acquiring into a disposed scope still settles with the resource's own result — the release simply
+runs immediately.
 
 Acquisition, work, and release must not throw or reject. `Deferred.from.Promise` never settles when
 its promise rejects, so a rejected work task stops the scope before cleanup and a rejected release

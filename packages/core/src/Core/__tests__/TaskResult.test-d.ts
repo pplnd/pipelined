@@ -6,7 +6,7 @@ import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
 import { Aborted } from "../Aborted.ts";
 import type { Predicate } from "../Predicate.ts";
-import { type Result } from "../Result.ts";
+import { Result } from "../Result.ts";
 import { Task } from "../Task.ts";
 
 test("timeout: preserves domain and timeout error types", () => {
@@ -473,4 +473,22 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	Task.Result.struct({ name: Task.Result.make.ok("Alice"), 42: "raw" });
 	// @ts-expect-error a union branch that is not a Task.Result record must be rejected
 	Task.Result.struct(constTruthyBool() ? { email: Task.Result.make.ok("a") } : { age: 42 } as const);
+});
+
+test("chain and collections: plain tasks preserve the selected Result branch", () => {
+	const ok = Task.from.sync(() => Result.make.ok(12));
+	const err = Task.make(Result.make.err("offline"));
+	const source = constTruthyBool() ? Task.Result.make.ok("sku") : Task.Result.make.err("invalid");
+
+	expectTypeOf(pipe(source, Task.Result.chain((sku) => Task.make(Result.make.ok(sku.length))))).toEqualTypeOf<
+		Task.Result<"invalid", number>
+	>();
+	expectTypeOf(pipe(source, Task.Result.chain(() => ok))).toEqualTypeOf<Task.Result<"invalid", number>>();
+	expectTypeOf(pipe(source, Task.Result.chain(() => err))).toEqualTypeOf<Task.Result<"invalid" | "offline", never>>();
+	expectTypeOf(Task.Result.all([ok, err])).toEqualTypeOf<Task.Result<"offline" | Aborted, [number, never]>>();
+	expectTypeOf(Task.Result.any([ok, err])).toEqualTypeOf<Task.Result<readonly [never, "offline"] | Aborted, number>>();
+	expectTypeOf(Task.Result.allSettled([ok, err])).toEqualTypeOf<Task<[Result.Ok<number>, Result.Err<"offline">]>>();
+	expectTypeOf(Task.Result.struct({ price: ok, tax: err })).toEqualTypeOf<
+		Task.Result<"offline", { price: number; tax: never; }>
+	>();
 });

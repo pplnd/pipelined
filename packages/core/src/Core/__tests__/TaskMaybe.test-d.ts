@@ -1,7 +1,7 @@
 import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
-import { type Maybe } from "../Maybe.ts";
+import { Maybe } from "../Maybe.ts";
 import { Task } from "../Task.ts";
 
 // untyped legacy thunk: the input contract for the tryCatch any-inference regression test
@@ -204,4 +204,10 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	Task.Maybe.struct({ name: Task.Maybe.make.some("Alice"), 42: "raw" });
 	// @ts-expect-error a union branch that is not a Task.Maybe record must be rejected
 	Task.Maybe.struct(constTruthyBool() ? { email: Task.Maybe.make.some("a") } : { age: 42 } as const);
+});
+
+test("struct: a plain task contributes only its actual variant", () => {
+	const item = Task.make(Maybe.make.none());
+
+	expectTypeOf(Task.Maybe.struct({ item })).toEqualTypeOf<Task.Maybe<{ item: never; }>>();
 });

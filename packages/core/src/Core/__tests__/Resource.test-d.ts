@@ -188,3 +188,41 @@ test("Scope: internals are invisible on the public type", () => {
 	// @ts-expect-error the finalizer stack is internal and never appears in autocomplete
 	void scope.addFinalizer;
 });
+
+test("all: preserve acquisition errors across complete alternative groups and omit symbol keys", () => {
+	const port = Resource.make(Task.Result.make.ok(80), () => Task.make(undefined));
+	const db = Resource.make(Task.Result.make.err("db-error"), () => Task.make(undefined));
+	interface Server {
+		port: typeof port;
+	}
+	const server: Server = { port };
+	const group = constTruthyBool() ? [db] : server;
+
+	expectTypeOf(Resource.all(group)).toEqualTypeOf<Resource<"db-error", readonly never[] | { readonly port: number; }>>();
+
+	const hidden = Symbol("hidden");
+
+	expectTypeOf(Resource.all({ 0: port, [hidden]: db })).toEqualTypeOf<Resource<never, { readonly 0: number; }>>();
+
+	const optional: { port?: typeof port; } = constTruthyBool() ? server : {};
+	// @ts-expect-error an optional member can be present without an allocator
+	Resource.all(optional);
+	// @ts-expect-error every group member must be a resource
+	Resource.all({ port: 80 });
+});
+
+test("all: accepts complete alternative groups and rejects an explicitly supplied undefined", () => {
+	const port = Resource.make(Task.Result.make.ok(80), () => Task.make(undefined));
+	const db = Resource.make(Task.Result.make.err("db-error"), () => Task.make(undefined));
+
+	// A conditional group normalizes its unselected keys to optional `undefined` properties,
+	// which never exist at runtime.
+	expectTypeOf(Resource.all(constTruthyBool() ? { port } : { db })).toBeObject();
+
+	// @ts-expect-error an explicitly supplied undefined is a required property and would be executed
+	Resource.all({ port: undefined });
+	// @ts-expect-error an optional resource member can be present as undefined
+	Resource.all({ port } as { port?: typeof port; });
+	// @ts-expect-error an array element must be a resource
+	Resource.all([port, undefined] as const);
+});

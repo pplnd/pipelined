@@ -176,6 +176,8 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 	const subscribers = new Set<(state: Pool.State) => void>();
 	const destroyTasks = new Set<Promise<unknown>>();
 	const creationTasks = new Set<Promise<void>>();
+	// An item still consumes its slot until its destroy task settles.
+	const hasCapacity = (): boolean => idle.length + inUse + creating + destroyTasks.size < maxSize;
 	const drainWaiters = new Set<() => void>();
 	let notifyVersion = 0;
 	let closePromise: Promise<void> | undefined;
@@ -193,6 +195,8 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 		void Promise.allSettled([task]).then(([result]) => {
 			destroyTasks.delete(completion);
 			settle(result);
+			// oxlint-disable-next-line no-use-before-define -- destruction can unblock a queued acquisition
+			fill();
 			return undefined;
 		});
 		return completion;
@@ -293,8 +297,6 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 							notifyDrained();
 							return destruction.then(() => {
 								notify();
-								// oxlint-disable-next-line no-use-before-define -- mutual recursion with grantLease
-								fill();
 								return undefined;
 							});
 						}
@@ -324,7 +326,7 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 			grantLease(handle, waiter);
 		}
 		// oxlint-disable-next-line no-unmodified-loop-condition -- notify() can close the pool re-entrantly
-		while (!isClosed && waiters.length > 0 && idle.length + inUse + creating < maxSize) {
+		while (!isClosed && waiters.length > 0 && hasCapacity()) {
 			const waiter = waiters.shift() as Waiter<E, A>;
 			removeWaiter(waiter);
 			// oxlint-disable-next-line no-use-before-define -- defined below; waiters are produced by acquire()
@@ -454,7 +456,7 @@ const makePool = <E, A>(options: Pool.Options<E, A>): Pool<E, A> => {
 					return;
 				}
 
-				if (idle.length + inUse + creating < maxSize) {
+				if (hasCapacity()) {
 					// Reserve the slot before the asynchronous creation so concurrent callers cannot
 					// oversubscribe `maxSize`. The waiter is tracked separately from the queue: it
 					// waits for its own creation, not for an idle handoff, and `acquireTimeout`

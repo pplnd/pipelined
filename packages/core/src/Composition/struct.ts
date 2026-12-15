@@ -1,6 +1,4 @@
-type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (value: infer I) => void ? I
-	: never;
-type StructInput<Fns> = UnionToIntersection<Fns[keyof Fns] extends (value: infer A) => unknown ? A : never>;
+type StructInput<Fns> = Fns[keyof Fns] extends (value: infer A) => unknown ? A : never;
 type StructOutput<Fns> = { -readonly [K in keyof Fns]: Fns[K] extends (value: any) => infer B ? B : never; };
 
 /**

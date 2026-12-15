@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { Awaitable, KeysOfUnion, Thenable } from "../internal/InternalTypes";
+import type { AssignedField, Awaitable, KeysOfUnion, TaskValue, Thenable } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { scheduleTimer } from "../internal/timers.ts";
 import { waitForDelay } from "../internal/waitForDelay.ts";
@@ -86,15 +86,20 @@ export namespace Task {
 // so that combinators can use Promise chaining (.then, Promise.all, Promise.race, etc.)
 // internally without leaking that primitive through the public API.
 const toPromise = <A>(task: Task<A>, signal?: AbortSignal): Promise<A> => Deferred.to.Promise(task(signal));
-const fromPromise = <A>(f: (signal?: AbortSignal) => Thenable<A>): Task<A> => (signal?: AbortSignal) =>
+// Native promise resolution unwraps a nested thenable before the next callback sees the value, so
+// the declared payload is what the consumer actually receives.
+const fromPromise = <A>(f: (signal?: AbortSignal) => Thenable<A>): Task<Awaited<A>> => (signal?: AbortSignal) =>
 	Deferred.from.Promise(f(signal));
+// A pass-through combinator hands an already-settled payload forward: no callback result is
+// adopted, and every Task constructor reports the awaited value, so the payload is never a
+// thenable and keeps its declared type.
+const fromPassThrough = <A>(f: (signal?: AbortSignal) => Thenable<A>): Task<A> => (signal?: AbortSignal) =>
+	Deferred.from.Promise(f(signal)) as Deferred<A>;
 
 const getMs = (duration: Duration): number => Duration.to.milliseconds(duration);
 
-const makeTask = <A>(value: A): Task<A> => () => Deferred.from.Promise(globalThis.Promise.resolve(value));
-const syncTask = <A>(fn: () => A): Task<A> => () => Deferred.from.Promise(globalThis.Promise.resolve(fn()));
-
-type TaskValue<T> = T extends Task<infer A> ? A : never;
+const makeTask = <A>(value: A): Task<Awaited<A>> => () => Deferred.from.Promise(globalThis.Promise.resolve(value));
+const syncTask = <A>(fn: () => A): Task<Awaited<A>> => () => Deferred.from.Promise(globalThis.Promise.resolve(fn()));
 
 const raceTask = (<T extends readonly Task<unknown>[]>(tasks: readonly [...T]): Task<unknown> => {
 	const len = tasks.length;
@@ -168,6 +173,9 @@ export const Task = {
 	 * Wraps a thunk returning a value or a Promise that may throw or reject,
 	 * trapping errors with a fallback function and returning a guaranteed `Task<A>`.
 	 *
+	 * The thunk's result is assimilated by native promise resolution, so an async thunk reports
+	 * the value the consumer receives.
+	 *
 	 * @example
 	 * ```ts
 	 * const loadConfig = Task.tryCatch(
@@ -179,14 +187,17 @@ export const Task = {
 	tryCatch: <A, B = A>(
 		fn: (signal?: AbortSignal) => Awaitable<A>,
 		options: { onError: (error: unknown) => B; },
-	): Task<A | B> =>
+	): Task<Awaited<A> | B> =>
 		fromPromise((signal) =>
-			// oxlint-disable-next-line require-await
-			globalThis.Promise.resolve().then(async () => fn(signal)).catch((err) => options.onError(err))
+			// Native promise resolution unwraps the thunk's thenable before the fallback runs.
+			globalThis.Promise.resolve().then(() => fn(signal) as Awaited<A>).catch((err) => options.onError(err))
 		),
 
 	/**
 	 * Transforms the value inside a Task.
+	 *
+	 * An async transform is assimilated by native promise resolution, so the result reports the
+	 * value the consumer receives: `Task.map(async (n) => n + 1)` is a `Task<number>`.
 	 *
 	 * @see {@link Task.chain} to sequence operations that return a Task.
 	 *
@@ -198,7 +209,7 @@ export const Task = {
 	 * )(); // Deferred<10>
 	 * ```
 	 */
-	map: <A, B>(transform: (value: A) => B) => (task: Task<A>): Task<B> =>
+	map: <A, B>(transform: (value: A) => B) => (task: Task<A>): Task<Awaited<B>> =>
 		fromPromise((signal) => toPromise(task, signal).then(transform)),
 
 	/**
@@ -218,7 +229,7 @@ export const Task = {
 	 * )(); // Deferred<Preferences>
 	 * ```
 	 */
-	chain: <A, B>(transform: (value: A) => Task<B>) => (task: Task<A>): Task<B> =>
+	chain: <A, B>(transform: (value: A) => Task<B>) => (task: Task<A>): Task<Awaited<B>> =>
 		fromPromise((signal) => toPromise(task, signal).then((a) => toPromise(transform(a), signal))),
 
 	/**
@@ -237,7 +248,7 @@ export const Task = {
 	 * )(); // Deferred<8>
 	 * ```
 	 */
-	apply: <A>(taskValue: Task<A>) => <B>(taskFunction: Task<(value: A) => B>): Task<B> =>
+	apply: <A>(taskValue: Task<A>) => <B>(taskFunction: Task<(value: A) => B>): Task<Awaited<B>> =>
 		fromPromise((signal) =>
 			Promise.all([toPromise(taskFunction, signal), toPromise(taskValue, signal)]).then(([f, a]) => f(a))
 		),
@@ -256,7 +267,7 @@ export const Task = {
 	 * ```
 	 */
 	tap: <A>(sideEffect: (value: A) => void) => (task: Task<A>): Task<A> =>
-		fromPromise((signal) =>
+		fromPassThrough((signal) =>
 			toPromise(task, signal).then((a) => {
 				sideEffect(a);
 				return a;
@@ -281,9 +292,9 @@ export const Task = {
 	all: <T extends readonly Task<unknown>[]>(
 		tasks: readonly [...T],
 		options?: { concurrency?: number; },
-	): Task<{ [K in keyof T]: T[K] extends Task<infer A> ? A : never; }> =>
+	): Task<{ [K in keyof T]: TaskValue<T[K]>; }> =>
 		fromPromise((signal) => {
-			type Results = { [K in keyof T]: T[K] extends Task<infer A> ? A : never; };
+			type Results = { [K in keyof T]: TaskValue<T[K]>; };
 			const concurrency = options?.concurrency;
 			const maxConcurrency = concurrency === undefined
 				? undefined
@@ -336,7 +347,7 @@ export const Task = {
 	 * ```
 	 */
 	delay: (duration: Duration) => <A>(task: Task<A>): Task<A> =>
-		fromPromise((signal) =>
+		fromPassThrough((signal) =>
 			new Promise<A>((res) => {
 				if (signal?.aborted) {
 					res(toPromise(task, signal));
@@ -370,7 +381,7 @@ export const Task = {
 	 * ```
 	 */
 	repeat: (options: { times: number; every?: Duration; }) => <A>(task: Task<A>): Task<readonly A[]> =>
-		fromPromise((signal) => {
+		fromPassThrough((signal) => {
 			const { every: everyDuration } = options;
 			const times = Number.isFinite(options.times) ? Math.floor(options.times) : 0;
 			if (times <= 0) { return Promise.resolve([]); }
@@ -408,7 +419,7 @@ export const Task = {
 	 * ```
 	 */
 	poll: <A>(options: { until: Predicate<A>; every?: Duration; attempts?: number; }) => (task: Task<A>): Task<A> =>
-		fromPromise((signal) => {
+		fromPassThrough((signal) => {
 			const { until: predicate, every: everyDuration } = options;
 			const attempts = options.attempts === undefined ? undefined : (toPositiveInteger(options.attempts) ?? 1);
 			const wait = (): Promise<void> => waitForDelay(everyDuration ? getMs(everyDuration) : 0, signal);
@@ -453,7 +464,7 @@ export const Task = {
 	 * ```
 	 */
 	timeout: <const E>(policy: TimeoutPolicy<E>) => <A>(task: Task<A>): Task<CoreResult<E, A>> =>
-		fromPromise((outerSignal) => {
+		fromPassThrough((outerSignal) => {
 			const { duration, onTimeout } = policy;
 			const controller = new AbortController();
 			let cancelTimer: (() => void) | undefined;
@@ -512,14 +523,14 @@ export const Task = {
 	 * await poll();
 	 * ```
 	 */
-	abortable: <A>(factory: (signal: AbortSignal) => Thenable<A>): { task: Task<A>; abort: () => void; } => {
+	abortable: <A>(factory: (signal: AbortSignal) => Thenable<A>): { task: Task<Awaited<A>>; abort: () => void; } => {
 		let currentController: AbortController | null = null;
 		let clearOuterListener: (() => void) | null = null;
 		let callEpoch = 0;
 
 		const abort = () => currentController?.abort();
 
-		const task: Task<A> = (outerSignal?: AbortSignal) => {
+		const task: Task<Awaited<A>> = (outerSignal?: AbortSignal) => {
 			const epoch = ++callEpoch;
 
 			// Cancel any previous in-flight call before starting a new one. Clear the fields first so
@@ -584,18 +595,24 @@ export const Task = {
 	 * Converts a Task value into an object containing a single property.
 	 * Initiates the pipeline accumulator record.
 	 *
+	 * One call writes exactly one key. A key chosen at runtime — `flag ? "sku" : "code"` — therefore
+	 * yields a union of the two possible shapes instead of promising both fields.
+	 *
 	 * @example
 	 * ```ts
 	 * pipe(Task.make(42), Task.assignTo("value")); // Task({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <A>(task: Task<A>): Task<{ [P in K]: A; }> =>
-		fromPromise((signal) => toPromise(task, signal).then((a) => ({ [key]: a } as { [P in K]: A; }))),
+	assignTo: <K extends string>(key: K) => <A>(task: Task<A>): Task<AssignedField<K, A>> =>
+		fromPassThrough((signal) => toPromise(task, signal).then((a) => ({ [key]: a }) as AssignedField<K, A>)),
 
 	/**
 	 * Evaluates a new Task using the current accumulator and attaches the output to a new key.
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
 	 * The accumulator is expected to be a plain object (own enumerable properties).
+	 *
+	 * A key chosen at runtime is checked against the accumulator as a whole: if any alternative
+	 * already exists, the call is rejected rather than silently dropping that branch.
 	 *
 	 * @example
 	 * ```ts
@@ -607,14 +624,16 @@ export const Task = {
 	 */
 	assign:
 		<K extends string, A extends object, B>(
-			key: K extends KeysOfUnion<A> ? never : K,
+			key: [K] extends [KeysOfUnion<A>] ? never : K,
 			transform: (value: A) => Task<B>,
 		) =>
-		(task: Task<A>): Task<A & { [P in K]: B; }> =>
-			fromPromise((signal) =>
+		(task: Task<A>): Task<K extends unknown ? A & { [P in K]: B; } : never> =>
+			fromPassThrough((signal): Thenable<K extends unknown ? A & { [P in K]: B; } : never> =>
 				toPromise(task, signal).then((a) =>
 					toPromise(transform(a), signal).then((b) => {
-						const accumulator = { ...(a as unknown as Record<string, unknown>), [key]: b } as A & { [P in K]: B; };
+						const accumulator = { ...(a as unknown as Record<string, unknown>), [key]: b } as K extends unknown
+							? A & { [P in K]: B; }
+							: never;
 						return accumulator;
 					})
 				)

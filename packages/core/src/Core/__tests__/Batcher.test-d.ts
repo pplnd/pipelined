@@ -257,3 +257,9 @@ test("Outcome.matchValue: auto-unifies disjoint handler returns into their union
 
 	expectTypeOf(out).toEqualTypeOf<number | string | "ERR_A">();
 });
+
+test("Outcome.make: exposes the chosen payload without a guard", () => {
+	expectTypeOf(Batcher.Outcome.make.ok(3).value).toEqualTypeOf<number>();
+	expectTypeOf(Batcher.Outcome.make.err("offline").error).toEqualTypeOf<"offline">();
+	expectTypeOf(Batcher.Outcome.make.missing("id").key).toEqualTypeOf<string>();
+});

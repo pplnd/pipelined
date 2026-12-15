@@ -211,7 +211,13 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 
 		const waitMs = Math.max(0, admitted[0] + windowMs - now);
 
-		if (strategy === "reject" || (maxWaitMs !== undefined && waitMs > maxWaitMs)) {
+		// Each expiring permit serves one FIFO position per window. After reset, the
+		// admitted set can exceed the limit, so only the last limit expiries free slots.
+		const position = queue.size;
+		const expiry = admitted[admitted.length - limit + position % limit];
+		const estimatedWait = expiry + (1 + Math.floor(position / limit)) * windowMs - now;
+
+		if (strategy === "reject" || (maxWaitMs !== undefined && estimatedWait > maxWaitMs)) {
 			const error: RateLimiter.LimitError = {
 				kind: "RateLimitExceeded",
 				retryAfter: Duration.milliseconds(waitMs),

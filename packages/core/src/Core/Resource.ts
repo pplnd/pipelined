@@ -56,17 +56,31 @@ const makeInternalResource = <E, A>(
 	allocate: (scope: AllocationScope, signal?: AbortSignal) => Promise<Result<E, A>>,
 ): Resource<E, A> => ({ kind: "Resource", [_allocate]: allocate }) as unknown as Resource<E, A>;
 
-type InferError<T> = [T] extends [readonly []] ? never
-	: [T] extends [readonly Resource<any, any>[]]
-		? [T[number]] extends [never] ? never : T[number] extends Resource<infer E, any> ? E : never
-	: T extends Readonly<Record<string, Resource<any, any>>>
-		? { [K in keyof T]: T[K] extends Resource<infer E, any> ? E : never; }[keyof T]
+type ResourceErrorOf<X> = X extends Resource<infer E, unknown> ? E : never;
+type ResourceValueOf<X> = X extends Resource<unknown, infer A> ? A : never;
+type InferError<R> = R extends readonly unknown[] ? ResourceErrorOf<R[number]>
+	: R extends object ? ResourceErrorOf<R[keyof R & (string | number)]>
 	: never;
+type InferValue<R> = R extends readonly unknown[] ? { readonly [K in keyof R]: ResourceValueOf<R[K]>; }
+	: { readonly [K in keyof R as K extends symbol ? never : K]: ResourceValueOf<R[K]>; };
 
-type InferValue<T> = T extends readonly Resource<any, any>[]
-	? { readonly [K in keyof T]: T[K] extends Resource<any, infer A> ? A : never; }
-	: T extends Readonly<Record<string, Resource<any, any>>>
-		? { readonly [K in keyof T]: T[K] extends Resource<any, infer A> ? A : never; }
+// Optionality is what separates an absent key from an explicitly supplied `undefined`. A
+// conditional group normalizes its unselected keys to *optional* `undefined` properties, which
+// never exist at runtime; `{ key: undefined }` declares a *required* property that does, and
+// `Object.keys` would hand it to the allocator.
+type IsAny<T> = 0 extends 1 & T ? true : false;
+type IsOptionalKey<R, K extends keyof R> = {} extends Pick<R, K> ? true : false;
+type ValidMember<R, K extends keyof R> = IsAny<R[K]> extends true ? true : IsOptionalKey<R, K> extends true
+	// An optional member must be an absent marker only — a resource that may also be `undefined`
+	// could be present as `undefined` and would be executed as an allocator.
+	? ([Exclude<R[K], undefined>] extends [never] ? true : false)
+// A required member must be a resource, never an explicitly supplied `undefined`.
+: (R[K] extends Resource<unknown, unknown> ? true : false);
+type ValidResources<R> = IsAny<R> extends true ? R
+	: R extends unknown
+		? R extends readonly unknown[] ? (R[number] extends Resource<unknown, unknown> ? R : never)
+		: R extends object ? ({ [K in keyof R]-?: ValidMember<R, K>; }[keyof R] extends true ? R : never)
+		: never
 	: never;
 
 const makeResource = <E, A>(acquire: Task.Result<E, A>, release: (value: A) => Task<unknown>): Resource<E, A> =>
@@ -105,8 +119,8 @@ const disposeScope = (state: ScopeState, options?: { readonly signal?: AbortSign
 const makeScope = (): Resource.Scope => {
 	const finalizers: Finalizer[] = [];
 	let closed = false;
-	let closeStarted = false;
 	let closeSignal: AbortSignal | undefined;
+	let closePromise: Promise<void> | undefined;
 	let tail: Promise<void> = Promise.resolve();
 	const queue: Array<
 		{ readonly run: () => Promise<void>; readonly resolve: () => void; readonly markDone: () => void; }
@@ -159,20 +173,32 @@ const makeScope = (): Resource.Scope => {
 		});
 
 	const close = (signal?: AbortSignal): Promise<void> => {
-		if (!closeStarted) {
-			closeStarted = true;
+		// Concurrent disposal calls share one completion.
+		if (closePromise === undefined) {
 			closed = true;
 			closeSignal = signal;
-			// Reserve the queue slot before a finalizer can re-enter; the drain starts
-			// synchronously when no release is already running.
-			void enqueue(async () => {
-				while (finalizers.length > 0) {
-					const finalizer = finalizers.pop() as Finalizer;
-					await Deferred.to.Promise(finalizer(signal));
-				}
-			});
+			closePromise = (async () => {
+				// Disposal waits for every acquisition already admitted to this scope, including its
+				// rollback: a parent must stay alive until the children that depend on it have
+				// finished acquiring and releasing. An acquisition that never settles therefore
+				// delays shutdown indefinitely — there is no timeout and no forced release.
+				// oxlint-disable-next-line no-use-before-define -- assigned before close can run
+				await state.queue;
+				// Whatever is still held is released in reverse acquisition order, exactly once. A
+				// finalizer registered while disposal waited already joined the release chain and is
+				// not in this stack, so nothing is released twice.
+				// Reserve the queue slot before a finalizer can re-enter; `waitTail` then covers any
+				// release a finalizer registers while the drain is running.
+				void enqueue(async () => {
+					while (finalizers.length > 0) {
+						const finalizer = finalizers.pop() as Finalizer;
+						await Deferred.to.Promise(finalizer(signal));
+					}
+				});
+				await waitTail();
+			})();
 		}
-		return waitTail();
+		return closePromise;
 	};
 
 	const state: ScopeState = {
@@ -190,16 +216,9 @@ const makeScope = (): Resource.Scope => {
 		queue: Promise.resolve(),
 		mark: () => finalizers.length,
 		rollback: async (mark, signal) => {
-			if (closed) {
-				// The disposal chain owns the registered finalizers.
-				return;
-			}
+			// Disposal waits for this acquisition — and therefore for this rollback — before it
+			// drains, so a rollback is never interrupted and never releases twice.
 			while (finalizers.length > mark) {
-				if (closed) {
-					// Disposal took over while a rollback release was in flight; its drain owns
-					// the remaining finalizers and callers wait on that chain.
-					return;
-				}
 				const finalizer = finalizers.pop() as Finalizer;
 				await chainRelease(finalizer, signal);
 			}
@@ -287,21 +306,19 @@ const combine = <E1, A, E2, B>(
 		return Result.make.ok([acquiredA.value, acquiredB.value] as const);
 	});
 
-const all = <const R extends Readonly<Record<string, Resource<any, any>>> | readonly Resource<any, any>[]>(
-	resources: R,
-): Resource<InferError<R>, InferValue<R>> =>
+const all = <const R>(resources: R & ValidResources<R>): Resource<InferError<R>, InferValue<R>> =>
 	makeInternalResource<InferError<R>, InferValue<R>>(async (scope, signal) => {
 		if (Array.isArray(resources)) {
 			const results = new Array<unknown>(resources.length);
 			for (let i = 0; i < resources.length; i++) {
-				const acquired = await toInternal(resources[i])[_allocate](scope, signal);
+				const acquired = await toInternal(resources[i] as Resource<unknown, unknown>)[_allocate](scope, signal);
 				if (Result.is.err(acquired)) { return acquired as Result<InferError<R>, InferValue<R>>; }
 				results[i] = acquired.value;
 			}
 			return Result.make.ok(results) as unknown as Result<InferError<R>, InferValue<R>>;
 		}
 
-		const record = resources as Readonly<Record<string, Resource<any, any>>>;
+		const record = resources as Readonly<Record<string, Resource<unknown, unknown>>>;
 		const keys = Object.keys(record);
 		const results: Record<string, unknown> = {};
 		for (let i = 0; i < keys.length; i++) {
@@ -323,6 +340,16 @@ export namespace Resource {
 	 * The scope is opaque: state lives on an internal symbol and never appears in the public
 	 * surface. Build one with `Resource.Scope.make`; acquire into it with `Resource.acquire`.
 	 *
+	 * **Disposal waits for admitted acquisitions.** Disposal serializes behind every acquisition
+	 * already admitted to the scope, including its rollback, so a parent is never released before
+	 * the children that depend on it have finished acquiring and releasing. Concurrent `dispose`
+	 * calls share one completion.
+	 *
+	 * **Shutdown can be delayed indefinitely.** An acquisition that never settles keeps disposal
+	 * pending for as long as it runs. There is no timeout and no forced release: resource lifetime
+	 * correctness takes priority over shutdown speed. Pass a `signal` to `dispose` or to
+	 * `Resource.acquire` so unresponsive work can be cancelled by its own contract.
+	 *
 	 * @example
 	 * ```ts
 	 * await using scope = Resource.Scope.make();
@@ -333,9 +360,12 @@ export namespace Resource {
 	export type Scope = WithKind<"ResourceScope"> & {
 		/**
 		 * Releases all acquired resources in reverse (LIFO) acquisition order. Idempotent —
-		 * each finalizer runs exactly once, like `Deferred` settles once. Disposal racing an
-		 * in-flight acquisition is deterministic: the acquisition settles normally and its
-		 * resource is released immediately after.
+		 * each finalizer runs exactly once, like `Deferred` settles once. Concurrent calls share
+		 * one completion.
+		 *
+		 * Disposal waits for every acquisition already admitted to the scope, including its
+		 * rollback, so a parent outlives the children that depend on it. An acquisition that never
+		 * settles delays disposal indefinitely — there is no timeout and no forced release.
 		 */
 		readonly dispose: (options?: { readonly signal?: AbortSignal; }) => Deferred<void>;
 		/**
@@ -441,6 +471,8 @@ export const Resource = {
 
 	/**
 	 * Sequentially acquires an array/tuple or named record of resources.
+	 * Supply every declared field. For conditional acquisition choose between complete groups.
+	 * Records use Object.keys order, so symbol keys are ignored.
 	 *
 	 * All resources are released in strict reverse (LIFO) order upon completion.
 	 * If the K-th resource fails to acquire, all already-acquired resources (K-1 ... 0)
@@ -491,10 +523,11 @@ export const Resource = {
 	 * result — the same error channel, no new variants. The release finalizer is registered
 	 * on success and runs at scope disposal in reverse (LIFO) acquisition order.
 	 *
-	 * Acquisitions into one scope serialize FIFO, so LIFO order is a guarantee. If the scope
-	 * is disposed while an acquisition is still in flight, the acquisition settles normally
-	 * and the resource is released immediately — no held resource is ever observed past
-	 * disposal.
+	 * Acquisitions into one scope serialize FIFO, so LIFO order is a guarantee. If the scope is
+	 * disposed while an acquisition is still in flight, disposal waits for that acquisition to
+	 * settle and for its rollback to finish before releasing anything — a parent is never
+	 * released before the children that depend on it. An acquisition that never settles therefore
+	 * delays disposal indefinitely; there is no timeout and no forced release.
 	 *
 	 * @see {@link Resource.use} for the single-resource bracket with a fixed lifetime.
 	 * @example

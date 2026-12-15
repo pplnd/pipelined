@@ -144,6 +144,11 @@ it needs retries or a deadline; the signal supplied to that task includes graph 
 
 ## Failure Behavior and Edge Cases
 
+One node that accepts either an email or an ID can run with either input. If the dependency itself
+is chosen at runtime, the input must work for every possible choice. Narrow the selection first if
+each node needs a different input. If alternative dependency maps have different keys, the result
+still includes errors from every possible dependency.
+
 A node error settles the graph with that error. Dependents that have not started are skipped, and
 active nodes receive an aborted signal but must honour it to stop. When the target succeeds, any
 sibling still running is signalled to stop as well.

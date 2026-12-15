@@ -1,4 +1,10 @@
-import { type Awaitable, isNonEmptyArr, type MatchHandlerReturn, type NonEmptyArr } from "../internal/InternalTypes";
+import {
+	type Awaitable,
+	isNonEmptyArr,
+	type MatchHandlerReturn,
+	type NonEmptyArr,
+	type TaskValue,
+} from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import type { Predicate } from "./Predicate.ts";
@@ -14,8 +20,10 @@ const makeFailedAll = <E>(errors: NonEmptyArr<E>): Task.Validation<E, never> =>
 	Task.make(CoreValidation.make.failedAll(errors));
 
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type TaskValidationErrOf<T> = T extends Task.Validation<infer E, unknown> ? E : never;
-type TaskValidationValueOf<T> = T extends Task.Validation<unknown, infer A> ? A : never;
+type ValidationErrOf<R> = R extends CoreValidation.Failed<infer E> ? E : never;
+type ValidationOkOf<R> = R extends CoreValidation.Passed<infer A> ? A : never;
+type TaskValidationErrOf<T> = ValidationErrOf<TaskValue<T>>;
+type TaskValidationValueOf<T> = ValidationOkOf<TaskValue<T>>;
 type TaskValidationFieldsOf<T> = T extends object ? T[keyof T] : never;
 export type TaskValidationStructOutput<T> = T extends unknown
 	? StructSimplify<
@@ -182,6 +190,9 @@ export const TaskValidation = {
 	 * Catches any errors and transforms them using the `onError` function into a Failed validation.
 	 * The thunk optionally receives an `AbortSignal` forwarded from the call site.
 	 *
+	 * The thunk's result is assimilated by native promise resolution, so an async thunk reports the
+	 * value the consumer receives.
+	 *
 	 * @example
 	 * ```ts
 	 * const loadConfig = Task.Validation.tryCatch(
@@ -194,13 +205,14 @@ export const TaskValidation = {
 		<const E, A>(
 			fn: (signal?: AbortSignal) => Awaitable<A>,
 			options: { onError: (error: unknown) => E; },
-		): Task.Validation<E, A> =>
+		): Task.Validation<E, Awaited<A>> =>
 		(signal) =>
 			Deferred.from.Promise(
-				// oxlint-disable-next-line require-await
-				globalThis.Promise.resolve().then(async () => fn(signal)).then(CoreValidation.make.passed).catch((error) =>
-					CoreValidation.make.failed<E>(options.onError(error))
-				),
+				globalThis.Promise.resolve().then(() => fn(signal)) // Native promise resolution unwraps the thunk's thenable before the value lands
+					// inside `Passed`.
+					.then((value) => CoreValidation.make.passed(value as Awaited<A>)).catch((error) =>
+						CoreValidation.make.failed<E>(options.onError(error))
+					),
 			),
 
 	/**

@@ -887,3 +887,51 @@ test("acquire: synchronous close from an expired item's destroy settles the chec
 
 	expect(closeSettled).toBe(true);
 });
+
+test.each(["broken", "idle", "expired", "cancelled"])(
+	"acquire: %s destruction reserves capacity until cleanup completes",
+	async (reason) => {
+		vi.useFakeTimers();
+		try {
+			let created = 0;
+			let destroyed = 0;
+			const pool = Pool.make({
+				maxSize: 1,
+				idleTimeout: reason === "idle" ? Duration.milliseconds(10) : undefined,
+				maxLifetime: reason === "expired" ? Duration.milliseconds(10) : undefined,
+				acquire: Task.from.sync(() => Result.make.ok(++created)),
+				destroy: () => () =>
+					Deferred.from.Promise(new Promise<void>((resolve) => {
+						setTimeout(() => {
+							destroyed++;
+							resolve();
+						}, 50);
+					})),
+			});
+			const controller = new AbortController();
+			const first = pool.acquire({ signal: controller.signal });
+			if (reason === "cancelled") { controller.abort(); }
+			const initial = await first;
+			if (Result.is.ok(initial)) { void initial.value.release({ broken: reason === "broken" }); }
+			await vi.advanceTimersByTimeAsync(10);
+			const waiting = pool.acquire();
+			await vi.advanceTimersByTimeAsync(20);
+
+			expect(created).toBe(1);
+			expect(destroyed).toBe(0);
+
+			await vi.advanceTimersByTimeAsync(40);
+			const result = await waiting;
+
+			expect(created).toBe(2);
+			expect(destroyed).toBe(1);
+
+			if (Result.is.ok(result)) { void result.value.release(); }
+			const closing = pool.close();
+			await vi.advanceTimersByTimeAsync(50);
+			await closing;
+		} finally {
+			vi.useRealTimers();
+		}
+	},
+);

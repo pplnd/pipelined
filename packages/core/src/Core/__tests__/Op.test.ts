@@ -1,5 +1,5 @@
 import { constFalseBool, constTruthyBool } from "#test-utils";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { RetryPolicy } from "../../Types/RetryPolicy.ts";
@@ -4132,4 +4132,107 @@ test("retry: aborting from getDelay, onRetry, or Retrying notification settles a
 
 	expect(subscriberOutcome).toStrictEqual({ kind: "OpNil", reason: "aborted" });
 	expect(viaSubscriber.state).toStrictEqual({ kind: "OpNil", reason: "aborted" });
+});
+
+test.each(["replace", "abort", "reset", "keyed"])(
+	"restartable: a listener starting work during %s owns the next run",
+	async (action) => {
+		const signals: AbortSignal[] = [];
+		const start: { nested?: () => void; } = {};
+		const op = Op.make((_key: string): Task.Result<string, string> => (signal) => {
+			if (signal) {
+				signals.push(signal);
+				if (signals.length === 1) { signal.addEventListener("abort", () => start.nested?.(), { once: true }); }
+			}
+			return Deferred.from.Promise(new Promise<Result<string, string>>(() => {}));
+		});
+		const manager = action === "keyed"
+			? Op.interpret(op, { strategy: "keyed", keyBy: (key: string) => key, perKey: "restartable" })
+			: Op.interpret(op, { strategy: "restartable" });
+		let nested: Deferred<Op.Outcome<string, string>> | undefined;
+		start.nested = () => {
+			nested = manager.run("a");
+		};
+		const first = manager.run("a");
+		const superseded: Deferred<Op.Outcome<string, string>>[] = [];
+		if (action === "abort") { manager.abort(); }
+		else if (action === "reset") { manager.reset(); }
+		else { superseded.push(manager.run("a")); }
+
+		await expect(Promise.all(superseded)).resolves.toStrictEqual(
+			action === "replace" || action === "keyed" ? [{ kind: "OpNil", reason: "replaced" }] : [],
+		);
+
+		await expect(first).resolves.toStrictEqual({
+			kind: "OpNil",
+			reason: action === "replace" || action === "keyed" ? "replaced" : "aborted",
+		});
+		expect(signals.map((signal) => signal.aborted)).toStrictEqual([true, false]);
+
+		manager.abort();
+
+		await expect(nested).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+		expect(signals[1].aborted).toBe(true);
+	},
+);
+
+test("restartable: cancellation inside the factory leaves no deadline behind", async () => {
+	vi.useFakeTimers();
+	try {
+		const timeout = vi.fn<() => string>(() => "expired");
+		const cancel: { run?: () => void; } = {};
+		const op = Op.make(() => {
+			cancel.run?.();
+			return Task.Result.make.ok(2);
+		});
+		const manager = Op.interpret(op, {
+			strategy: "restartable",
+			timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: timeout }),
+		});
+		cancel.run = () => manager.abort();
+
+		await expect(manager.run()).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+		expect(vi.getTimerCount()).toBe(0);
+
+		await vi.advanceTimersByTimeAsync(20);
+
+		expect(timeout).not.toHaveBeenCalled();
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test.each(["abort", "reset"])("queue: %s preserves recovery runs and detaches prior waiters", async (action) => {
+	for (const concurrency of [1, 2]) {
+		const signals: AbortSignal[] = [];
+		const recovery: Deferred<Op.Outcome<never, number>>[] = [];
+		const listener: { start?: () => void; } = {};
+		const op = Op.make((recover: boolean): Task.Result<never, number> => (signal) => {
+			if (signal) {
+				signals.push(signal);
+				if (!recover) { signal.addEventListener("abort", () => listener.start?.(), { once: true }); }
+			}
+			return Deferred.from.Promise(new Promise<Result<never, number>>(() => {}));
+		});
+		const manager = Op.interpret(op, { strategy: "queue", concurrency });
+		listener.start = () => {
+			recovery.push(manager.run(true));
+		};
+		const old = Array.from({ length: concurrency + 1 }, () => manager.run(false));
+		if (action === "abort") { manager.abort(); }
+		else { manager.reset(); }
+		const aborted = { kind: "OpNil", reason: "aborted" };
+
+		await expect(Promise.all(old)).resolves.toStrictEqual(old.map(() => aborted));
+		expect(signals.map((signal) => signal.aborted)).toStrictEqual([
+			...Array<boolean>(concurrency).fill(true),
+			...Array<boolean>(concurrency).fill(false),
+		]);
+		expect(manager.state.kind).toBe("Pending");
+
+		manager.abort();
+
+		await expect(Promise.all(recovery)).resolves.toStrictEqual(old.slice(1).map(() => aborted));
+		expect(signals.every((signal) => signal.aborted)).toBe(true);
+	}
 });

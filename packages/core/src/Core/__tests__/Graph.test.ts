@@ -546,3 +546,13 @@ test("nodeFactory: creates reusable nodes sharing a run input contract", async (
 	await expect(Graph.run({ name: "notes" })(firstGraph)).resolves.toStrictEqual(Result.make.ok("notes:5"));
 	await expect(Graph.run({ name: "report" })(secondGraph)).resolves.toStrictEqual(Result.make.ok("report"));
 });
+
+test("run: propagates the selected dependency error across differently named maps", async () => {
+	const db = Graph.node("db", () => Task.Result.make.err("db-error"));
+	const api = Graph.node("api", () => Task.Result.make.err("api-error"));
+	const run = (dependencies: { db: typeof db; } | { api: typeof api; }) =>
+		Graph.run()(Graph.make(Graph.node("report", dependencies, () => Task.Result.make.ok(42))));
+
+	await expect(run({ db })).resolves.toStrictEqual(Result.make.err("db-error"));
+	await expect(run({ api })).resolves.toStrictEqual(Result.make.err("api-error"));
+});

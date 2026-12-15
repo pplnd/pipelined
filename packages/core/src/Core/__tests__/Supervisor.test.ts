@@ -780,3 +780,73 @@ test("run: aborting during a long repeat wait cancels the chained timer", async 
 		await expect(lifetime).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
 	});
 });
+
+test.each(["repeat", "when", "stop", "delay", "retry", "running"])(
+	"run: replacing a lifetime from %s cannot revive the old one",
+	async (hook) => {
+		await withFakeTimers(async () => {
+			const work = makeControlledTask<"failure">();
+			let runs = 0;
+			let replacement: Deferred<Result<"failure", Supervisor.Stopped>> | undefined;
+			const callbacks: { replace?: () => void; } = {};
+			const supervisor: Supervisor<"failure"> = Supervisor.make((signal) => {
+				runs++;
+				if (runs > 1 || hook === "running") { return work.task(signal); }
+				return hook === "repeat" ? Task.Result.make.ok(undefined)() : Task.Result.make.err("failure")();
+			}, {
+				restart: {
+					attempts: 2,
+					when: () => {
+						if (hook === "when" || hook === "stop") {
+							callbacks.replace?.();
+						}
+						return hook !== "stop";
+					},
+					getDelay: () => {
+						if (hook === "delay") {
+							callbacks.replace?.();
+						}
+						return Duration.seconds(1);
+					},
+					onRetry: () => {
+						if (hook === "retry") {
+							callbacks.replace?.();
+						}
+					},
+				},
+				repeat: {
+					getDelay: () => {
+						callbacks.replace?.();
+						return Duration.seconds(1);
+					},
+				},
+			});
+			callbacks.replace = () => {
+				supervisor.abort();
+				replacement = supervisor.run();
+			};
+			let initial = true;
+			supervisor.subscribe((state) => {
+				if (initial && hook === "running" && state.kind === "SupervisorRunning") {
+					initial = false;
+					callbacks.replace?.();
+				}
+			});
+			const first = supervisor.run();
+			await vi.advanceTimersByTimeAsync(2000);
+
+			await expect(first).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+			expect(runs).toBe(hook === "running" ? 1 : 2);
+			expect(supervisor.state().kind).toBe("SupervisorRunning");
+			expect(vi.getTimerCount()).toBe(0);
+
+			supervisor.abort();
+
+			expect(work.signal()?.aborted).toBe(true);
+
+			work.settle(Result.make.ok(undefined));
+
+			await expect(replacement).resolves.toStrictEqual(Result.make.ok({ kind: "SupervisorStopped", reason: "aborted" }));
+		});
+	},
+);

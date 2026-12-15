@@ -157,6 +157,11 @@ a timer. `keyBy` groups structurally equal object keys.
 
 ## Failure Behavior and Edge Cases
 
+**Type migration from v0.115.0.** Each `Batcher.Outcome.make` constructor now accepts only the type
+of its own payload. Replace `Batcher.Outcome.make.ok<User, ApiError, string>(user)` with
+`Batcher.Outcome.make.ok(user)`. The result exposes `.value` immediately. For mixed outcomes, keep
+all three handlers in `match`.
+
 A missing key and a failed fetch are separate outcomes. Use `BatcherMissing` to fall back to a
 placeholder and `BatcherErr` to report a failed source; `loadMany` preserves input order, including
 positions that requested the same key.

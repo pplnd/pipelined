@@ -167,7 +167,11 @@ const makeSupervisor = <E>(
 		}
 	};
 
+	// Policy callbacks and subscribers may synchronously stop and replace this lifetime.
+	const active = (current: Session<E>): boolean => session === current && !current.aborting;
+
 	const finish = (current: Session<E>, result: Result<E, Supervisor.Stopped>, next: Supervisor.State<E>): void => {
+		if (session !== current) { return; }
 		session = undefined;
 		clearTimers(current);
 		current.controller = undefined;
@@ -188,11 +192,12 @@ const makeSupervisor = <E>(
 	};
 
 	const startAttempt = (current: Session<E>, attempt: number): void => {
-		const controller = new AbortController();
-		current.controller = controller;
 		state = { kind: "SupervisorRunning", restarts: attempt - 1, completed: current.completed };
 		notify();
 
+		if (!active(current)) { return; }
+		const controller = new AbortController();
+		current.controller = controller;
 		void Deferred.to.Promise(task(controller.signal)).then((result) => {
 			current.controller = undefined;
 
@@ -211,13 +216,14 @@ const makeSupervisor = <E>(
 				notify();
 				// An abort or a newer session triggered inside the notification must not arm a
 				// repeat timer for a lifetime that already ended.
-				if (current.aborting || session !== current) {
+				if (!active(current)) {
 					return;
 				}
 				const delay = repeatPolicy.getDelay({
 					tick: current.completed,
 					elapsed: Duration.milliseconds(Date.now() - current.startedAt),
 				});
+				if (!active(current)) { return; }
 				// A null delay schedules no repeat: the lifetime completes with the current success.
 				// A zero delay is a real immediate repeat. The repeat timer is armed only after the
 				// attempt settled, so attempts can never overlap; clearTimers removes it on abort
@@ -236,12 +242,15 @@ const makeSupervisor = <E>(
 
 			const { error } = result;
 
-			if ((shouldRestart !== undefined && !shouldRestart(error)) || attempt >= attempts) {
+			const restart = shouldRestart?.(error) ?? true;
+			if (!restart || attempt >= attempts) {
 				fail(current, error, attempt);
 				return;
 			}
 
+			if (!active(current)) { return; }
 			const delay = policy.getDelay(attempt);
+			if (!active(current)) { return; }
 			// The budget bounds the whole restart sequence: once the time spent plus the next
 			// backoff would exceed it, the lifetime settles with the last error instead.
 			if (isBudgetExhausted(current.startedAt, Duration.to.milliseconds(delay), budgetMs)) {
@@ -251,14 +260,14 @@ const makeSupervisor = <E>(
 			policy.onRetry?.({ attempt, error, delay });
 			// An abort inside onRetry or inside the notification completes the lifetime; a
 			// finished session must not publish further states or arm its backoff timer.
-			if (current.aborting || session !== current) {
+			if (!active(current)) {
 				return;
 			}
 
 			state = { kind: "SupervisorBackingOff", attempt, delay, error };
 			notify();
 
-			if (current.aborting || session !== current) {
+			if (!active(current)) {
 				return;
 			}
 

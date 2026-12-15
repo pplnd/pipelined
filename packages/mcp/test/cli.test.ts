@@ -68,7 +68,7 @@ test.for(["legacy", "modern"])(
 		assert.ok("importSpecifier" in api.api && api.api.importSpecifier === "@pplnd/core");
 		assert.ok("importName" in api.api && api.api.importName === "Task");
 		assert.ok("signatures" in api.api && Array.isArray(api.api.signatures));
-		assert.match(api.api.signatures[0], /onError: \(error: unknown\) => E;.*Task\.Result<E, A>/u);
+		assert.match(api.api.signatures[0], /onError: \(error: unknown\) => E;.*Task\.Result<E, Awaited<A>>/u);
 		assert.ok("documentation" in api.api && typeof api.api.documentation === "string" && api.api.documentation.length);
 		assert.ok("exampleIds" in api.api && Array.isArray(api.api.exampleIds));
 		assert.ok(api.api.exampleIds.includes("examples/request-lifecycle"));

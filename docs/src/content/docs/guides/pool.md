@@ -102,6 +102,9 @@ belongs to the query, while the broken flag belongs to the connection.
 
 ## Failure Behavior and Edge Cases
 
+A connection being destroyed still counts toward `maxSize`. If the pool is full, the next caller
+waits for cleanup to finish before a replacement can be created.
+
 `acquireTimeout` bounds queued callers only: a caller whose item creation is still running waits for
 it, and bounding that is the job of `Task.Result.timeout` around the factory task. A failed creation
 settles its own caller with the factory's error and frees the slot for the next one; the pool stays

@@ -23,8 +23,11 @@ declare const _deferred: unique symbol;
  */
 export type Deferred<A> = { readonly [_deferred]: A; readonly then: (onfulfilled: (value: A) => unknown) => void; };
 
-const fromPromise = <A>(p: Thenable<A>): Deferred<A> =>
-	({ then: ((f) => p.then(f)) as Deferred<A>["then"] }) as Deferred<A>;
+// Native promise resolution unwraps a nested thenable before the consumer sees it, so the
+// declared payload is the awaited value. A promise stored inside an ordinary payload — a
+// `Result` field, a tuple element — is not assimilated and keeps its declared type.
+const fromPromise = <A>(p: Thenable<A>): Deferred<Awaited<A>> =>
+	({ then: ((f) => p.then(f as (value: A) => unknown)) as Deferred<Awaited<A>>["then"] }) as Deferred<Awaited<A>>;
 
 const toPromise = <A>(d: Deferred<A>): globalThis.Promise<A> => new globalThis.Promise<A>((resolve) => d.then(resolve));
 
@@ -34,6 +37,10 @@ export const Deferred = {
 		/**
 		 * Wraps a `Promise` or `Deferred` into a `Deferred`, structurally excluding rejection handlers,
 		 * `.catch()`, `.finally()`, and chainable `.then()`.
+		 *
+		 * Native promise resolution unwraps a nested thenable, so `Deferred.from.Promise` reports the
+		 * value the consumer actually receives: `Deferred.from.Promise(Promise.resolve(Promise.resolve(1)))`
+		 * is a `Deferred<number>`.
 		 *
 		 * **Precondition**: `p` must never reject. If `p` rejects, the returned `Deferred` will
 		 * never resolve — `await`-ing it will hang indefinitely. Use `Task.Result.tryCatch` to
@@ -69,6 +76,9 @@ export const Deferred = {
 	 * `Resource.use`, and `Graph.run` all return one. Use `map` to reshape that settled value
 	 * without converting back to a `Promise`.
 	 *
+	 * An async transform is assimilated by native promise resolution, so the result reports the
+	 * value the consumer receives: `Deferred.map(async (n) => n + 1)` is a `Deferred<number>`.
+	 *
 	 * @see {@link Deferred.chain} when the transform itself returns another `Deferred`.
 	 * @see {@link Deferred.tap} to observe the settled value without transforming it.
 	 *
@@ -81,7 +91,7 @@ export const Deferred = {
 	 * console.log(await total); // 3
 	 * ```
 	 */
-	map: <A, B>(transform: (value: A) => B) => (deferred: Deferred<A>): Deferred<B> =>
+	map: <A, B>(transform: (value: A) => B) => (deferred: Deferred<A>): Deferred<Awaited<B>> =>
 		fromPromise(toPromise(deferred).then(transform)),
 
 	/**
@@ -101,7 +111,7 @@ export const Deferred = {
 	 * );
 	 * ```
 	 */
-	chain: <A, B>(transform: (value: A) => Deferred<B>) => (deferred: Deferred<A>): Deferred<B> =>
+	chain: <A, B>(transform: (value: A) => Deferred<B>) => (deferred: Deferred<A>): Deferred<Awaited<B>> =>
 		fromPromise(toPromise(deferred).then((value) => toPromise(transform(value)))),
 
 	/**
@@ -120,7 +130,7 @@ export const Deferred = {
 	 * );
 	 * ```
 	 */
-	tap: <A>(sideEffect: (value: A) => void) => (deferred: Deferred<A>): Deferred<A> =>
+	tap: <A>(sideEffect: (value: A) => void) => (deferred: Deferred<A>): Deferred<Awaited<A>> =>
 		fromPromise(
 			toPromise(deferred).then((value) => {
 				sideEffect(value);
@@ -139,9 +149,9 @@ export const Deferred = {
 	 */
 	all: <T extends readonly Deferred<unknown>[]>(
 		deferreds: T,
-	): Deferred<{ [K in keyof T]: T[K] extends Deferred<infer A> ? A : never; }> =>
+	): Deferred<{ [K in keyof T]: T[K] extends Deferred<infer A> ? Awaited<A> : never; }> =>
 		fromPromise(globalThis.Promise.all(deferreds.map((d) => toPromise(d)))) as Deferred<
-			{ [K in keyof T]: T[K] extends Deferred<infer A> ? A : never; }
+			{ [K in keyof T]: T[K] extends Deferred<infer A> ? Awaited<A> : never; }
 		>,
 
 	/**
@@ -152,6 +162,6 @@ export const Deferred = {
 	 * const winner = await Deferred.race([d1, d2]);
 	 * ```
 	 */
-	race: <A>(deferreds: ReadonlyArray<Deferred<A>>): Deferred<A> =>
+	race: <A>(deferreds: ReadonlyArray<Deferred<A>>): Deferred<Awaited<A>> =>
 		fromPromise(globalThis.Promise.race(deferreds.map((d) => toPromise(d)))),
 };

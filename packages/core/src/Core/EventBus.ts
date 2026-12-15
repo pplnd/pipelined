@@ -537,10 +537,29 @@ type SchemaWideSubscriptionBuilder<S extends Record<string, unknown>> = {
 	readonly tap: (effect: (msg: EventBus.Message<S, keyof S & string>) => void) => () => void;
 };
 
+// A single name chosen at runtime delivers exactly one payload, so the collected result is a
+// union of singletons rather than a record promising every alternative. A dynamic array cannot
+// guarantee any particular key arrives, so every payload is optional. A fixed tuple guarantees
+// each listed event.
+type SingleCollectedPayloads<
+	S extends Record<string, unknown>,
+	K extends keyof S & string,
+	Opt extends keyof S & string,
+> = K extends unknown ? EventBus.CollectedPayloads<S, K, Opt> : never;
+type CollectedFor<
+	S extends Record<string, unknown>,
+	K extends keyof S & string,
+	Opt extends keyof S & string,
+	Mode extends "single" | "all" | "any",
+> = Mode extends "single" ? SingleCollectedPayloads<S, K, Opt>
+	: Mode extends "any" ? Partial<EventBus.CollectedPayloads<S, K, Opt>>
+	: EventBus.CollectedPayloads<S, K, Opt>;
+
 type TargetedSubscriptionBuilder<
 	S extends Record<string, unknown>,
 	K extends keyof S & string,
 	Opt extends keyof S & string = never,
+	Mode extends "single" | "all" | "any" = "all",
 > = {
 	/**
 	 * Accumulates state over incoming matching events using a pure reducer function.
@@ -600,7 +619,7 @@ type TargetedSubscriptionBuilder<
 	 * });
 	 * ```
 	 */
-	readonly collect: (effect: (payloads: EventBus.CollectedPayloads<S, K, Opt>) => void) => () => void;
+	readonly collect: (effect: (payloads: CollectedFor<S, K, Opt, Mode>) => void) => () => void;
 };
 
 /**
@@ -609,15 +628,36 @@ type TargetedSubscriptionBuilder<
  * @internal
  */
 function subscribeEventBus<S extends Record<string, unknown>>(bus: EventBus<S>): SchemaWideSubscriptionBuilder<S>;
+// One name: only that event can arrive, so the collected payloads form a union of singletons.
 function subscribeEventBus<
 	S extends Record<string, unknown>,
 	K extends keyof S & string,
 	const Opt extends NoInfer<K> = never,
 >(
 	bus: EventBus<S>,
-	events: K | ReadonlyArray<K>,
+	events: K,
 	options?: EventBus.SequenceOptions<S, Opt>,
-): TargetedSubscriptionBuilder<S, K, Opt>;
+): TargetedSubscriptionBuilder<S, K, Opt, "single">;
+// A fixed tuple guarantees every listed event arrives.
+function subscribeEventBus<
+	S extends Record<string, unknown>,
+	const T extends readonly (keyof S & string)[],
+	const Opt extends NoInfer<T[number]> = never,
+>(
+	bus: EventBus<S>,
+	events: readonly [...T] & (number extends T["length"] ? never : unknown),
+	options?: EventBus.SequenceOptions<S, Opt>,
+): TargetedSubscriptionBuilder<S, T[number], Opt, "all">;
+// A dynamic array cannot guarantee any particular key arrives.
+function subscribeEventBus<
+	S extends Record<string, unknown>,
+	K extends keyof S & string,
+	const Opt extends NoInfer<K> = never,
+>(
+	bus: EventBus<S>,
+	events: ReadonlyArray<K>,
+	options?: EventBus.SequenceOptions<S, Opt>,
+): TargetedSubscriptionBuilder<S, K, Opt, "any">;
 function subscribeEventBus(
 	bus: EventBus<Record<string, unknown>>,
 	events?: string | ReadonlyArray<string>,

@@ -903,22 +903,148 @@ test("Scope: supports `using` where Symbol.asyncDispose is missing", async () =>
 	}
 });
 
-test("Scope: disposal racing an in-flight acquisition settles then releases immediately", async () => {
+test("Scope: disposal waits for an in-flight acquisition, then releases it", async () => {
 	const released: string[] = [];
 	const { resource, settle } = deferredResource(released);
 	const scope = Resource.Scope.make();
 	const acquired = Resource.acquire(resource, scope);
 	await Promise.resolve();
 
-	await Deferred.to.Promise(scope.dispose());
+	// Disposal serializes behind the admitted acquisition: a parent must stay alive until the
+	// children that depend on it have finished acquiring and releasing.
+	let disposed = false;
+	const disposal = Deferred.to.Promise(scope.dispose()).then(() => {
+		disposed = true;
+	});
+	await Promise.resolve();
 
+	expect(disposed).toBe(false);
 	expect(released).toStrictEqual([]);
 
 	await settle(0, "late");
+	await disposal;
 	const outcome = await Deferred.to.Promise(acquired);
 
 	expect(Result.is.ok(outcome)).toBe(true);
 	expect(released).toStrictEqual(["late"]);
+});
+
+test("acquire: disposal never releases a parent before its dependent child", async () => {
+	const events: string[] = [];
+	let releaseParent!: () => void;
+	let acquireChild!: () => void;
+	const parent = Resource.make(
+		Task.Result.make.ok("parent"),
+		() => () =>
+			Deferred.from.Promise(new Promise<void>((resolve) => {
+				events.push("release:parent:start");
+				releaseParent = () => {
+					events.push("release:parent:end");
+					resolve();
+				};
+			})),
+	);
+	const child = Resource.make(() =>
+		Deferred.from.Promise(new Promise<Result<string, string>>((resolve) => {
+			events.push("acquire:child:start");
+			acquireChild = () => {
+				events.push("acquire:child:end");
+				resolve(Result.make.ok("child"));
+			};
+		})), () => () => {
+		events.push("release:child");
+		return Task.make(undefined)();
+	});
+	const scope = Resource.Scope.make();
+	const acquired = Resource.acquire(Resource.chain(() => child)(parent), scope);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(events).toStrictEqual(["acquire:child:start"]);
+
+	let disposed = false;
+	const disposal = Deferred.to.Promise(scope.dispose()).then(() => {
+		disposed = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	// The parent must stay alive while the child that depends on it is still acquiring.
+	expect(disposed).toBe(false);
+	expect(events).toStrictEqual(["acquire:child:start"]);
+
+	acquireChild();
+	const outcome = await Deferred.to.Promise(acquired);
+	// Let the drain reach the parent, then unblock its release.
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(events).toStrictEqual(["acquire:child:start", "acquire:child:end", "release:child", "release:parent:start"]);
+
+	releaseParent();
+	await disposal;
+
+	expect(Result.is.ok(outcome)).toBe(true);
+	// The child releases before the parent, and the parent is released exactly once.
+	expect(events).toStrictEqual([
+		"acquire:child:start",
+		"acquire:child:end",
+		"release:child",
+		"release:parent:start",
+		"release:parent:end",
+	]);
+});
+
+test("Scope: disposal waits for a finalizer registered while it is draining", async () => {
+	const released: string[] = [];
+	const scope = Resource.Scope.make();
+	const late = Resource.make(Task.Result.make.ok("late"), (value) => {
+		released.push(value);
+		return Task.make(undefined);
+	});
+	const first = Resource.make(Task.Result.make.ok("first"), (value) =>
+		Task.tryCatch(async () => {
+			released.push(value);
+			// Register another resource while disposal is already draining. It is not awaited
+			// here — a finalizer that awaited its own queued release would deadlock the chain.
+			void Deferred.to.Promise(Resource.acquire(late, scope));
+			await Promise.resolve();
+			await Promise.resolve();
+		}, { onError: () => undefined }));
+
+	await Deferred.to.Promise(Resource.acquire(first, scope));
+	await Deferred.to.Promise(scope.dispose());
+
+	expect(released).toStrictEqual(["first", "late"]);
+});
+
+test("Scope: concurrent disposal calls share one completion", async () => {
+	const released: string[] = [];
+	const { resource, settle } = deferredResource(released);
+	const scope = Resource.Scope.make();
+	const acquired = Resource.acquire(resource, scope);
+	await Promise.resolve();
+
+	let firstSettled = false;
+	let secondSettled = false;
+	const first = Deferred.to.Promise(scope.dispose()).then(() => {
+		firstSettled = true;
+	});
+	const second = Deferred.to.Promise(scope.dispose()).then(() => {
+		secondSettled = true;
+	});
+	await Promise.resolve();
+
+	// Both calls wait on the same admitted acquisition.
+	expect(firstSettled).toBe(false);
+	expect(secondSettled).toBe(false);
+
+	await settle(0, "shared");
+	await Promise.all([first, second]);
+	const outcome = await Deferred.to.Promise(acquired);
+
+	expect(firstSettled).toBe(true);
+	expect(secondSettled).toBe(true);
+	expect(Result.is.ok(outcome)).toBe(true);
+	// One acquisition, one release — disposal never runs twice.
+	expect(released).toStrictEqual(["shared"]);
 });
 
 test("Scope: acquisitions into one scope serialize FIFO", async () => {
@@ -1146,7 +1272,7 @@ test("use: a synchronous throw in run skips release and leaves the use unsettled
 	expect(released).toStrictEqual([]);
 });
 
-test("acquire: rollback of a failing composite skips when the scope was disposed meanwhile", async () => {
+test("acquire: rollback of a failing composite completes when the scope is disposed meanwhile", async () => {
 	let settleSecond: ((result: Result<string, string>) => void) | undefined;
 	const released: string[] = [];
 	const ok = Resource.make(
@@ -1160,12 +1286,24 @@ test("acquire: rollback of a failing composite skips when the scope was disposed
 	const scope = Resource.Scope.make();
 	const acquired = Resource.acquire(Resource.combine(ok, pending), scope);
 	await new Promise((resolve) => setTimeout(resolve, 0));
-	// The first step succeeded; the second is still pending when the scope is disposed.
-	await Deferred.to.Promise(scope.dispose());
+
+	// The first step succeeded; the second is still pending when the scope is disposed. Disposal
+	// waits for the admitted acquisition, so its rollback runs to completion instead of being
+	// skipped.
+	let disposed = false;
+	const disposal = Deferred.to.Promise(scope.dispose()).then(() => {
+		disposed = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(disposed).toBe(false);
+
 	settleSecond?.(Result.make.err("failed"));
 	const outcome = await Deferred.to.Promise(acquired);
+	await disposal;
 
 	expect(Result.is.err(outcome)).toBe(true);
+	expect(released).toStrictEqual(["a"]);
 });
 
 test("acquire: scope disposal drains the remaining finalizers after an in-progress rollback", async () => {
