@@ -435,17 +435,16 @@ type QueueExtra<O> =
 		: undefined extends OptionValue<O, "overflow"> ? Op.DroppedNil
 		: never);
 
+// Throttled state depends on whether trailing execution can happen at runtime.
+// `trailing: true` settles a superseded run as "evicted"; every other shape (absent, false,
+// undefined) settles it as "dropped". An optional `trailing?: true` may resolve to either at
+// runtime, so both outcomes stay in the union.
+type ThrottledStates<E, A, O> =
+	| (true extends OptionValue<O, "trailing"> ? Op.ThrottledTrailingState<E, A> : never)
+	| (O extends { trailing: true; } ? never : Op.ThrottledState<E, A>);
+
 type DispatchStrategy<Args extends readonly unknown[], E, A, O> = O extends { strategy: "throttled"; }
-	? boolean extends (O extends { trailing?: infer Tr; } ? Tr : false)
-		? Op.Manager<
-			Args,
-			CombinedError<E, O>,
-			A,
-			Op.ThrottledState<CombinedError<E, O>, A> | Op.ThrottledTrailingState<CombinedError<E, O>, A> | MaybeRetry<E, O>
-		>
-	: O extends { trailing: true; }
-		? Op.Manager<Args, CombinedError<E, O>, A, Op.ThrottledTrailingState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
-	: Op.Manager<Args, CombinedError<E, O>, A, Op.ThrottledState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
+	? Op.Manager<Args, CombinedError<E, O>, A, ThrottledStates<CombinedError<E, O>, A, O> | MaybeRetry<E, O>>
 	: O extends { strategy: "debounced"; }
 		? Op.Manager<Args, CombinedError<E, O>, A, Op.DebouncedState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
 	: O extends { strategy: "concurrent"; }

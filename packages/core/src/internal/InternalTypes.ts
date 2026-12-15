@@ -1,4 +1,5 @@
 import type { Deferred } from "../Core/Deferred";
+import type { Task } from "../Core/Task.ts";
 import type { Duration } from "../Types/Duration.ts";
 
 /**
@@ -11,6 +12,9 @@ export type Thenable<A> = PromiseLike<A> | Deferred<A>;
  */
 export type Awaitable<A> = A | Thenable<A>;
 
+/** Resolved payload shared by the task collection helpers. */
+export type TaskValue<T> = T extends Task<infer A> ? A : never;
+
 export type NonEmptyArr<A> = readonly [A, ...A[]];
 
 export const isNonEmptyArr = <A>(list: readonly A[]): list is NonEmptyArr<A> => list.length > 0;
@@ -22,6 +26,14 @@ export const isNonEmptyArr = <A>(list: readonly A[]): list is NonEmptyArr<A> => 
  * can silently accept a key that already exists on one branch.
  */
 export type KeysOfUnion<T> = T extends unknown ? keyof T : never;
+
+/**
+ * The accumulator field produced by one `assignTo` call.
+ *
+ * One assignment writes exactly one key, so a name chosen at runtime yields a union of the
+ * possible shapes instead of promising every alternative field at once.
+ */
+export type AssignedField<K extends string, A> = K extends unknown ? { [P in K]: A; } : never;
 
 /**
  * Extracts the union of handler return types from a match cases object.

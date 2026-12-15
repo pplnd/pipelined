@@ -214,7 +214,7 @@ export const execute = <Args extends readonly unknown[], E, A>(
 		: toInternalOp(op)[OP_FACTORY](args, signal);
 	const outcomeDeferred = mapOutcome(source);
 
-	if (timeoutOptions === undefined) { return outcomeDeferred; }
+	if (timeoutOptions === undefined || signal.aborted) { return outcomeDeferred; }
 
 	// Only the deadline path needs a promise to race the timer against.
 	const runPromise: Promise<Op.Outcome<E, A>> = Deferred.to.Promise(outcomeDeferred);
@@ -258,7 +258,7 @@ export const makeRestartable = <Args extends readonly unknown[], E, A>(
 	let currentState: Op.State<E, A> = _idle;
 	let currentController: AbortController | undefined;
 	let currentResolve: ((o: Op.Outcome<E, A>) => void) | undefined;
-	let waitController: AbortController | undefined;
+
 	let lastStartTime = 0;
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
@@ -276,15 +276,15 @@ export const makeRestartable = <Args extends readonly unknown[], E, A>(
 
 	const run = (...args: Args): Deferred<Op.Outcome<E, A>> =>
 		Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
-			// Cancel any in-progress wait and the previous invocation.
-			waitController?.abort();
-			waitController = undefined;
-			currentController?.abort();
+			// Reserve this run first. An abort listener can synchronously replace it again.
+			const previous = currentController;
 			const prev = currentResolve;
+			const controller = new AbortController();
+			currentController = controller;
 			currentResolve = resolve;
-			currentController = new AbortController();
-			const controller = currentController;
-			prev?.(_replacedNil); // resolve previous after updating state
+			prev?.(_replacedNil);
+			previous?.abort();
+			if (currentController !== controller) { return; }
 
 			const startExecution = (): void => {
 				if (currentController !== controller || controller.signal.aborted) { return; }
@@ -311,27 +311,21 @@ export const makeRestartable = <Args extends readonly unknown[], E, A>(
 			const gap = minInterval !== undefined ? Math.max(0, getMs(minInterval) - (Date.now() - lastStartTime)) : 0;
 
 			if (gap > 0) {
-				waitController = new AbortController();
-				const wc = waitController;
-				void cancellableWait(Duration.milliseconds(gap), wc.signal).then(() => {
-					if (waitController === wc) { waitController = undefined; }
-					startExecution();
-				});
+				void cancellableWait(Duration.milliseconds(gap), controller.signal).then(startExecution);
 			} else {
 				startExecution();
 			}
 		}));
 
-	const abort = (): void => {
-		const hadWork = currentController !== undefined || waitController !== undefined;
-		waitController?.abort();
-		waitController = undefined;
-		currentController?.abort();
+	const cancel = (reset: boolean): void => {
+		const controller = currentController;
+		const resolve = currentResolve;
 		currentController = undefined;
-		const r = currentResolve;
 		currentResolve = undefined;
-		r?.(_abortedNil);
-		if (hadWork) { emit(_abortedNil); }
+		resolve?.(_abortedNil);
+		if (reset) { emit(_idle); }
+		else if (controller) { emit(_abortedNil); }
+		controller?.abort();
 	};
 
 	return withManagerMeta(
@@ -340,7 +334,7 @@ export const makeRestartable = <Args extends readonly unknown[], E, A>(
 				return currentState;
 			},
 			run,
-			abort,
+			abort: () => cancel(false),
 			subscribe: (cb) => {
 				subscribers.add(cb);
 				if (currentState.kind !== "Idle") {
@@ -348,16 +342,7 @@ export const makeRestartable = <Args extends readonly unknown[], E, A>(
 				}
 				return () => subscribers.delete(cb);
 			},
-			reset: () => {
-				waitController?.abort();
-				waitController = undefined;
-				currentController?.abort();
-				currentController = undefined;
-				const r = currentResolve;
-				currentResolve = undefined;
-				r?.(_abortedNil);
-				emit(_idle);
-			},
+			reset: () => cancel(true),
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);
 				return schedulePollRepeat(every, () => void run(...args));
@@ -496,8 +481,7 @@ export const makeQueue = <Args extends readonly unknown[], E, A>(
 	let generation = 0;
 	let inFlight = 0;
 	const queue: Array<{ input: Args; resolve: (o: Op.Outcome<E, A>) => void; }> = [];
-	const inflightControllers = new Set<AbortController>();
-	const inflightResolvers: Array<(o: Op.Outcome<E, A>) => void> = [];
+	const running = new Map<AbortController, (outcome: Op.Outcome<E, A>) => void>();
 	const subscribers = new Set<(state: Op.State<E, A>) => void>();
 
 	let emitVersion = 0;
@@ -520,21 +504,18 @@ export const makeQueue = <Args extends readonly unknown[], E, A>(
 	): void => {
 		if (!preReserved) { inFlight++; }
 		const controller = new AbortController();
-		inflightControllers.add(controller);
-		inflightResolvers.push(resolve);
+		running.set(controller, resolve);
 		emit(_pending);
 		if (controller.signal.aborted || generation !== myGeneration) {
 			return;
 		}
 
-		// Passing emit directly is safe: abort() aborts all inflightControllers,
+		// Passing emit directly is safe: cancellation aborts every running controller,
 		// causing runWithRetry to exit early before onRetrying fires.
 		const onRetrying = retryOptions ? emit : undefined;
 
 		execute(op, args, controller, retryOptions, timeoutOptions, onRetrying).then((outcome) => {
-			inflightControllers.delete(controller);
-			const idx = inflightResolvers.indexOf(resolve);
-			if (idx !== -1) { inflightResolvers.splice(idx, 1); }
+			running.delete(controller);
 
 			if (generation !== myGeneration) {
 				resolve(_abortedNil);
@@ -608,23 +589,20 @@ export const makeQueue = <Args extends readonly unknown[], E, A>(
 		return droppedDeferred;
 	};
 
-	const abort = (): void => {
+	const cancel = (reset: boolean): void => {
 		const hadWork = inFlight > 0 || queue.length > 0;
 		generation++;
-		for (const c of inflightControllers) {
-			c.abort();
-		}
-		inflightControllers.clear();
-		for (const r of inflightResolvers) {
-			r(_abortedNil);
-		}
-		inflightResolvers.length = 0;
-		for (const item of queue) {
-			item.resolve(_abortedNil);
-		}
+		// Settle this generation before dispatching signals. A listener may immediately
+		// claim any freed slot, including one previously held by a different controller.
+		const controllers = [...running.keys()];
+		for (const resolve of running.values()) { resolve(_abortedNil); }
+		running.clear();
+		for (const item of queue) { item.resolve(_abortedNil); }
 		queue.length = 0;
 		inFlight = 0;
-		if (hadWork) { emit(_abortedNil); }
+		if (reset) { emit(_idle); }
+		else if (hadWork) { emit(_abortedNil); }
+		for (const controller of controllers) { controller.abort(); }
 	};
 
 	return withManagerMeta(
@@ -633,7 +611,7 @@ export const makeQueue = <Args extends readonly unknown[], E, A>(
 				return currentState;
 			},
 			run,
-			abort,
+			abort: () => cancel(false),
 			subscribe: (cb) => {
 				subscribers.add(cb);
 				if (currentState.kind !== "Idle") {
@@ -641,23 +619,7 @@ export const makeQueue = <Args extends readonly unknown[], E, A>(
 				}
 				return () => subscribers.delete(cb);
 			},
-			reset: () => {
-				generation++;
-				for (const c of inflightControllers) {
-					c.abort();
-				}
-				inflightControllers.clear();
-				for (const r of inflightResolvers) {
-					r(_abortedNil);
-				}
-				inflightResolvers.length = 0;
-				for (const item of queue) {
-					item.resolve(_abortedNil);
-				}
-				queue.length = 0;
-				inFlight = 0;
-				emit(_idle);
-			},
+			reset: () => cancel(true),
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);
 				return schedulePollRepeat(every, () => void run(...args));
@@ -1344,22 +1306,17 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 	const run = (...args: Args): Deferred<Op.Outcome<E, A>> => {
 		const k = keyFn(...args);
 
-		if (slots.has(k)) {
-			if (perKey === "exclusive") {
-				return droppedDeferred;
-			}
-			// restartable: detach and settle the existing slot before dispatching its abort
-			// signal, so an abort listener that starts replacement work is not overwritten.
-			const existing = slots.get(k)!;
-			slots.delete(k);
-			const prev = existing.resolve;
-			prev(_replacedNil);
-			existing.controller.abort();
-		}
+		const existing = slots.get(k);
+		if (existing && perKey === "exclusive") { return droppedDeferred; }
 
 		return Deferred.from.Promise(new Promise<Op.Outcome<E, A>>((resolve) => {
 			const controller = new AbortController();
 			slots.set(k, { controller, resolve });
+			if (existing) {
+				existing.resolve(_replacedNil);
+				existing.controller.abort();
+				if (slots.get(k)?.controller !== controller) { return; }
+			}
 			stateMap.set(k, _pending as PerKeyS);
 			emitSnapshot();
 

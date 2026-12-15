@@ -819,3 +819,15 @@ test("is.retrying: narrows retry-enabled manager state and narrows non-retryable
 		expectTypeOf(nonRetryable.state).toBeNever();
 	}
 });
+
+test("interpret: optional trailing execution may drop or evict", () => {
+	const options: { strategy: "throttled"; duration: Duration; trailing?: true; } = {
+		strategy: "throttled",
+		duration: Duration.seconds(1),
+	};
+	const manager = Op.interpret(Op.make(() => Task.Result.make.ok(1)), options);
+
+	expectTypeOf(manager.state).toEqualTypeOf<
+		Op.ThrottledState<never, number> | Op.ThrottledTrailingState<never, number>
+	>();
+});

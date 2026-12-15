@@ -80,3 +80,19 @@ test("DocExamples: a comment mentioning a stub does not suppress a genuine error
 
 	expect(diagnostics.map((diagnostic) => diagnostic.code)).toContain("TS2322");
 });
+
+test("DocExamples: a domain helper cannot hide a misspelled root or a bad member in its argument", () => {
+	const diagnostics = compileDocExamples(
+		projectRoot,
+		["Reslut.make.ok(1)", "loadUser(((): Result<never, string> => Result.make.ok('x'))().missing)", "loadUser('valid')"]
+			.map((expression) => ({
+				source: "Deferred.ts",
+				extension: "ts",
+				code: `import { Result } from "@pplnd/core";\n${expression};`,
+			})),
+	);
+
+	expect(diagnostics).toHaveLength(2);
+	expect(diagnostics.some((item) => item.message.includes("Reslut"))).toBe(true);
+	expect(diagnostics.some((item) => item.code === "TS2339" && item.message.includes("missing"))).toBe(true);
+});

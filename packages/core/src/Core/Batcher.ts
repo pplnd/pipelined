@@ -128,11 +128,11 @@ export namespace Batcher {
 // Outcome Helpers & Implementation
 // =============================================================================
 
-const makeOk = <V, E = never, K = never>(value: V): Batcher.Outcome<E, V, K> => ({ kind: "BatcherOk", value });
+const makeOk = <V>(value: V): Batcher.Ok<V> => ({ kind: "BatcherOk", value });
 
-const makeErr = <const E, V = never, K = never>(error: E): Batcher.Outcome<E, V, K> => ({ kind: "BatcherErr", error });
+const makeErr = <const E>(error: E): Batcher.Err<E> => ({ kind: "BatcherErr", error });
 
-const makeMissing = <K, E = never, V = never>(key: K): Batcher.Outcome<E, V, K> => ({ kind: "BatcherMissing", key });
+const makeMissing = <K>(key: K): Batcher.Missing<K> => ({ kind: "BatcherMissing", key });
 
 const isOk = <E, V, K>(outcome: Batcher.Outcome<E, V, K>): outcome is Batcher.Ok<V> => outcome.kind === "BatcherOk";
 
@@ -251,7 +251,7 @@ const makeBatcher = <K, E, V>(
 			const taskDeferred = loadBatch(keys)(batch.controller.signal);
 			taskDeferred.then((batchResult) => {
 				if (Result.is.err(batchResult)) {
-					const errOutcome = makeErr<E, V, K>(batchResult.error);
+					const errOutcome = makeErr(batchResult.error);
 					for (let i = 0; i < chunkLen; i++) {
 						const { callers } = chunk[i];
 						for (let j = 0; j < callers.length; j++) {

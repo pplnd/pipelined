@@ -1,4 +1,10 @@
-import { type Awaitable, type KeysOfUnion, type MatchHandlerReturn } from "../internal/InternalTypes";
+import {
+	type AssignedField,
+	type Awaitable,
+	type KeysOfUnion,
+	type MatchHandlerReturn,
+	type TaskValue,
+} from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import { type Result, Result as CoreResult } from "./Result.ts";
@@ -6,7 +12,8 @@ import { Task } from "./Task.ts";
 
 const makeSome = <A>(value: A): Task.Maybe<A> => Task.make(CoreMaybe.make.some(value));
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type TaskMaybeValueOf<T> = T extends Task.Maybe<infer A> ? A : never;
+type MaybeOkOf<R> = R extends CoreMaybe.Some<infer A> ? A : never;
+type TaskMaybeValueOf<T> = MaybeOkOf<TaskValue<T>>;
 export type TaskMaybeStructOutput<T> = T extends unknown
 	? StructSimplify<
 		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskMaybeValueOf<T[K]>; }
@@ -129,6 +136,9 @@ export const TaskMaybe = {
 	 * Returns Some if it resolves, None if the factory throws or the promise rejects.
 	 * The factory optionally receives an `AbortSignal` forwarded from the call site.
 	 *
+	 * The factory's result is assimilated by native promise resolution, so an async factory reports
+	 * the value the consumer receives.
+	 *
 	 * @example
 	 * ```ts
 	 * const fetchUser = Task.Maybe.tryCatch((signal) =>
@@ -136,10 +146,11 @@ export const TaskMaybe = {
 	 * );
 	 * ```
 	 */
-	tryCatch: <A>(fn: (signal?: AbortSignal) => Awaitable<A>): Task.Maybe<A> => (signal) =>
+	tryCatch: <A>(fn: (signal?: AbortSignal) => Awaitable<A>): Task.Maybe<Awaited<A>> => (signal) =>
 		Deferred.from.Promise(
-			// oxlint-disable-next-line require-await
-			Promise.resolve().then(async () => fn(signal)).then(CoreMaybe.make.some).catch(() => CoreMaybe.make.none()),
+			Promise.resolve().then(() => fn(signal)) // Native promise resolution unwraps the factory's thenable before the value lands
+				// inside `Some`.
+				.then((value) => CoreMaybe.make.some(value as Awaited<A>)).catch(() => CoreMaybe.make.none()),
 		),
 
 	/**
@@ -320,16 +331,22 @@ export const TaskMaybe = {
 	/**
 	 * Lifts a Task.Maybe value into an accumulator object.
 	 *
+	 * One call writes exactly one key, so a name chosen at runtime yields a union of the possible
+	 * shapes instead of promising every alternative field at once.
+	 *
 	 * @example
 	 * ```ts
 	 * pipe(Task.Maybe.make.some(42), Task.Maybe.assignTo("value")); // Task.Maybe({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <A>(task: Task.Maybe<A>): Task.Maybe<{ [P in K]: A; }> =>
-		mapTaskMaybe<A, { [P in K]: A; }>((value) => ({ [key]: value } as { [P in K]: A; }))(task),
+	assignTo: <K extends string>(key: K) => <A>(task: Task.Maybe<A>): Task.Maybe<AssignedField<K, A>> =>
+		mapTaskMaybe<A, AssignedField<K, A>>((value) => ({ [key]: value } as AssignedField<K, A>))(task),
 
 	/**
 	 * Evaluates a new Task.Maybe using the current accumulator and attaches the output to a new key.
+	 *
+	 * A key chosen at runtime is checked against the accumulator as a whole: if any alternative
+	 * already exists, the call is rejected rather than silently dropping that branch.
 	 *
 	 * @example
 	 * ```ts
@@ -341,16 +358,16 @@ export const TaskMaybe = {
 	 */
 	assign:
 		<K extends string, A extends object, B>(
-			key: K extends KeysOfUnion<A> ? never : K,
+			key: [K] extends [KeysOfUnion<A>] ? never : K,
 			transform: (value: A) => Task.Maybe<B>,
 		) =>
-		(task: Task.Maybe<A>): Task.Maybe<A & { [P in K]: B; }> =>
+		(task: Task.Maybe<A>): Task.Maybe<K extends unknown ? A & { [P in K]: B; } : never> =>
 			chainTaskMaybe<A, A & { [P in K]: B; }>((acc) =>
 				mapTaskMaybe<B, A & { [P in K]: B; }>((val) => {
 					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & { [P in K]: B; };
 					return accumulator;
 				})(transform(acc))
-			)(task),
+			)(task) as Task.Maybe<K extends unknown ? A & { [P in K]: B; } : never>,
 
 	/**
 	 * Recovers from a None state by providing a fallback Task.Maybe.

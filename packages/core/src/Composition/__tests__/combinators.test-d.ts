@@ -1,4 +1,4 @@
-import { describe, expectTypeOf, it } from "vitest";
+import { describe, expectTypeOf, it, test } from "vitest";
 import { converge } from "../converge.ts";
 import { juxt } from "../juxt.ts";
 import { memoize, memoizeWeak } from "../memoize.ts";
@@ -102,4 +102,23 @@ describe("composition combinators type-level tests", () => {
 		// @ts-expect-error missing onFinish or label in tapTime config
 		expectTypeOf(tapTime((n: number) => n * 2, {})).toBeFunction();
 	});
+});
+
+test("struct: accepts shared alternatives and requires independent fields together", () => {
+	const label = struct({
+		name: (item: string | number) => String(item),
+		size: (item: string | number) => String(item).length,
+	});
+
+	expectTypeOf(label).parameter(0).toEqualTypeOf<string | number>();
+
+	const summary = struct({
+		name: (item: { name: string; }) => item.name,
+		count: (item: { count: number; }) => item.count,
+	});
+
+	expectTypeOf(summary({ name: "book", count: 2 })).toEqualTypeOf<{ name: string; count: number; }>();
+
+	// @ts-expect-error the second projection requires a count
+	summary({ name: "book" });
 });

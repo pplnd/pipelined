@@ -250,3 +250,61 @@ test("run: a new arrival after expiry waits behind an already queued caller", as
 		expect(order).toStrictEqual(["A", "B", "C"]);
 	});
 });
+
+test("run: maxWait uses each FIFO expiry and restores a position after queued cancellation", async () => {
+	await withFakeTimers(async () => {
+		const limiter = RateLimiter.make({
+			limit: 2,
+			window: Duration.milliseconds(100),
+			maxWait: Duration.milliseconds(100),
+		});
+		const task = Task.Result.make.ok(1);
+		await limiter.run(task);
+		await vi.advanceTimersByTimeAsync(30);
+		await limiter.run(task);
+		const controller = new AbortController();
+		const first = limiter.run(task, { signal: controller.signal });
+		const second = limiter.run(task);
+
+		await expect(limiter.run(task)).resolves.toStrictEqual(
+			Result.make.err({ kind: "RateLimitExceeded", reason: "max-wait", retryAfter: 70 }),
+		);
+
+		controller.abort();
+
+		expect(Result.is.err(await first)).toBe(true);
+
+		const next = limiter.run(task);
+		await vi.advanceTimersByTimeAsync(70);
+
+		await expect(second).resolves.toStrictEqual(Result.make.ok(1));
+
+		await vi.advanceTimersByTimeAsync(30);
+
+		await expect(next).resolves.toStrictEqual(Result.make.ok(1));
+	});
+});
+
+test("run: reset can admit a burst larger than the limit without losing FIFO positions", async () => {
+	await withFakeTimers(async () => {
+		const limiter = RateLimiter.make({
+			limit: 1,
+			window: Duration.milliseconds(50),
+			maxWait: Duration.milliseconds(100),
+		});
+		const task = Task.Result.make.ok(1);
+		await limiter.run(task);
+		const burst = [limiter.run(task), limiter.run(task)];
+		limiter.reset();
+		await Promise.all(burst);
+		const admitted = [limiter.run(task), limiter.run(task)];
+
+		await expect(limiter.run(task)).resolves.toStrictEqual(
+			Result.make.err({ kind: "RateLimitExceeded", reason: "max-wait", retryAfter: 50 }),
+		);
+
+		await vi.advanceTimersByTimeAsync(100);
+
+		await expect(Promise.all(admitted)).resolves.toStrictEqual([Result.make.ok(1), Result.make.ok(1)]);
+	});
+});

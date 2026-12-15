@@ -175,6 +175,18 @@ unless configured otherwise. Retry and timeout are available for every strategy.
 
 ## Failure Behavior and Edge Cases
 
+For restartable work, including a restartable key, cancellation targets the run that owned the slot
+when cancellation began. An abort listener may start another run. That newer run can replace an
+incoming request and remains reachable through the manager.
+
+For a queue, `abort()` and `reset()` settle the running and waiting requests that existed when
+cancellation began. Work submitted by an abort listener can use the newly available slots and
+remains cancellable.
+
+An operation must settle through its task. Wrap a promise that can reject with
+[Task.Result.tryCatch](/guides/task/) and map the rejection to an application error before passing
+the task to `Op.make`.
+
 `OpNil` is separate from an operation error. Its reason records why that invocation produced no
 value: `aborted` when the manager cancelled it, `dropped` when the strategy refused it, `replaced`
 when a newer call took over, and `evicted` when a queue, buffer, debounce, or trailing throttle

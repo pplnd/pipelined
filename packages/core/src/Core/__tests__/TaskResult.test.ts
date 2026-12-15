@@ -1895,3 +1895,43 @@ test("from.Maybe: invokes onNone only when the returned task runs", async () => 
 	await expect(task()).resolves.toStrictEqual(Result.make.err("empty"));
 	expect(calls).toBe(1);
 });
+
+test("allSettled: forwards the caller signal and preserves input order across mixed completions", async () => {
+	const controller = new AbortController();
+	const seen: (AbortSignal | undefined)[] = [];
+	const batch = Task.Result.allSettled([
+		(signal) => {
+			seen.push(signal);
+			return Deferred.from.Promise(Promise.resolve().then(() => Result.make.ok(3)));
+		},
+		(signal) => {
+			seen.push(signal);
+			return Task.make(Result.make.err("offline"))();
+		},
+	]);
+
+	expect(seen).toStrictEqual([]);
+	await expect(batch(controller.signal)).resolves.toStrictEqual([Result.make.ok(3), Result.make.err("offline")]);
+	expect(seen).toHaveLength(2);
+
+	for (const signal of seen) { expect(signal).toBe(controller.signal); }
+});
+
+test("any: a first factory that cancels mid-launch stops the remaining factories", async () => {
+	const controller = new AbortController();
+	const started: string[] = [];
+	const first = (): Task.Result<string, number> => () => {
+		started.push("first");
+		controller.abort();
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(1)));
+	};
+	const second = (): Task.Result<string, number> => () => {
+		started.push("second");
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(2)));
+	};
+
+	const outcome = await Task.Result.any([first(), second()])(controller.signal);
+
+	expect(started).toStrictEqual(["first"]);
+	expect(Result.is.err(outcome)).toBe(true);
+});

@@ -149,9 +149,9 @@ test("property: non-integer or non-positive maxBatchSize clamps to single-key ch
 
 test("property: Outcome.map satisfies functor identity and composition laws", async () => {
 	const outcomeGen = fc.oneof(
-		fc.string().map((s) => Batcher.Outcome.make.ok<string, string, string>(s)),
-		fc.string().map((k) => Batcher.Outcome.make.missing<string, string, string>(k)),
-		fc.string().map((e) => Batcher.Outcome.make.err<string, string, string>(e)),
+		fc.string().map((s) => Batcher.Outcome.make.ok(s)),
+		fc.string().map((k) => Batcher.Outcome.make.missing(k)),
+		fc.string().map((e) => Batcher.Outcome.make.err(e)),
 	);
 
 	const f = (s: string): number => s.length;

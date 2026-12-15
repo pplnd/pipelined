@@ -292,3 +292,47 @@ test("DepsErrors: an empty dependency map contributes no error channel", () => {
 
 	expectTypeOf(root).toEqualTypeOf<Graph.Node<"root", never, number>>();
 });
+
+test("run: preserve one lookup union and require every possible dependency to accept the input", () => {
+	type Email = { kind: "email"; email: string; };
+	type Id = { kind: "id"; id: number; };
+	type Lookup = Email | Id;
+	const email = Graph.nodeFactory<Email>()("email", ({ ctx }) => Task.Result.make.ok(ctx.input.email));
+	const id = Graph.nodeFactory<Id>()("id", ({ ctx }) => Task.Result.make.ok(ctx.input.id));
+	const lookup = Graph.nodeFactory<Lookup>()("lookup", ({ ctx }) => Task.Result.make.ok(ctx.input));
+	const graph = Graph.make(Graph.node("display", { lookup }, ({ deps }) => Task.Result.make.ok(deps.lookup)));
+	const input: Lookup = constTruthyBool() ? { kind: "email", email: "a@b.c" } : { kind: "id", id: 1 };
+
+	expectTypeOf(Graph.run(input)(graph)).toEqualTypeOf<Deferred<Result<Aborted, Lookup>>>();
+	expectTypeOf(Graph.run({ kind: "id", id: 1 })(graph)).toEqualTypeOf<Deferred<Result<Aborted, Lookup>>>();
+
+	// @ts-expect-error a lookup always needs an input
+	Graph.run()(graph);
+	// @ts-expect-error an email node cannot consume the ID branch
+	Graph.run(input)(Graph.make(email));
+	const selected = Graph.node(
+		"selected",
+		{ source: constTruthyBool() ? email : id },
+		({ deps }) => Task.Result.make.ok(deps.source),
+	);
+	const choices = constTruthyBool() ? { source: email } : { source: id };
+	const dynamic = Graph.node("dynamic", choices, ({ deps }) => Task.Result.make.ok(deps.source));
+	// @ts-expect-error the selected node might need an email
+	Graph.run({ kind: "id", id: 1 })(Graph.make(selected));
+	// @ts-expect-error choosing the whole map still permits an email dependency
+	Graph.run({ kind: "id", id: 1 })(Graph.make(dynamic));
+	// @ts-expect-error no lookup satisfies both incompatible discriminants
+	Graph.nodeFactory<Lookup>()("both", { email, id }, () => Task.Result.make.ok(1));
+});
+
+test("run: disjoint dependency maps retain both possible failures", () => {
+	const db = Graph.node("db", () => Task.Result.make.err("db-error"));
+	const api = Graph.node("api", () => Task.Result.make.err("api-error"));
+	type Choice = { db: typeof db; } | { api: typeof api; };
+	const report = (dependencies: Choice) => Graph.node("report", dependencies, () => Task.Result.make.ok(42));
+
+	expectTypeOf<Graph.DepsErrors<Choice>>().toEqualTypeOf<"db-error" | "api-error">();
+	expectTypeOf(Graph.run()(Graph.make(report({ db })))).toEqualTypeOf<
+		Deferred<Result<Aborted | "db-error" | "api-error", number>>
+	>();
+});

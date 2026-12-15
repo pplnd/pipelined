@@ -1,3 +1,4 @@
+import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Duration } from "../../Types/Duration.ts";
@@ -194,4 +195,23 @@ test("negative: disallows fallible primitives and invalid signatures", () => {
 
 test("race: empty input infers never", () => {
 	expectTypeOf(Task.race([])).toEqualTypeOf<Task<never>>();
+});
+
+test("make and map: report the awaited value the consumer receives", () => {
+	expectTypeOf(Task.make(Promise.resolve(1))).toEqualTypeOf<Task<number>>();
+	expectTypeOf(Task.from.sync(() => Promise.resolve(1))).toEqualTypeOf<Task<number>>();
+	// oxlint-disable-next-line require-await -- an async mapper is the assimilation case under test
+	expectTypeOf(pipe(Task.make(1), Task.map(async (n) => n + 1))).toEqualTypeOf<Task<number>>();
+	expectTypeOf(Task.make(1)).toEqualTypeOf<Task<number>>();
+});
+
+test("assignTo: one call writes one key, so a runtime choice yields a union", () => {
+	const key = constTruthyBool() ? "sku" : "code";
+	const chosen = pipe(Task.make(1), Task.assignTo(key));
+
+	expectTypeOf(chosen).toEqualTypeOf<Task<{ sku: number; } | { code: number; }>>();
+	expectTypeOf(pipe(Task.make(1), Task.assignTo("sku"))).toEqualTypeOf<Task<{ sku: number; }>>();
+
+	// A promise inside an Ok payload is not assimilated by native promise resolution.
+	expectTypeOf(Task.Result.make.ok(Promise.resolve(42))).toEqualTypeOf<Task.Result<never, Promise<number>>>();
 });

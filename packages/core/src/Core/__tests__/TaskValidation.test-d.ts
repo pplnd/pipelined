@@ -2,7 +2,7 @@ import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Task } from "../Task.ts";
-import { type Validation } from "../Validation.ts";
+import { Validation } from "../Validation.ts";
 
 test("make: infers precise variant types for Passed and Failed task validations", async () => {
 	const passedTask = Task.Validation.make.passed(42);
@@ -279,4 +279,13 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	Task.Validation.struct({ name: Task.Validation.make.passed("Alice"), 42: "raw" });
 	// @ts-expect-error a union branch that is not a Task.Validation record must be rejected
 	Task.Validation.struct(constTruthyBool() ? { email: Task.Validation.make.passed("a") } : { age: 42 } as const);
+});
+
+test("struct: a plain task contributes only its actual variant", () => {
+	const name = Task.make(Validation.make.passed("Ada"));
+	const email = Task.make(Validation.make.failed("invalid"));
+
+	expectTypeOf(Task.Validation.struct({ name, email })).toEqualTypeOf<
+		Task.Validation<"invalid", { name: string; email: never; }>
+	>();
 });

@@ -42,8 +42,6 @@ export type Graph<E = unknown, Out = unknown, Input = void> = WithKind<"Graph"> 
 	};
 };
 
-type NodeErrorOf<N> = N extends Graph.Node<any, infer E, any, any> ? E : never;
-
 export namespace Graph {
 	/**
 	 * Represents a distinct, typed node in a Directed Acyclic Graph (DAG).
@@ -85,7 +83,7 @@ export namespace Graph {
 	/**
 	 * Computes the union of error types across all dependency nodes in a dictionary.
 	 */
-	export type DepsErrors<Deps extends Record<string, AnyNode>> = NodeErrorOf<Deps[keyof Deps]>;
+	export type DepsErrors<Deps extends Record<string, AnyNode>> = ErrorOf<Dependencies<Deps>>;
 
 	/**
 	 * Execution context for a node's run callback.
@@ -126,28 +124,37 @@ export namespace Graph {
 	};
 }
 
-type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (value: infer I) => void ? I
-	: never;
 // An erased `AnyNode` map carries `never`; treat it as `unknown` so graph construction still
 // rejects dependency maps whose input contract cannot be validated.
 type InputOf<N> = N extends Graph.Node<any, any, any, infer I> ? ([I] extends [never] ? unknown : I) : never;
-type CompatibleDependencies<I, D> = D extends Record<string, Graph.AnyNode>
-	? [keyof D] extends [never] ? unknown
-	: unknown extends InputOf<D[keyof D]> ? never : [I] extends [DependencyInput<D>] ? unknown
-	: never
-	: unknown;
-type DependencyInput<D> = D extends Record<string, Graph.AnyNode>
-	? [keyof D] extends [never] ? unknown
-	: unknown extends InputOf<D[keyof D]> ? unknown
-	: UnionToIntersection<Exclude<InputOf<D[keyof D]>, void>> extends infer I ? [I] extends [never] ? unknown : I
-	: never
-	: unknown;
-type NodeInput<D, I> = D extends Record<string, Graph.AnyNode>
-	? [keyof D] extends [never] ? (unknown extends I ? void : I)
-	: unknown extends InputOf<D[keyof D]> ? unknown : unknown extends (I & DependencyInput<D>) ? void
-	: I & DependencyInput<D>
+// One requirement function per dependency. A dependency that needs no input contributes nothing.
+// The requirement functions are intersected once, so a dependency whose own input is a union keeps
+// that union instead of collapsing it into an unusable intersection.
+type Requirement<N> = N extends Graph.AnyNode ? [InputOf<N>] extends [void] ? never : (input: InputOf<N>) => void
+	: never;
+type Dependencies<D> = D extends unknown ? D[keyof D] : never;
+type DependencyRequirement<D> = Requirement<Dependencies<D>>;
+type DependencyInput<D> = [DependencyRequirement<D>] extends [never] ? unknown
+	: DependencyRequirement<D> extends (input: infer I) => void ? I
+	: never;
+type CompatibleDependencies<I, D> = unknown extends InputOf<Dependencies<D>> ? never
+	: [I] extends [DependencyInput<D>] ? unknown
+	: never;
+type NodeInput<D, I> = [D] extends [Record<string, Graph.AnyNode>]
+	? unknown extends InputOf<Dependencies<D>> ? unknown
+	: unknown extends (I & DependencyInput<D>) ? void : I & DependencyInput<D>
 	: unknown extends I ? void
 	: I;
+
+// `const` inference turns an inline array literal into a readonly tuple, which a node that
+// consumes a mutable list would then reject. Widen only that synthesized tuple shape back to a
+// mutable tuple; a caller-supplied readonly array keeps its type, so it still cannot reach a
+// node that mutates it.
+type WidenConstInput<T> = T extends readonly [infer Head, ...infer Tail]
+	? [WidenConstInput<Head>, ...WidenConstInput<Tail>]
+	: T extends readonly (infer _Element)[] ? T
+	: T extends object ? { readonly [K in keyof T]: WidenConstInput<T[K]>; }
+	: T;
 
 // =============================================================================
 // Internal Representations
@@ -345,16 +352,19 @@ const makeGraph = <Id extends string, E, Out, Input>(
  * A graph with no input is run as `Graph.run()(graph)`. Pass `undefined` as the input when such a
  * graph also needs run options: `Graph.run(undefined, { signal })(graph)`.
  *
+ * The run input is checked against the input the graph's nodes require. The graph keeps its own
+ * input contract, so a value that no node can consume is rejected.
+ *
  * @example
  * ```ts
  * const outcome = await Graph.run(reportInput)(dashboardGraph);
  * ```
  */
 function runGraph(): <E, Out>(graph: Graph<E, Out, void>) => Deferred<Result<E | Aborted, Out>>;
-function runGraph<Input>(
+function runGraph<const Input>(
 	input: Input,
 	options?: Graph.RunOptions,
-): <E, Out>(graph: Graph<E, Out, Input>) => Deferred<Result<E | Aborted, Out>>;
+): <E, Out>(graph: Graph<E, Out, WidenConstInput<Input>>) => Deferred<Result<E | Aborted, Out>>;
 function runGraph<Input>(input?: Input, runOptions?: Graph.RunOptions) {
 	const callerSignal = runOptions?.signal;
 	return <E, Out>(graph: Graph<E, Out, Input>): Deferred<Result<E | Aborted, Out>> =>

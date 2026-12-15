@@ -218,9 +218,22 @@ type InputFunction<S> = S extends AnyStepInternal ? (input: [InputOf<S>] extends
 type CombinedInput<S extends readonly AnyStepInternal[]> = [S[number]] extends [never] ? void
 	: InputFunction<S[number]> extends (input: infer Input) => void ? unknown extends Input ? void : Input
 	: void;
-type StepOutputs<S extends readonly AnyStepInternal[]> = {
+type AllStepOutputs<S extends readonly AnyStepInternal[]> = {
 	readonly [Step in S[number] as Step["id"]]: Transaction.OutputOf<Step>;
 };
+
+// A tuple position guarantees that one step runs, but a position holding a choice between steps
+// cannot guarantee which id it contributes. An id is guaranteed only when every tuple position
+// that can produce it is certain to produce it.
+type Guaranteed<S extends readonly AnyStepInternal[]> = {
+	[K in S[number]["id"]]: true extends
+		{ [I in keyof S & `${number}`]: [S[I]["id"]] extends [K] ? true : false; }[keyof S & `${number}`] ? K : never;
+}[S[number]["id"]];
+
+type StepOutputs<S extends readonly AnyStepInternal[]> = Simplify<
+	Pick<AllStepOutputs<S>, Guaranteed<S>> & Partial<Omit<AllStepOutputs<S>, Guaranteed<S>>>
+>;
+type Simplify<T> = { [K in keyof T]: T[K]; };
 type KnownDuplicate<Id extends string, Ids extends string> = string extends Id ? false
 	: string extends Ids ? false : Id extends Ids ? true
 	: false;

@@ -1,4 +1,10 @@
-import { type Awaitable, type KeysOfUnion, type MatchHandlerReturn } from "../internal/InternalTypes";
+import {
+	type AssignedField,
+	type Awaitable,
+	type KeysOfUnion,
+	type MatchHandlerReturn,
+	type TaskValue,
+} from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { isBudgetExhausted, normalizeBudgetMs } from "../internal/RetryBudget.ts";
 import { scheduleTimer } from "../internal/timers.ts";
@@ -18,8 +24,10 @@ const makeOk = <A>(value: A): Task.Result<never, A> => Task.make(CoreResult.make
 const makeErr = <const E>(error: E): Task.Result<E, never> => Task.make(CoreResult.make.err(error));
 
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type TaskErrOf<T> = T extends Task.Result<infer E, unknown> ? E : never;
-type TaskValueOf<T> = T extends Task.Result<unknown, infer A> ? A : never;
+type ResultErrOf<R> = R extends CoreResult.Err<infer E> ? E : never;
+type ResultOkOf<R> = R extends CoreResult.Ok<infer A> ? A : never;
+type TaskErrOf<T> = ResultErrOf<TaskValue<T>>;
+type TaskValueOf<T> = ResultOkOf<TaskValue<T>>;
 type TaskFieldsOf<T> = T extends object ? T[keyof T] : never;
 export type TaskStructOutput<T> = T extends unknown
 	? StructSimplify<
@@ -29,26 +37,23 @@ export type TaskStructOutput<T> = T extends unknown
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
-type AnyErrorsOf<T extends readonly Task.Result<unknown, unknown>[]> = {
-	readonly [K in keyof T]: T[K] extends Task.Result<infer E, unknown> ? E : never;
-};
-type AnyValuesOf<T extends readonly Task.Result<unknown, unknown>[]> = {
-	[K in keyof T]: T[K] extends Task.Result<unknown, infer A> ? A : never;
-}[number];
+type AnyErrorsOf<T extends readonly Task.Result<unknown, unknown>[]> = { readonly [K in keyof T]: TaskErrOf<T[K]>; };
+type AnyValuesOf<T extends readonly Task.Result<unknown, unknown>[]> = { [K in keyof T]: TaskValueOf<T[K]>; }[number];
 
 const mapTaskResult = <A, B>(transform: (value: A) => B) => <E = never>(task: Task.Result<E, A>): Task.Result<E, B> =>
 	Task.map(CoreResult.map<A, B>(transform))(task);
 
-type ChainTaskResultError<T> = T extends Task.Result<infer E, unknown> ? E : never;
-type ChainTaskResultValue<T> = T extends Task.Result<unknown, infer A> ? A : never;
-
+// Infer the callback from every possible upstream task in a pipeline. A separately
+// stored callback can still specify its own input before the task is available.
 const chainTaskResult =
-	<A, T extends Task.Result<unknown, unknown>>(transform: (value: A) => T) =>
-	<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | ChainTaskResultError<T>, ChainTaskResultValue<T>> =>
-		Task.chain<Result<E1, A>, Result<E1 | ChainTaskResultError<T>, ChainTaskResultValue<T>>>((result) =>
+	<A, T extends Task.Result<unknown, unknown>, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+		transform: (value: A & TaskValueOf<S>) => T,
+	) =>
+	<E1 = never>(task: S & Task.Result<E1, NoInfer<A & TaskValueOf<S>>>): Task.Result<E1 | TaskErrOf<T>, TaskValueOf<T>> =>
+		Task.chain<Result<E1, A & TaskValueOf<S>>, Result<E1 | TaskErrOf<T>, TaskValueOf<T>>>((result) =>
 			CoreResult.is.ok(result)
-				? transform(result.value) as Task.Result<E1 | ChainTaskResultError<T>, ChainTaskResultValue<T>>
-				: Task.make(CoreResult.make.err(result.error) as Result<E1 | ChainTaskResultError<T>, ChainTaskResultValue<T>>)
+				? transform(result.value) as Task.Result<E1 | TaskErrOf<T>, TaskValueOf<T>>
+				: Task.make(CoreResult.make.err(result.error) as Result<E1 | TaskErrOf<T>, TaskValueOf<T>>)
 		)(task);
 
 const matchTaskResultCases =
@@ -174,6 +179,9 @@ export const TaskResult = {
 	 * Catches any errors and transforms them using the `onError` function into an `Err`.
 	 * The thunk optionally receives an `AbortSignal` forwarded from the call site.
 	 *
+	 * The thunk's result is assimilated by native promise resolution, so an async thunk reports the
+	 * value the consumer receives.
+	 *
 	 * @example
 	 * ```ts
 	 * const loadUser = Task.Result.tryCatch(
@@ -186,13 +194,14 @@ export const TaskResult = {
 		<const E, A>(
 			fn: (signal?: AbortSignal) => Awaitable<A>,
 			options: { onError: (error: unknown) => E; },
-		): Task.Result<E, A> =>
+		): Task.Result<E, Awaited<A>> =>
 		(signal) =>
 			Deferred.from.Promise(
-				// oxlint-disable-next-line require-await
-				globalThis.Promise.resolve().then(async () => fn(signal)).then(CoreResult.make.ok).catch((error) =>
-					CoreResult.make.err(options.onError(error))
-				),
+				globalThis.Promise.resolve().then(() => fn(signal)) // Native promise resolution unwraps the thunk's thenable before the value lands
+					// inside `Ok`.
+					.then((value) => CoreResult.make.ok(value as Awaited<A>)).catch((error) =>
+						CoreResult.make.err(options.onError(error))
+					),
 			),
 
 	/**
@@ -432,14 +441,18 @@ export const TaskResult = {
 	 * Converts a Task.Result value into an object containing a single property.
 	 * Initiates the pipeline accumulator record.
 	 *
+	 * One call writes exactly one key, so a name chosen at runtime yields a union of the possible
+	 * shapes instead of promising every alternative field at once.
+	 *
 	 * @example
 	 * ```ts
 	 * pipe(Task.Result.make.ok(42), Task.Result.assignTo("value")); // Task.Result({ value: 42 })
 	 * ```
 	 */
 	assignTo:
-		<K extends string>(key: K) => <E = never, A = unknown>(task: Task.Result<E, A>): Task.Result<E, { [P in K]: A; }> =>
-			mapTaskResult<A, { [P in K]: A; }>((value) => ({ [key]: value } as { [P in K]: A; }))(task),
+		<K extends string>(key: K) =>
+		<E = never, A = unknown>(task: Task.Result<E, A>): Task.Result<E, AssignedField<K, A>> =>
+			mapTaskResult<A, AssignedField<K, A>>((value) => ({ [key]: value } as AssignedField<K, A>))(task),
 
 	/**
 	 * Evaluates a new Task.Result using the current accumulator and attaches the output to a new key.
@@ -447,6 +460,9 @@ export const TaskResult = {
 	 * Evaluates a new fallible Task using the current accumulator and attaches the output to a new key.
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
 	 * The accumulator is expected to be a plain object (own enumerable properties).
+	 *
+	 * A key chosen at runtime is checked against the accumulator as a whole: if any alternative
+	 * already exists, the call is rejected rather than silently dropping that branch.
 	 *
 	 * @example
 	 * ```ts
@@ -458,16 +474,16 @@ export const TaskResult = {
 	 */
 	assign:
 		<K extends string, E2, A extends object, B>(
-			key: K extends KeysOfUnion<A> ? never : K,
+			key: [K] extends [KeysOfUnion<A>] ? never : K,
 			transform: (value: A) => Task.Result<E2, B>,
 		) =>
-		<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, A & { [P in K]: B; }> =>
+		<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, K extends unknown ? A & { [P in K]: B; } : never> =>
 			chainTaskResult<A, Task.Result<E2, A & { [P in K]: B; }>>((acc) =>
 				mapTaskResult<B, A & { [P in K]: B; }>((val) => {
 					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & { [P in K]: B; };
 					return accumulator;
 				})(transform(acc))
-			)(task),
+			)(task) as Task.Result<E1 | E2, K extends unknown ? A & { [P in K]: B; } : never>,
 
 	/**
 	 * Combines a record of Task.Results into a single Task.Result of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
@@ -748,20 +764,12 @@ export const TaskResult = {
 		<T extends readonly Task.Result<unknown, unknown>[]>(
 			tasks: readonly [...T],
 			options?: { concurrency?: number; },
-		): Task.Result<
-			TaskErrOf<T[number]> | Aborted,
-			{ [K in keyof T]: T[K] extends Task.Result<unknown, infer A> ? A : never; }
-		> =>
+		): Task.Result<TaskErrOf<T[number]> | Aborted, { [K in keyof T]: TaskValueOf<T[K]>; }> =>
 		(callerSignal) =>
 			Deferred.from.Promise(
-				new Promise<
-					Result<
-						TaskErrOf<T[number]> | Aborted,
-						{ [K in keyof T]: T[K] extends Task.Result<unknown, infer A> ? A : never; }
-					>
-				>((resolve) => {
+				new Promise<Result<TaskErrOf<T[number]> | Aborted, { [K in keyof T]: TaskValueOf<T[K]>; }>>((resolve) => {
 					type AllE = TaskErrOf<T[number]> | Aborted;
-					type Results = { [K in keyof T]: T[K] extends Task.Result<unknown, infer A> ? A : never; };
+					type Results = { [K in keyof T]: TaskValueOf<T[K]>; };
 
 					if (callerSignal?.aborted) {
 						resolve(CoreResult.make.err(Aborted.make(callerSignal.reason)));
@@ -873,7 +881,7 @@ export const TaskResult = {
 	 * const outcome = await charge();
 	 * if (Result.is.ok(outcome)) {
 	 *   // the first provider to authorize; the other request was aborted
-	 * } else if (!Aborted.is(outcome.error)) {
+	 * } else if (!("kind" in outcome.error)) {
 	 *   // every provider failed, in input order
 	 * }
 	 * ```
@@ -895,7 +903,7 @@ export const TaskResult = {
 					return;
 				}
 
-				const controllers = new Array<AbortController>(len);
+				const controllers = new Array<AbortController | undefined>(len);
 				const taskSettled = new Array<boolean>(len);
 				const errors = new Array(len);
 				let errCount = 0;
@@ -909,10 +917,11 @@ export const TaskResult = {
 					if (callerSignal) {
 						callerSignal.removeEventListener("abort", onCallerAbort);
 					}
-					// Only tasks that have not settled are aborted — the winner keeps its signal alive.
+					// Only tasks that started and have not settled are aborted — the winner keeps its
+					// signal alive, and a task that never launched has no controller to abort.
 					for (let i = 0; i < len; i++) {
 						if (!taskSettled[i]) {
-							controllers[i].abort();
+							controllers[i]?.abort();
 						}
 					}
 					resolve(result);
@@ -943,6 +952,11 @@ export const TaskResult = {
 				};
 
 				for (let i = 0; i < len; i++) {
+					// A factory may cancel the caller synchronously; work after that point must never
+					// start, so the launch loop stops as soon as the run has settled.
+					if (isSettled) {
+						break;
+					}
 					const controller = new AbortController();
 					controllers[i] = controller;
 					void Deferred.to.Promise(tasks[i](controller.signal)).then(onSettled(i));
@@ -959,20 +973,9 @@ export const TaskResult = {
 	 * // [Ok(val1), Err(err2), Ok(val3)]
 	 * ```
 	 */
-	allSettled:
-		<T extends readonly Task.Result<any, any>[]>(
-			tasks: readonly [...T],
-		): Task<{ [K in keyof T]: T[K] extends Task.Result<infer E, infer A> ? Result<E, A> : never; }> =>
-		(signal) =>
-			Deferred.from.Promise((() => {
-				type Results = { [K in keyof T]: T[K] extends Task.Result<infer E, infer A> ? Result<E, A> : never; };
-				const len = tasks.length;
-				const promises = new Array<Promise<Result<unknown, unknown>>>(len);
-				for (let i = 0; i < len; i++) {
-					promises[i] = Deferred.to.Promise(tasks[i](signal));
-				}
-				return Promise.all(promises) as Promise<Results>;
-			})()),
+	allSettled: <T extends readonly Task.Result<any, any>[]>(
+		tasks: readonly [...T],
+	): Task<{ [K in keyof T]: TaskValue<T[K]>; }> => Task.all<T>(tasks),
 
 	/**
 	 * Narrows the Ok value with a predicate or type guard. If the predicate returns false,

@@ -367,3 +367,21 @@ test("run: options carry no telemetry keys", () => {
 		})(tx),
 	).toBeObject();
 });
+
+test("make: a conditional step contributes an optional output, a fixed step a required one", () => {
+	const db = Transaction.step("db", () => Task.Result.make.ok(2));
+	const api = Transaction.step("api", () => Task.Result.make.ok("ok"));
+	const common = Transaction.step("common", () => Task.Result.make.ok(true));
+
+	const fixed = Transaction.make(db, api);
+	const choice = Transaction.make(constTruthyBool() ? db : api);
+	const mixed = Transaction.make(common, constTruthyBool() ? db : api);
+
+	expectTypeOf(fixed).toEqualTypeOf<Transaction<void, { readonly db: number; readonly api: string; }, never, never>>();
+	expectTypeOf(choice).toEqualTypeOf<
+		Transaction<void, { readonly db?: number; readonly api?: string; }, never, never>
+	>();
+	expectTypeOf(mixed).toEqualTypeOf<
+		Transaction<void, { readonly common: boolean; readonly db?: number; readonly api?: string; }, never, never>
+	>();
+});

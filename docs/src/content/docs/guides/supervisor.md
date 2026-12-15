@@ -199,6 +199,9 @@ next one, and its `error`. `Stopped` carries the `reason`, either `"completed"` 
 
 ## Failure Behavior and Edge Cases
 
+If a restart or repeat callback stops the supervisor, its returned delay cannot schedule more work.
+A new lifetime started by that callback keeps its own timers and cancellation signal.
+
 An attempt that returns `Ok` ends the lifetime, so a task that swallows its failures will look
 healthy and stop the supervisor from restarting it. Report expected failures as `Err`. Under a
 `repeat` policy the lifetime does not end on success at all — it ends on `abort()`, or as `Failed`

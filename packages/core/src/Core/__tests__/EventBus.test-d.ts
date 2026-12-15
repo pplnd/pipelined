@@ -1,3 +1,4 @@
+import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { EventBus } from "../EventBus.ts";
 
@@ -336,4 +337,39 @@ test("forward: supports heterogeneous target bus arrays for shared events and dy
 	const stopDynamic = EventBus.forward({ from: specificBus, to: busA, only: dynamicOnly });
 
 	expectTypeOf(stopDynamic).toEqualTypeOf<() => void>();
+});
+
+test("subscribe: payload presence follows how the selection is expressed", () => {
+	const bus = EventBus.make<TestSchema>();
+	const maybeA = constTruthyBool() ? "A" : "B";
+	const dynamic: ReadonlyArray<"A" | "B"> = constTruthyBool() ? ["A"] : ["B"];
+
+	// A fixed tuple guarantees every listed event.
+	EventBus.subscribe(bus, ["A", "B"]).collect((payloads) => {
+		expectTypeOf(payloads.A.value).toEqualTypeOf<number>();
+		expectTypeOf(payloads.B.text).toEqualTypeOf<string>();
+	});
+
+	// A single literal name stays required.
+	EventBus.subscribe(bus, "A").collect((payloads) => {
+		expectTypeOf(payloads.A.value).toEqualTypeOf<number>();
+	});
+
+	// A name chosen at runtime delivers exactly one payload.
+	EventBus.subscribe(bus, maybeA).collect((payloads) => {
+		if ("A" in payloads) {
+			expectTypeOf(payloads.A.value).toEqualTypeOf<number>();
+		}
+
+		// @ts-expect-error only one of the two names can arrive
+		void payloads.A.value;
+	});
+
+	// A dynamic array cannot guarantee any particular key.
+	EventBus.subscribe(bus, dynamic).collect((payloads) => {
+		expectTypeOf(payloads.A).toEqualTypeOf<{ value: number; } | undefined>();
+
+		// @ts-expect-error a dynamic selection may never deliver this key
+		void payloads.A.value;
+	});
 });

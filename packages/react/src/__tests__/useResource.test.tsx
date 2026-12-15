@@ -114,6 +114,11 @@ test("useResource: releases on unmount after a successful acquisition", async ()
 	expect(valueOf(result.current.state)).toBe("lock-1");
 
 	unmount();
+	// Disposal waits for the acquisition already admitted to the scope before releasing.
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
 
 	expect(released).toStrictEqual(["lock-1"]);
 });
@@ -164,6 +169,10 @@ test("useResource: StrictMode discards the aborted first mount and holds one ass
 	expect(released).toStrictEqual(["discarded"]);
 
 	unmount();
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
 
 	expect(released).toStrictEqual(["discarded", "held"]);
 });
@@ -237,9 +246,19 @@ test("useResource: StrictMode waits for the discarded release before acquiring a
 	expect(peak).toBe(1);
 
 	unmount();
+	// Disposal serializes behind the admitted acquisition, so the second release gate only
+	// appears once that chain has settled and the drain reaches it.
+	await act(async () => {
+		for (let i = 0; i < 8 && releaseGates.length < 2; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		}
+	});
+
 	releaseGates[1]?.();
 	await act(async () => {
-		await Promise.resolve();
+		for (let i = 0; i < 8 && released.length < 2; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		}
 	});
 
 	expect(released).toStrictEqual(["first", "second"]);

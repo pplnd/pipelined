@@ -14,7 +14,9 @@ Every admitted call holds a permit until that window has passed.
 
 - `"wait"` (the default) queues the call and starts it when the oldest admitted call expires.
 - `"reject"` settles immediately with `RateLimiter.LimitError` carrying `retryAfter`.
-- `maxWait` bounds the wait: a call whose estimate exceeds it settles with reason `"max-wait"`.
+- `maxWait` checks the estimated wait at submission, including earlier queued calls and their permit
+  expiry times. A longer estimate gives `"max-wait"`. The refusal's `retryAfter` still describes the
+  next permit expiry. Queued calls have no separate deadline timer.
 - A caller's signal removes a queued call without spending a permit.
 
 The window is a sliding log rather than a token bucket, so "60 per minute" is never 120 between two
