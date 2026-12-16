@@ -20,6 +20,12 @@ optimisticRepeatInstall: true
 verifyDepsBeforeRun: true
 
 overrides:
+  css-what@>=2.0.0 <8.1.0: 8.1.0
+  minimatch@>=7.0.0 <11.0.1: 11.0.1
+  minimatch@>=7.4.0 <=11.0.7: 11.0.8
+  # typedoc 0.28.20 calls minimatch's removed matchOne; keep its declared 10.x range.
+  typedoc>minimatch: 10.2.6
+  semver@>=7.0.0 <7.8.6: 7.8.6
   "sharp:optional": "-"
 
 allowBuilds:
