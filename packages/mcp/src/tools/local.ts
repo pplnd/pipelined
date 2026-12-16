@@ -59,6 +59,8 @@ export function registerLocalTools(
 				error: { code: "workspace_required", message: "Start the local server with --workspace <directory>." },
 			}, true);
 		}
+		// The startup installation is what this check compiles against, so that is the version it
+		// reports. The catalog tools re-resolve instead, because they answer from the bundle.
 		const installedVersion = workspace.installed.get(packageName)?.version;
 		if (!installedVersion) {
 			return toolReply(catalog, {

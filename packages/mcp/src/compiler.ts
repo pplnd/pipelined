@@ -114,9 +114,20 @@ export async function checkSnippet(
 	signal?: AbortSignal,
 ) {
 	const { compiler } = workspace;
-	const bin = compiler?.bin?.tsc;
-	if (!compiler || !bin) {
-		return { error: { code: "compiler_unavailable", message: "Install TypeScript in the configured workspace." } };
+	if (!compiler) {
+		return {
+			ok: false,
+			diagnostics: [],
+			error: { code: "compiler_unavailable", message: "TypeScript is not installed in the configured workspace." },
+		};
+	}
+	const bin = compiler.bin?.tsc;
+	if (!bin) {
+		return {
+			ok: false,
+			diagnostics: [],
+			error: { code: "compiler_unavailable", message: "The installed TypeScript package declares no `tsc` entry point." },
+		};
 	}
 	const directory = await mkdtemp(join(tmpdir(), "pplnd-mcp-check-"));
 	try {
@@ -189,8 +200,17 @@ export async function checkSnippet(
 						error: { code: "compiler_cancelled", message: "The client cancelled the compiler check." },
 					};
 				}
+				// The time limit kills the child. Its output is incomplete by definition, so it is
+				// not reported as a diagnostic list.
+				const failure = error as { readonly stdout?: unknown; readonly killed?: boolean; };
+				if (failure.killed === true) {
+					return {
+						ok: false,
+						diagnostics: [],
+						error: { code: "compiler_timeout", message: "TypeScript exceeded the check time limit." },
+					};
+				}
 				// A non-zero exit reports diagnostics on stdout; a spawn failure or a signal reports none.
-				const failure = error as { readonly stdout?: unknown; };
 				const parsed = diagnostics(String(failure.stdout));
 				if (parsed.length === 0) {
 					return compilerStopped();

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { packageNames } from "./snapshot.ts";
+import { type PackageName, packageNames } from "./snapshot.ts";
 
 const jsxTypePackages = ["react", "@types/react", "react-dom", "@types/react-dom"] as const;
 const nodeTypePackage = "@types/node";
@@ -174,3 +174,15 @@ export function resolveWorkspace(workspaceDirectory: string) {
 }
 
 export type Workspace = ReturnType<typeof resolveWorkspace>;
+
+/**
+ * Resolves a package again, at call time.
+ *
+ * `installed` is captured once, at startup, so a long-lived server would keep reporting the
+ * release it saw then and a release landing while it runs would stay invisible. Re-resolving also
+ * follows a moved package link, which reading the startup directory's manifest would not.
+ */
+export function resolveInstallation(root: string, name: PackageName): Installation | undefined {
+	const require = createRequire(join(root, "package.json"));
+	return searchInstalled(name, root, searchDirectories(name, require));
+}

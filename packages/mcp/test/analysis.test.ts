@@ -459,3 +459,22 @@ const load = ({ fetch = (u: string) => Promise.resolve(new Response(u)) }: { fet
 	assert.deepEqual(findingsOf(analyzeUsage(restPattern, "ts")), []);
 	assert.deepEqual(findingsOf(analyzeUsage(defaults, "ts")), []);
 });
+
+test("analyze_usage: deeply nested source reports a failure instead of throwing", () => {
+	// Babel exhausts the stack on deeply nested array literals, and that error carries no
+	// position. The source is valid, so it must not be reported as a syntax error.
+	const depth = 400;
+	const code = `const x = ${"[".repeat(depth)}1${"]".repeat(depth)};`;
+	const outcome = analyzeUsage(code, "ts");
+
+	assert.equal(outcome.error?.code, "analysis_failed");
+	assert.equal("line" in (outcome.error ?? {}), false);
+});
+
+test("migrate: deeply nested source reports a failure instead of throwing", () => {
+	const depth = 400;
+	const code = `const x = ${"[".repeat(depth)}1${"]".repeat(depth)};`;
+	const outcome = migrate(code, "ts");
+
+	assert.equal(outcome.error?.code, "analysis_failed");
+});

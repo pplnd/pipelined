@@ -158,8 +158,13 @@ function inspect(code: string, language: "ts" | "tsx") {
 		});
 		return { nodes, imports, reactImports, scopes: buildScopes(tree.program), recovered: sourceErrors(tree.errors) };
 	} catch (error) {
-		const { loc } = error as { loc: { line: number; column: number; }; };
-		return { error: { code: "syntax_error", message: (error as Error).message, line: loc.line, column: loc.column + 1 } };
+		const { loc, message } = error as { loc?: { line: number; column: number; }; message: string; };
+		// A parser error carries a position. A stack exhaustion on deeply nested source does not,
+		// and that source may be perfectly valid, so it is not reported as a syntax error.
+		if (loc === undefined) {
+			return { error: { code: "analysis_failed", message } };
+		}
+		return { error: { code: "syntax_error", message, line: loc.line, column: loc.column + 1 } };
 	}
 }
 

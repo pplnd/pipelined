@@ -1,7 +1,9 @@
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 import * as z from "zod/v4";
@@ -107,12 +109,16 @@ test("server: crosses the package boundary for symbols, guides, and examples", a
 });
 
 test("server: flags an implicit version drift and refuses an explicit absent version", async ({ onTestFinished }) => {
-	const drifted: Workspace = {
-		...workspace,
-		installed: new Map(
-			[...workspace.installed].map(([name, installation]) => [name, { ...installation, version: "0.0.1" }]),
-		),
-	};
+	// Drift is real, not a faked map value: the catalog tools resolve the installation at call
+	// time, so the workspace declares a different release than the bundle describes.
+	const root = mkdtempSync(join(tmpdir(), "pplnd-mcp-drift-"));
+	mkdirSync(join(root, "node_modules", "@pplnd", "core"), { recursive: true });
+	writeFileSync(
+		join(root, "node_modules", "@pplnd", "core", "package.json"),
+		JSON.stringify({ name: "@pplnd/core", version: "0.0.1" }),
+	);
+	onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+	const drifted: Workspace = { ...workspace, root };
 	const client = await connect({ onTestFinished }, { kind: "stdio", workspace: drifted });
 	const implicit = loose.parse(
 		(await client.callTool({ name: "get_api", arguments: { symbol: "Result" } })).structuredContent,
@@ -349,4 +355,28 @@ test("server: implicit lookup consults only the available catalogs of a partial 
 		(await client.callTool({ name: "get_api", arguments: { symbol: "Result" } })).structuredContent,
 	);
 	assert.equal(api.package, "@pplnd/core");
+});
+
+test("server: reports a release that lands while the server is running", async ({ onTestFinished }) => {
+	const root = mkdtempSync(join(tmpdir(), "pplnd-mcp-upgrade-"));
+	mkdirSync(join(root, "node_modules", "@pplnd", "core"), { recursive: true });
+	const manifest = join(root, "node_modules", "@pplnd", "core", "package.json");
+	writeFileSync(manifest, JSON.stringify({ name: "@pplnd/core", version: coreVersion ?? "0.0.0" }));
+	onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+
+	const client = await connect({ onTestFinished }, { kind: "stdio", workspace: { ...workspace, root } });
+	const before = loose.parse(
+		(await client.callTool({ name: "get_api", arguments: { symbol: "Result" } })).structuredContent,
+	);
+	assert.equal(before.installedVersion, coreVersion);
+	assert.equal(before.versionMismatch, undefined);
+
+	// The workspace is upgraded under the running server. A startup-only resolution would keep
+	// reporting the release it saw when it started.
+	writeFileSync(manifest, JSON.stringify({ name: "@pplnd/core", version: "9.9.9" }));
+	const after = loose.parse(
+		(await client.callTool({ name: "get_api", arguments: { symbol: "Result" } })).structuredContent,
+	);
+	assert.equal(after.installedVersion, "9.9.9");
+	assert.equal(after.versionMismatch, true);
 });

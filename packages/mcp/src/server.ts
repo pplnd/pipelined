@@ -5,7 +5,7 @@ import { createCatalog } from "./catalog.ts";
 import { corePackage, type PackageName, packageNames, type Snapshot } from "./snapshot.ts";
 import { registerAnalysisTools, registerLocalTools } from "./tools/local.ts";
 import { annotations, toolReply } from "./tools/reply.ts";
-import type { Workspace } from "./workspace.ts";
+import { resolveInstallation, type Workspace } from "./workspace.ts";
 
 const term = z.string().trim().min(1).max(200);
 const versionInput = z.string().trim().min(1).max(64).optional();
@@ -66,7 +66,9 @@ export function createServerFactory(
 	}
 
 	function metadataFor(catalog: Catalog, implicit: boolean) {
-		const installedVersion = workspace?.installed.get(catalog.metadata.package)?.version;
+		const installedVersion = workspace === undefined
+			? undefined
+			: resolveInstallation(workspace.root, catalog.metadata.package)?.version;
 		const versionMismatch = implicit && installedVersion !== undefined && installedVersion !== catalog.metadata.version;
 		return {
 			...catalog.metadata,

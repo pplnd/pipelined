@@ -151,8 +151,13 @@ test("checkSnippet: names the missing ambient types instead of raw diagnostics",
 	assert.equal("jsxTypes" in plain, false);
 });
 
-test("checkSnippet: reports an unavailable compiler", async () => {
-	for (const compiler of [undefined, { directory: tmpdir(), version: "0.0.0" }]) {
+test("checkSnippet: reports an unavailable compiler with the standard reply shape", async () => {
+	for (
+		const [compiler, message] of [
+			[undefined, "TypeScript is not installed in the configured workspace."],
+			[{ directory: tmpdir(), version: "0.0.0" }, "The installed TypeScript package declares no `tsc` entry point."],
+		] as const
+	) {
 		const bare: Workspace = {
 			root: tmpdir(),
 			installed: new Map(),
@@ -162,12 +167,38 @@ test("checkSnippet: reports an unavailable compiler", async () => {
 			tsconfig: undefined,
 		};
 		const unavailable = await checkSnippet(bare, "export const value = 1;", "ts", false);
-		assert.deepEqual(unavailable.error, {
-			code: "compiler_unavailable",
-			message: "Install TypeScript in the configured workspace.",
-		});
+		assert.equal(unavailable.ok, false);
+		assert.deepEqual(unavailable.diagnostics, []);
+		assert.deepEqual(unavailable.error, { code: "compiler_unavailable", message });
 	}
 });
+
+test(
+	"checkSnippet: reports a compiler that exceeds the time limit",
+	{ timeout: 20_000 },
+	async ({ onTestFinished }) => {
+		const slow = fakeCompilerDirectory({ onTestFinished }, "pplnd-mcp-slow-");
+		writeFileSync(
+			join(slow, "package.json"),
+			JSON.stringify({ name: "typescript", version: "0.0.0", bin: { tsc: "bin/tsc" } }),
+		);
+		mkdirSync(join(slow, "bin"), { recursive: true });
+		writeFileSync(join(slow, "bin", "tsc"), "setTimeout(() => {}, 60000);\n");
+		const bare: Workspace = {
+			root: tmpdir(),
+			installed: workspace.installed,
+			types: new Map(),
+			nodeTypes: undefined,
+			compiler: { directory: slow, version: "0.0.0", bin: { tsc: "bin/tsc" } },
+			tsconfig: undefined,
+		};
+		const timedOut = await checkSnippet(bare, "export const value = 1;", "ts", false);
+
+		assert.equal(timedOut.ok, false);
+		assert.deepEqual(timedOut.diagnostics, []);
+		assert.deepEqual(timedOut.error, { code: "compiler_timeout", message: "TypeScript exceeded the check time limit." });
+	},
+);
 
 test("checkSnippet: reports a cancelled compiler run", async () => {
 	const signal = AbortSignal.abort();
