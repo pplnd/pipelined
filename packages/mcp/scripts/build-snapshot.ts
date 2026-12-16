@@ -225,7 +225,7 @@ for (const item of packages) {
 		}
 	}
 }
-const snapshot: Snapshot = { packages };
+const snapshot: Snapshot = { snapshotBuiltAt: new Date().toISOString(), packages };
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 mkdirSync(dist, { recursive: true });
 const pathname = join(dist, "snapshot.json");

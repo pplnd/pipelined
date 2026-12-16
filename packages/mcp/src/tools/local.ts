@@ -7,7 +7,7 @@ import { corePackage, type PackageName, packageNames } from "../snapshot.ts";
 
 type CatalogMetadata = ReturnType<typeof createCatalog>["metadata"];
 import type { Workspace } from "../workspace.ts";
-import { annotations, toolReply } from "./reply.ts";
+import { annotations, type ReplyMetadata, toolReply } from "./reply.ts";
 
 const code = z.string().min(1).max(24_000);
 const language = z.enum(["ts", "tsx"]).default("ts");
@@ -37,7 +37,7 @@ export function registerAnalysisTools(server: McpServer, metadata: CatalogMetada
 export function registerLocalTools(
 	server: McpServer,
 	workspace: Workspace | undefined,
-	metadata: CatalogMetadata,
+	metadata: ReplyMetadata,
 	getCatalog: (packageName: PackageName) => ReturnType<typeof createCatalog>,
 ): void {
 	let pending = 0;
@@ -53,7 +53,8 @@ export function registerLocalTools(
 		}),
 		annotations,
 	}, async ({ code: source, language: dialect, package: packageName, version, inferExports }, { mcpReq }) => {
-		const catalog = getCatalog(packageName).metadata;
+		const snapshotField = metadata.snapshotBuiltAt === undefined ? {} : { snapshotBuiltAt: metadata.snapshotBuiltAt };
+		const catalog = { ...getCatalog(packageName).metadata, ...snapshotField };
 		if (!workspace) {
 			return toolReply(catalog, {
 				error: { code: "workspace_required", message: "Start the local server with --workspace <directory>." },
@@ -73,6 +74,7 @@ export function registerLocalTools(
 			package: packageName,
 			version: installedVersion,
 			catalogVersion: catalog.version,
+			...snapshotField,
 			...(version === undefined && installedVersion !== catalog.version ? { versionMismatch: true } : {}),
 		};
 		if (version !== undefined && version !== installedVersion) {

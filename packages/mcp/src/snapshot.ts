@@ -54,5 +54,15 @@ export interface PackageSnapshot {
 }
 
 export interface Snapshot {
+	readonly snapshotBuiltAt?: string;
 	readonly packages: readonly PackageSnapshot[];
+}
+
+/** Returns the snapshot build time when it is a parseable ISO-8601 timestamp. */
+export function readSnapshotBuiltAt(snapshot: Snapshot): string | undefined {
+	const value: unknown = snapshot.snapshotBuiltAt;
+	if (typeof value !== "string" || Number.isNaN(Date.parse(value))) {
+		return undefined;
+	}
+	return value;
 }

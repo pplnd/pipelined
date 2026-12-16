@@ -85,7 +85,9 @@ catalog and source analysis. Snippet compilation requires a local stdio connecti
 | `migration`     | Guidance or a replacement for supported native TypeScript patterns.                      |
 
 The catalog includes one release of each package. Lookups search both by default. Each lookup
-reports the catalog version it used. With no explicit `version`, the response includes
+reports the catalog version it used, and catalog lookups and `check_snippet` reply with
+`snapshotBuiltAt`, the ISO-8601 time the bundled snapshot was built, so the metadata age of a
+long-lived server is visible. With no explicit `version`, the response includes
 `versionMismatch: true` if that catalog differs from the installed version. If you request a version
 absent from the bundle, the tool returns `version_unavailable`.
 

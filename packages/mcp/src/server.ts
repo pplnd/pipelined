@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { capabilities, recommend, type Requirement } from "./capabilities.ts";
 import { createCatalog } from "./catalog.ts";
-import { corePackage, type PackageName, packageNames, type Snapshot } from "./snapshot.ts";
+import { corePackage, type PackageName, packageNames, readSnapshotBuiltAt, type Snapshot } from "./snapshot.ts";
 import { registerAnalysisTools, registerLocalTools } from "./tools/local.ts";
 import { annotations, toolReply } from "./tools/reply.ts";
 import { resolveInstallation, type Workspace } from "./workspace.ts";
@@ -56,6 +56,8 @@ export function createServerFactory(
 ) {
 	const catalogs = new Map(snapshot.packages.map((entry) => [entry.package, createCatalog(entry)]));
 	const workspace = mode.kind === "stdio" ? mode.workspace : undefined;
+	const builtAt = readSnapshotBuiltAt(snapshot);
+	const snapshotField = builtAt === undefined ? {} : { snapshotBuiltAt: builtAt };
 
 	function getCatalog(packageName: PackageName): Catalog {
 		const catalog = catalogs.get(packageName);
@@ -72,6 +74,7 @@ export function createServerFactory(
 		const versionMismatch = implicit && installedVersion !== undefined && installedVersion !== catalog.metadata.version;
 		return {
 			...catalog.metadata,
+			...snapshotField,
 			...(installedVersion ? { installedVersion } : {}),
 			...(versionMismatch ? { versionMismatch: true } : {}),
 		};
@@ -298,7 +301,7 @@ export function createServerFactory(
 
 		registerAnalysisTools(server, getCatalog(corePackage).metadata);
 		if (mode.kind === "stdio") {
-			registerLocalTools(server, workspace, getCatalog(corePackage).metadata, getCatalog);
+			registerLocalTools(server, workspace, { ...getCatalog(corePackage).metadata, ...snapshotField }, getCatalog);
 		}
 		return server;
 	};

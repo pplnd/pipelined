@@ -357,6 +357,44 @@ test("server: implicit lookup consults only the available catalogs of a partial 
 	assert.equal(api.package, "@pplnd/core");
 });
 
+test("server: reports the snapshot build time in catalog and snippet replies", async ({ onTestFinished }) => {
+	const builtAt = "2026-01-02T03:04:05.000Z";
+	const stamped: Snapshot = { ...snapshot, snapshotBuiltAt: builtAt };
+	const client = await connect({ onTestFinished }, { kind: "stdio", workspace }, stamped);
+	const api = z.looseObject({ snapshotBuiltAt: z.string() }).parse(
+		(await client.callTool({ name: "get_api", arguments: { symbol: "Result" } })).structuredContent,
+	);
+	assert.equal(api.snapshotBuiltAt, builtAt);
+	const checked = z.looseObject({ snapshotBuiltAt: z.string() }).parse(
+		(await client.callTool({ name: "check_snippet", arguments: { code: "export const value = 1;" } })).structuredContent,
+	);
+	assert.equal(checked.snapshotBuiltAt, builtAt);
+});
+
+test("server: omits the snapshot build time when it is absent or unparsable", async ({ onTestFinished }) => {
+	const { snapshotBuiltAt: _removed, ...unstamped } = snapshot;
+	const plainClient = await connect({ onTestFinished }, { kind: "http" }, unstamped);
+	const plainApi = z.looseObject({ package: z.string(), version: z.string() }).parse(
+		(await plainClient.callTool({ name: "get_api", arguments: { symbol: "Result" } })).structuredContent,
+	);
+	assert.equal("snapshotBuiltAt" in plainApi, false);
+
+	const invalid: Snapshot = { ...snapshot, snapshotBuiltAt: "not-a-timestamp" };
+	const invalidClient = await connect({ onTestFinished }, { kind: "http" }, invalid);
+	const invalidApi = z.looseObject({ package: z.string(), version: z.string() }).parse(
+		(await invalidClient.callTool({ name: "get_api", arguments: { symbol: "Result" } })).structuredContent,
+	);
+	assert.equal("snapshotBuiltAt" in invalidApi, false);
+
+	const bare: Workspace = { ...workspace, installed: new Map() };
+	const localClient = await connect({ onTestFinished }, { kind: "stdio", workspace: bare }, unstamped);
+	const missing = z.looseObject({ package: z.string(), version: z.string() }).parse(
+		(await localClient.callTool({ name: "check_snippet", arguments: { code: "export const value = 1;" } }))
+			.structuredContent,
+	);
+	assert.equal("snapshotBuiltAt" in missing, false);
+});
+
 test("server: reports a release that lands while the server is running", async ({ onTestFinished }) => {
 	const root = mkdtempSync(join(tmpdir(), "pplnd-mcp-upgrade-"));
 	mkdirSync(join(root, "node_modules", "@pplnd", "core"), { recursive: true });
