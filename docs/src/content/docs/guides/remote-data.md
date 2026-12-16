@@ -106,9 +106,9 @@ void loadInvoice("inv-42");
 ```
 
 `match` composes in pipes with the data last. When the state is already in scope — a local, a field,
-a loop variable — `matchValue` dispatches on it directly. Handler returns unify either way: related
-returns reconcile, and unrelated ones widen to their union; in curried `match`, that reconciliation
-needs one handler-return annotation.
+a loop variable — `matchValue` dispatches on it directly. Handlers that return unrelated types widen
+to the union of their returns. A standalone curried mapper, called outside `pipe`, still needs
+annotated parameters and a shared return type unless one handler declares the union return.
 
 ```ts
 const banner = (state: InvoiceState): string =>
@@ -166,7 +166,7 @@ rendering pipeline above stays unchanged.
 
 | Signature                                                                                         | What it does                                                          | Return type                       |
 | :------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------- | :-------------------------------- |
-| `RemoteData.match(cases)`                                                                         | Handles all four states.                                              | The selected callback result.     |
+| `RemoteData.match(cases)`                                                                         | Handles all four states.                                              | The union of the handler returns. |
 | `RemoteData.matchValue(value, cases)`                                                             | Dispatches on a state already in hand, data-first.                    | The union of the handler results. |
 | `RemoteData.is.notAsked(value)` / `is.loading(value)` / `is.failure(value)` / `is.success(value)` | Checks a state.                                                       | Type guard.                       |
 | `RemoteData.getOrElse(fn)`                                                                        | Reads a success value or calls a fallback for every other state.      | Value or fallback result.         |
@@ -174,6 +174,9 @@ rendering pipeline above stays unchanged.
 | `RemoteData.to.Result(onNotReady)`                                                                | Converts success and failure; calls the fallback for idle or loading. | `Ok(value)` or `Err(error)`.      |
 
 ## Failure Behavior and Edge Cases
+
+A `chain` callback that always returns a failure contributes no success value. Its success type is
+`never`.
 
 `recover` handles an existing `Failure`; it does not catch a rejected request. Convert request
 errors to `Failure` at the loading boundary if they should be rendered.

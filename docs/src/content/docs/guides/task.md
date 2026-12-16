@@ -80,7 +80,7 @@ console.log(message);
 `Task.run()` starts the pipeline, and a second `Task.run()` would send both requests again.
 
 When the task is already in scope, `Task.Result.matchValue` dispatches on it directly and wraps the
-unified handler return back into a task.
+union of handler returns back into a task.
 
 ```ts
 const artifactTask = loadArtifact("build-42"); // already in scope — nothing has run
@@ -144,10 +144,10 @@ options.
 
 ### Reading Outcomes
 
-| Signature                                                                                                                | What it does                             | Behavior                                              |
-| :----------------------------------------------------------------------------------------------------------------------- | :--------------------------------------- | :---------------------------------------------------- |
-| `Task.Result.match({ ok, err })` / `Task.Maybe.match({ some, none })` / `Task.Validation.match({ passed, failed })`      | Handles every case at the end of a pipe. | The selected handler's return, wrapped into the task. |
-| `Task.Result.matchValue(task, cases)` / `Task.Maybe.matchValue(task, cases)` / `Task.Validation.matchValue(task, cases)` | Dispatches on a task already in hand.    | The unified handler return, wrapped into the task.    |
+| Signature                                                                                                                | What it does                             | Behavior                                         |
+| :----------------------------------------------------------------------------------------------------------------------- | :--------------------------------------- | :----------------------------------------------- |
+| `Task.Result.match({ ok, err })` / `Task.Maybe.match({ some, none })` / `Task.Validation.match({ passed, failed })`      | Handles every case at the end of a pipe. | The union of handler returns, wrapped in a task. |
+| `Task.Result.matchValue(task, cases)` / `Task.Maybe.matchValue(task, cases)` / `Task.Validation.matchValue(task, cases)` | Dispatches on a task already in hand.    | The union of handler returns, wrapped in a task. |
 
 ### Combining Tasks
 
@@ -175,7 +175,7 @@ options.
 | `Task.repeat({ times, every })`                                     | Runs the task a fixed number of times.                                 | Returns `Task` of a result array.                                               |
 | `Task.poll({ until, every, attempts })`                             | Runs the task until a predicate passes.                                | Returns the last value at the attempt limit.                                    |
 | `Task.Result.poll({ until, every, attempts })`                      | Repeats fallible work until a predicate passes.                        | The first `Err` ends the loop.                                                  |
-| `Task.Result.paginate(load)`                                        | Follows a loader's cursor until a page has no `next`.                  | The first `Err` ends the run; collected pages are dropped.                      |
+| `Task.Result.paginate(load)`                                        | Follows a loader's cursor until `next` is `None`.                      | The first `Err` ends the run; collected pages are dropped.                      |
 | `Task.memoize(task)`                                                | Shares the first execution and its result.                             | Later calls reuse the same deferred value.                                      |
 | `Task.abortable(factory)`                                           | Creates a task with an abort handle.                                   | A new call aborts the previous one.                                             |
 | `Task.withProgress(onProgress)`                                     | Reports `0` before the work and `1` after it settles.                  | Returns a task that reports progress.                                           |
@@ -183,6 +183,18 @@ options.
 | `Task.Result.retry(policy)`                                         | Repeats failed work according to a [`RetryPolicy`](/guides/policies/). | Stops on success, a filtered error, an exhausted budget, or exhausted attempts. |
 
 ## Failure Behavior and Edge Cases
+
+If a `Task.tryCatch` fallback or a `match`, `matchValue`, or `getOrElse` handler returns a promise,
+the next task receives its resolved value. `Task.Result.match`, `Task.Maybe.match`, and
+`Task.Validation.match` widen unrelated handler returns and resolve them in the task, so a sync
+branch beside an async one needs no annotation. A choice between an Ok-only and an Err-only task
+reaches both handlers, and the same holds for a Some-only and a None-only task and for a passed-only
+and a failed-only task. A promise stored inside an `Ok` stays inside that object until you extract
+it.
+
+`Task.assign`, `Task.Result.assign`, and `Task.Maybe.assign` reject a key that may already exist in
+the accumulator at compile time, including a key chosen at runtime, a widened `string`, and the
+string form of a numeric field. Use `map` to replace an existing field.
 
 `Task.Result.struct` starts every field and waits for all of them, even when one returns `Err`
 early. If several fields fail, the first error in field order wins, regardless of completion order.
@@ -198,6 +210,10 @@ const result = await Task.Result.struct({
 })();
 // Err("manifest unavailable")
 ```
+
+A struct whose input is an index-signature record (`Record<string, Task.Result<...>>`,
+`Record<string, Task.Maybe<...>>`, or `Record<string, Task.Validation<...>>`) types every key as
+optional in the output record, because the dictionary does not promise which keys are present.
 
 `Task.Result.allSettled` keeps every outcome, and `Task.Validation.struct` collects every error
 instead of returning one. `Task.Result.all` is stricter: it cancels the tasks that are still running
@@ -224,10 +240,15 @@ results collected so far. `attempts` is a positive integer; `Task.poll` and `Tas
 anything that is not a positive integer as one attempt, and omitting it polls without a limit.
 Aborting either loop stops it before the next run, while the in-flight run still finishes.
 
-`Task.Result.paginate` requests pages sequentially and stops at the first `Err`, so the pages
-already collected are dropped rather than returned beside the error. A run that must resume persists
-the cursor itself, and the caller's signal is the only stop control: a loader whose `next` never
-clears loops until that signal aborts.
+`Task.Result.paginate` calls the loader with `None` for the first page. Each page supplies `items`
+and a required `next: Maybe<Cursor>`. Return `Some(cursor)` to continue, including `Some(0)` or
+`Some("")`, and `None` to finish. Use `Maybe.from.nullable` to convert a nullable cursor from a
+service.
+
+The loader runs sequentially and stops at the first `Err`, so the pages already collected are
+dropped rather than returned beside the error. A run that must resume persists the cursor itself,
+and the caller's signal is the only stop control: a loader whose `next` never clears loops until
+that signal aborts.
 
 `Task.delay` starts the wrapped task as soon as the wait is aborted, passing the aborted signal, so
 the task sees a cancelled signal immediately.

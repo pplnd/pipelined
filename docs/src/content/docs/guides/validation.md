@@ -128,9 +128,9 @@ console.log(registrationResponse({ username: "longusername", email: "alex@exampl
 ```
 
 `match` composes in pipes with the validation last. When the validation is already in scope,
-`matchValue` dispatches on it directly. Handler returns unify either way: related returns reconcile,
-and unrelated ones widen to their union; in curried `match`, that reconciliation needs one
-handler-return annotation.
+`matchValue` dispatches on it directly. Handlers that return unrelated types widen to the union of
+their returns. A standalone curried mapper, called outside `pipe`, still needs annotated parameters
+and a shared return type unless one handler declares the union return.
 
 ```ts
 const verdict = (checked: Validation<FieldError, RegistrationInput>): string =>
@@ -210,7 +210,7 @@ task returns one `Validation` with every failure from the local checks and the l
 
 | Operation                                    | What it does                                          | Return type                           |
 | :------------------------------------------- | :---------------------------------------------------- | :------------------------------------ |
-| `match({ passed, failed })`                  | Handle both cases.                                    | The selected handler's return value.  |
+| `match({ passed, failed })`                  | Handle both cases.                                    | The union of the handler returns.     |
 | `matchValue(validation, { passed, failed })` | Dispatch on a validation already in hand, data-first. | The union of the handler returns.     |
 | `getOrElse(fallback)`                        | Extract success or call a no-argument fallback.       | Passed or fallback value.             |
 | `is.passed(value)` / `is.failed(value)`      | Test and narrow the variant.                          | Boolean type guard.                   |
@@ -232,6 +232,8 @@ field: the input type comes from the validator's parameter and the retained resu
 value.
 
 ## Failure Behavior and Edge Cases
+
+A recovery handler that only replaces errors keeps the original passed value type.
 
 `struct` combines results that JavaScript has already evaluated; it does not schedule work or run
 checks concurrently. An empty record passes with an empty object. Errors retain field enumeration

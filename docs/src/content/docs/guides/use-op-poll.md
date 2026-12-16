@@ -47,17 +47,17 @@ backs off instead of hammering a failing endpoint.
 
 ## Core Operations
 
-| Operation                                | What it does                      | Result                                                   |
-| :--------------------------------------- | :-------------------------------- | :------------------------------------------------------- |
-| `useOpPoll(manager, { every }, ...args)` | Starts the schedule on mount.     | `void` — observe runs via `useOp`.                       |
-| `{ every: Duration }`                    | The repeat interval.              | Non-finite, zero, or negative values schedule no repeat. |
-| changed `every` or args                  | Stops and restarts the schedule.  | New run starts immediately.                              |
-| unmount                                  | Calls the returned stop function. | No further runs.                                         |
+| Operation                                | What it does                      | Result                                                                    |
+| :--------------------------------------- | :-------------------------------- | :------------------------------------------------------------------------ |
+| `useOpPoll(manager, { every }, ...args)` | Starts the schedule on mount.     | `void` — observe runs via `useOp`.                                        |
+| `{ every: Duration }`                    | The repeat interval.              | Non-finite, sub-millisecond, zero, or negative values schedule no repeat. |
+| changed `every` or args                  | Stops and restarts the schedule.  | New run starts immediately.                                               |
+| unmount                                  | Calls the returned stop function. | No further runs.                                                          |
 
 ## Failure Behavior and Edge Cases
 
 The stop function from `manager.poll` is called on unmount and before every restart, so no schedule
-outlives the component and no stale timer survives an interval change. A non-finite, zero, or
-negative `every` schedules no repeat, but the initial run still executes — see the
-[`Op`](/guides/op/) guide for the repeat boundary mechanics and [`Aborted`](/guides/aborted/) for
-how an aborted in-flight run settles.
+outlives the component and no stale timer survives an interval change. A non-finite,
+sub-millisecond, zero, or negative `every` schedules no repeat, but the initial run still executes —
+see the [`Op`](/guides/op/) guide for the repeat boundary mechanics and
+[`Aborted`](/guides/aborted/) for how an aborted in-flight run settles.

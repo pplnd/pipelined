@@ -133,6 +133,10 @@ A plain function `(environment: R) => A` is also a Reader.
 
 ## Failure Behavior and Edge Cases
 
+`assignTo` and `assign` write one field per step. `assign` rejects a key that may already exist on
+the typed accumulator; use `map` to update an existing field. When the key is chosen at runtime,
+check which field exists before reading it.
+
 `Reader` adds no error channel. An exception thrown by a step or a callback escapes to the caller of
 `Reader.run`; return a [`Result`](/guides/result/) or `Task.Result` from the Reader when the failure
 needs a typed channel.

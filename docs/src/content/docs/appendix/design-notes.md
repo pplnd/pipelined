@@ -98,7 +98,7 @@ happens, but not what can happen. `Op` can retry, back off, time out, and cancel
 its options:
 
 ```ts
-import { Duration, Op, RetryPolicy } from "@pplnd/core";
+import { Duration, Op, RetryPolicy, TimeoutPolicy } from "@pplnd/core";
 
 const paymentManager = Op.interpret(submitPaymentOp, {
   strategy: "exclusive",

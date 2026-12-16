@@ -194,6 +194,9 @@ pipe(
 );
 ```
 
+If an object's `toJSON` suppresses its value, the default formatter sends the string
+`[unserializable]` to the logger. The original object continues through the pipeline.
+
 #### Detailed object inspection with tapInspect
 
 For deeply nested objects, `tapLog` might output truncated representations. `tapInspect` formats objects with infinite depth by default using Node's `util.inspect` engine:

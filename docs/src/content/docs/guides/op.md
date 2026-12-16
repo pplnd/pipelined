@@ -81,8 +81,9 @@ The two differ when a call is replaced: the caller receives `OpNil` and the mana
 the newer call.
 
 `match` composes in pipes with the outcome last. When the outcome is already in hand — the awaited
-deferred above, a field on some state object — `matchValue` dispatches on it directly. Handler
-returns unify either way: related returns reconcile, and unrelated ones widen to their union.
+deferred above, a field on some state object — `matchValue` dispatches on it directly. `match`
+requires handlers to share one return type, so give one handler an explicit union annotation when
+they differ; `matchValue` widens unrelated handler returns to their union.
 
 ```ts
 const settled = await current; // the outcome is already in hand
@@ -175,6 +176,8 @@ unless configured otherwise. Retry and timeout are available for every strategy.
 
 ## Failure Behavior and Edge Cases
 
+When `Outcome.recover` translates one error into another, the original success type is preserved.
+
 For restartable work, including a restartable key, cancellation targets the run that owned the slot
 when cancellation began. An abort listener may start another run. That newer run can replace an
 incoming request and remains reachable through the manager.
@@ -197,9 +200,10 @@ discarded it. A dropped call is not a failed request, so render the reasons sepa
 it does not inspect thrown values, and a task that rejects breaks the settlement guarantee and can
 leave the caller's run unsettled.
 
-Retry runs the whole task again and reports `Retrying` to subscribers between attempts. Each retry
-re-invokes the factory passed to `Op.make`, so state captured inside the factory resets per attempt;
-keep per-attempt state inside the returned task. A policy whose `attempts` is not a positive integer
+Retry runs the whole task again and reports `Retrying` to subscribers between attempts.
+`nextRetryIn` is always a `Duration`, with zero for an immediate retry. Each retry re-invokes the
+factory passed to `Op.make`, so state captured inside the factory resets per attempt; keep
+per-attempt state inside the returned task. A policy whose `attempts` is not a positive integer
 means a single attempt, a zero delay skips the wait, `when` filters which errors are retried, and
 `onRetry` runs before each delay. Timeout produces `OpErr` from `onTimeout` and covers the entire
 retry sequence; when the deadline fires, the manager aborts the work's signal.

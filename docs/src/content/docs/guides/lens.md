@@ -95,6 +95,11 @@ pipe(playerWithFade, Optional.get(crossfade)); // Some(300)
 
 ## Failure Behavior and Edge Cases
 
+`from.property` accepts only statically required keys of the structure type. An optional property or
+an index-signature key is rejected; a required property whose type includes `undefined` is still
+accepted. When a key can name fields of different types, a read yields the union of focused values
+while a write must suit every possible field; narrow the key before writing a field-specific value.
+
 A lens assumes its path exists. The built-in property getter has no runtime check, so a composed
 getter throws when a required-typed property holds `null` or `undefined` at runtime. Validate at the
 boundary or use [`Optional`](/guides/optional/) when a segment can be absent.

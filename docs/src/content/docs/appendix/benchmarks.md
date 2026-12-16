@@ -104,7 +104,7 @@ first: about 9 microseconds against 12.
 
 ### Single-pass regex scans
 
-`Str.words` scans for non-whitespace runs with `text.match(/\S+/g) ?? []`. On a 10,000-word
+`Str.words` scans for non-whitespace runs with `text.match(/\S+/gu) ?? []`. On a 10,000-word
 paragraph this takes 176 microseconds; `text.trim().split(/\s+/).filter(Boolean)` allocates a
 trimmed copy, a split array, and a filtered array, and takes 348.
 
@@ -177,7 +177,7 @@ without a benchmark fails the gate until it is measured or listed.
 
 | Module | Benchmarked leaves |
 | :----- | -----------------: |
-| `Arr`  |            21 / 73 |
+| `Arr`  |            22 / 72 |
 | `Rec`  |             9 / 35 |
 | `Dict` |            13 / 40 |
 | `Uniq` |             9 / 24 |

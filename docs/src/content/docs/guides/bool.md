@@ -103,9 +103,12 @@ isEligibleWorkspace({ plan: "team", seatCount: 12 }); // true
 | `Bool.andLazy(check)` / `orLazy(check)`                       | Combines a value with a deferred check. | Boolean; skips the check when the input decides. |
 | `Bool.all(values)` / `any(values)`                            | Checks all or any conditions.           | Boolean; short-circuits in array order.          |
 | `Bool.match({ true, false })`                                 | Runs the handler for the input.         | Selected handler's result.                       |
-| `Bool.is.boolean` / `true` / `false` / `truthy` / `falsy`     | Checks and narrows a value.             | Type guard.                                      |
+| `Bool.is.boolean` / `true` / `false` / `truthy` / `falsy`     | Checks a value.                         | Only boolean and literal checks narrow.          |
 
 ## Failure Behavior and Edge Cases
+
+An empty string, zero and `NaN` all fail `is.truthy`. Both truthiness checks return booleans. Use an
+explicit null check to distinguish missing values from these valid inputs.
 
 `from.string` accepts only `true` or `false` after trimming and lowercasing; `"1"`, `"yes"`, and
 `"on"` return `None`. `from.number` accepts exactly `1` and `0`, so `2` returns `None`.
@@ -119,5 +122,5 @@ that were already evaluated; use the lazy variants when the second check has a c
 effect. A callback passed to `andLazy`, `orLazy`, or `match` is not wrapped in a catch, so an
 exception escapes the pipeline.
 
-Only the selected `match` handler runs. Both handlers must return a type that the caller can use as
-one result type.
+Only the selected `match` handler runs. Handlers that return unrelated types widen to the union of
+their returns.

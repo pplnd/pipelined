@@ -206,7 +206,8 @@ An attempt that returns `Ok` ends the lifetime, so a task that swallows its fail
 healthy and stop the supervisor from restarting it. Report expected failures as `Err`. Under a
 `repeat` policy the lifetime does not end on success at all — it ends on `abort()`, or as `Failed`
 when the restart policy is exhausted; `Stopped("completed")` is only reachable without `repeat` or
-when the repeat policy returns `null` (a non-positive `every`).
+when the repeat policy returns `None` (for example, a non-positive `every`). A delay of
+`Some(Duration.milliseconds(0))` schedules another attempt immediately.
 
 An attempt that fails under `repeat` still routes into the restart policy, and a success resets the
 restart counter — an occasional failure never exhausts `attempts` over a long lifetime.

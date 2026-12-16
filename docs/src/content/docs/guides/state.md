@@ -124,6 +124,10 @@ A function `(state: S) => readonly [A, S]` can also be used directly.
 
 ## Failure Behavior and Edge Cases
 
+`assignTo` and `assign` write one field per step. `assign` rejects a key that may already exist on
+the typed accumulator; use `map` to update an existing field. When the key is chosen at runtime,
+check which field exists before reading it.
+
 `evaluate` and `execute` each run the computation. Calling both separately repeats every step; use
 `run` when both the value and the final state are needed.
 

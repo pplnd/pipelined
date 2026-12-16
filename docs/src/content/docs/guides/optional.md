@@ -100,6 +100,15 @@ pipe(scheduledDelivery, Optional.get(scheduledTimeZone)); // Some("Asia/Yerevan"
 
 ## Failure Behavior and Edge Cases
 
+An array hole has no focus. `Optional.from.index` reads it as `None` and leaves the array unchanged
+on write. An explicit `undefined` occupies a slot and can be replaced.
+
+`Optional.from.property` reads only own properties, so a key resolved through the prototype chain
+reads as `None`.
+
+When a property key is chosen at runtime, a read yields the union of focused values while a write
+must suit every possible field. Narrow the key first for a field-specific write.
+
 `set` and `modify` differ for a missing property. A property setter can create that property, while
 `modify` needs a present value before it calls its callback.
 

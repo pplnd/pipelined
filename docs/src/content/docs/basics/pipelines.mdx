@@ -127,11 +127,11 @@ Every function in `@pplnd/core` places the data value last so configuration and 
 front:
 
 ```ts
-// Data-first: forces wrapper lambdas on every line
+// Extra wrapper lambdas around curried steps
 pipe(
   option,
-  (opt) => Maybe.map(opt, (u) => u.name),
-  (opt) => Maybe.getOrElse(opt, () => "guest"),
+  (opt) => Maybe.map((u: { name: string }) => u.name)(opt),
+  (opt) => Maybe.getOrElse(() => "guest")(opt),
 );
 ```
 

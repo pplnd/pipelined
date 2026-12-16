@@ -74,7 +74,7 @@ const requestIdFrom = (line: string): Maybe<RequestId> =>
   pipe(
     line,
     Str.match(/\breq_[a-z0-9]+\b/),
-    Maybe.map((match) => wrapRequestId(match[0])),
+    Maybe.map((match) => wrapRequestId(match.matches[0])),
   );
 
 requestIdFrom("req_7f3a cache miss"); // Some("req_7f3a")
@@ -90,22 +90,33 @@ The [Brand guide](/guides/brand/) covers the type-level distinction and where va
 | :-------------------------------------------------------------------- | :------------------------------------------------------------ | :------------------------------------------------ |
 | `Str.is.empty` / `is.nonEmpty` / `is.blank`                           | Checks length, non-emptiness, or whitespace-only text.        | Boolean; `is.nonEmpty` narrows to `Str.NonEmpty`. |
 | `Str.includes(substring)` / `startsWith(prefix)` / `endsWith(suffix)` | Checks for a substring anywhere, at the start, or at the end. | Boolean.                                          |
-| `Str.match(pattern)` / `test(pattern)`                                | Extracts match groups or tests a regular expression.          | `Maybe<RegExpMatchArray>` / Boolean.              |
+| `Str.match(pattern)` / `test(pattern)`                                | Extracts match groups or tests a regular expression.          | `Maybe<Str.Match>` / Boolean.                     |
 | `Str.size(text)` / `graphemeSize(text)`                               | Counts UTF-16 code units or grapheme clusters.                | Number.                                           |
 | `Str.NonEmpty.from.string(text)`                                      | Creates a string with at least one code unit.                 | `Maybe<Str.NonEmpty>`.                            |
 
 ### Transforming and Splitting
 
-| Signature                                                                      | What it does                                        | Result                 |
-| :----------------------------------------------------------------------------- | :-------------------------------------------------- | :--------------------- |
-| `Str.trim` / `toLowerCase` / `toUpperCase`                                     | Cleans whitespace or changes case.                  | String.                |
-| `Str.capitalize` / `uncapitalize`                                              | Changes the first character's case.                 | String.                |
-| `Str.replace(pattern, replacement)` / `replaceAll(pattern, replacement)`       | Replaces the first or every occurrence.             | String.                |
-| `Str.slice(start, end?)` / `padStart(length, fill?)` / `padEnd(length, fill?)` | Selects or pads text.                               | String.                |
-| `Str.truncate({ length, suffix? })`                                            | Shortens text and appends a suffix.                 | String.                |
-| `Str.split(separator)` / `lines` / `words`                                     | Splits on a separator, line endings, or whitespace. | Readonly string array. |
+| Signature                                                                      | What it does                                        | Result                                   |
+| :----------------------------------------------------------------------------- | :-------------------------------------------------- | :--------------------------------------- |
+| `Str.trim` / `toLowerCase` / `toUpperCase`                                     | Cleans whitespace or changes case.                  | String.                                  |
+| `Str.capitalize` / `uncapitalize`                                              | Changes the first character's case.                 | String.                                  |
+| `Str.replace(pattern, replacement)` / `replaceAll(pattern, replacement)`       | Replaces the first or every occurrence.             | String.                                  |
+| `Str.slice(start, end?)` / `padStart(length, fill?)` / `padEnd(length, fill?)` | Selects or pads text.                               | String.                                  |
+| `Str.truncate({ length, suffix? })`                                            | Shortens text and appends a suffix.                 | String.                                  |
+| `Str.split(separator)` / `lines` / `words`                                     | Splits on a separator, line endings, or whitespace. | Strings, or `Maybe<string>[]` for regex. |
 
 ## Failure Behavior and Edge Cases
+
+String separators return strings. Regex separators include captures in the output and wrap each part
+and capture in `Maybe`. For example, `Str.split(/(,)|;/u)("a;b")` returns
+`[Some("a"), None, Some("b")]`. A matched empty string is `Some("")`.
+
+`Str.match` returns `None` when the pattern misses. On success, `matches[0]` is the first full
+match. Read numbered captures from `captures` starting at zero and named captures from the `groups`
+map. An unmatched declared group has value `None`. An unknown name is absent from the map. `index`
+holds the start offset and `indices` holds the ranges available with the `d` flag. The first range
+covers the full match. A global search returns all full matches, empty capture collections and
+`None` for both offset fields.
 
 `Str.lines("")` returns `[""]`, not an empty array; filtering with `Str.is.blank` removes the empty
 entry. `Str.words("   ")` returns `[]`. `Str.match` and `Str.test` clone a pattern that carries the

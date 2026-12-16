@@ -147,7 +147,9 @@ it needs retries or a deadline; the signal supplied to that task includes graph 
 One node that accepts either an email or an ID can run with either input. If the dependency itself
 is chosen at runtime, the input must work for every possible choice. Narrow the selection first if
 each node needs a different input. If alternative dependency maps have different keys, the result
-still includes errors from every possible dependency.
+still includes errors from every possible dependency. A dependency record typed as an open
+`Record<string, Graph.AnyNode>` types every alias optional in `deps`, because the dictionary does
+not promise which names are present; declared aliases stay required.
 
 A node error settles the graph with that error. Dependents that have not started are skipped, and
 active nodes receive an aborted signal but must honour it to stop. When the target succeeds, any

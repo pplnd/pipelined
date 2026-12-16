@@ -121,7 +121,7 @@ Managing in-flight request cancellation, debouncing, and retries in UI component
 `Op<I, E, A>` separates the async task definition from its execution policy:
 
 ```ts
-import { Op, Task } from "@pplnd/core";
+import { Duration, Op, RetryPolicy, Task } from "@pplnd/core";
 
 // 1. Define the task once
 const searchApi = Op.make((query: string) =>
@@ -134,7 +134,7 @@ const searchApi = Op.make((query: string) =>
 // 2. Configure execution strategy (cancels previous request on new input)
 const searchRunner = Op.interpret(searchApi, {
   strategy: "restartable",
-  retry: { attempts: 2 },
+  retry: RetryPolicy.constant({ attempts: 2, delay: Duration.milliseconds(500) }),
 });
 ```
 

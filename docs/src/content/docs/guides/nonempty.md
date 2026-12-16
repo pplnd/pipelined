@@ -15,7 +15,7 @@ variant is the same runtime value with a type-level guarantee that at least one 
 - `Arr.NonEmpty<A>` is `readonly [A, ...A[]]`; `Rec`, `Dict`, `Uniq`, and `Str` brand their existing
   collection types.
 - Each module's `NonEmpty.from` converter returns `Some` for a non-empty input and `None` otherwise;
-  `is.nonEmpty` is the type guard.
+  `Arr` also requires both endpoint slots to exist. `is.nonEmpty` is the type guard.
 - Accessors on the variant return items directly instead of `Maybe`; `Arr.NonEmpty.tail` may still
   be empty.
 - The guarantee is not rechecked. It describes the value the guard produced, not a runtime lock.
@@ -85,7 +85,7 @@ remaining pairs. [`Arr`](/guides/arr/) documents the rest of the index and slice
 
 | Signature                                                                                                                                       | What it checks                      | Result                                   |
 | :---------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------- | :--------------------------------------- |
-| `Arr.NonEmpty.from.array(items)` / `Arr.is.nonEmpty(items)`                                                                                     | Array length.                       | `Maybe<Arr.NonEmpty<A>>` / type guard    |
+| `Arr.NonEmpty.from.array(items)` / `Arr.is.nonEmpty(items)`                                                                                     | Both endpoints exist.               | `Maybe<Arr.NonEmpty<A>>` / type guard    |
 | `Rec.NonEmpty.from.record(record)` / `Rec.is.nonEmpty(record)`                                                                                  | Own enumerable keys.                | `Maybe<Rec.NonEmpty<...>>` / type guard  |
 | `Dict.NonEmpty.from.map(map)` / `Dict.is.nonEmpty(map)`                                                                                         | Map size.                           | `Maybe<Dict.NonEmpty<...>>` / type guard |
 | `Uniq.NonEmpty.from.set(set)` / `Uniq.is.nonEmpty(set)`                                                                                         | Set size.                           | `Maybe<Uniq.NonEmpty<A>>` / type guard   |
@@ -116,6 +116,9 @@ A non-empty string can contain only whitespace. `Str.NonEmpty.from.string` check
 The guards do not copy. If a mutable array, map, set, or object is emptied through another reference
 after a successful check, the previously checked value refers to that same empty collection. Keep a
 stable copy when later mutation is possible.
+
+`Arr.is.nonEmpty` and `Arr.NonEmpty.from.array` require an own element at both ends. A sparse array
+with a missing first or last slot fails the check, and interior holes are not scanned.
 
 `Arr.NonEmpty.tail` may return an empty array; only `head` and `last` are guaranteed to return an
 item, and both return the same item for a one-element array. The keyed variants have no first-key

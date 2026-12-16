@@ -94,7 +94,7 @@ identity ends at the conversion: the record has string keys only.
 | `Dict.lookup(key)` / `Dict.has(key)`                                                | Reads a value / tests membership.             | `Maybe` / boolean                      |
 | `Dict.keys` / `values` / `entries` / `size`                                         | Reads contents or the entry count.            | Arrays or a count                      |
 | `Dict.is.empty` / `Dict.is.nonEmpty`                                                | Tests for entries.                            | Boolean; `is.nonEmpty` narrows         |
-| `Dict.to.record(map)`                                                               | Converts a string-keyed map to an object.     | `Record<string, V>`                    |
+| `Dict.to.record(map)`                                                               | Converts a string-keyed map to an object.     | `Rec.Sparse<V, K>`                     |
 
 ### Updating
 
@@ -126,6 +126,11 @@ identity ends at the conversion: the record has string keys only.
 | `Dict.NonEmpty.map` / `mapWithKey` / `reduce` | Transforms or folds values.         | A non-empty map or the final value |
 
 ## Failure Behavior and Edge Cases
+
+`Dict.to.record` returns a `Rec.Sparse` record: only keys present in the map are written, and a
+direct read yields `V | undefined`. `Rec.lookup` returns `None` for an absent key and
+`Some(undefined)` for a key stored with that value. A reusable `mapKeys` transform keeps the value
+type of each map you pass to it.
 
 Map keys follow same-value equality: object keys compare by reference, `NaN` matches `NaN`, and `-0`
 and `0` name the same entry. Looking up an equivalent descriptor requires the same object, or a

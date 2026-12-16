@@ -112,9 +112,9 @@ console.log(configResponse('{"host":"example.com","port":80}'));
 ```
 
 `match` composes in pipes with the data last. When the result is already in scope — a local, a
-field, a loop variable — `matchValue` dispatches on it directly. Handler returns unify either way:
-related returns reconcile, and unrelated ones widen to their union; in curried `match`, that
-reconciliation needs one handler-return annotation.
+field, a loop variable — `matchValue` dispatches on it directly. Handlers that return unrelated
+types widen to the union of their returns. A standalone curried mapper, called outside `pipe`, still
+needs annotated parameters and a shared return type unless one handler declares the union return.
 
 ```ts
 const stored = loadConfig('{"host":"localhost","port":8080}');
@@ -201,7 +201,7 @@ network boundary. When the request needs retries, timeouts, or overlapping calls
 
 | Operation                                    | What it does                                         | Return type                                                  |
 | :------------------------------------------- | :--------------------------------------------------- | :----------------------------------------------------------- |
-| `match({ ok, err })`                         | Handle both cases.                                   | The selected handler's return value.                         |
+| `match({ ok, err })`                         | Handle both cases.                                   | The union of the handler returns.                            |
 | `matchValue(result, { ok, err })`            | Dispatch on a result already in hand, data-first.    | The union of the handler returns.                            |
 | `getOrElse(fallback)`                        | Extract success or call a no-argument fallback.      | Success or fallback value.                                   |
 | `is.ok(result)` / `is.err(result)`           | Test and narrow the variant.                         | Boolean type guard.                                          |
@@ -209,6 +209,13 @@ network boundary. When the request needs retries, timeouts, or overlapping calls
 | `sequence.Maybe(result)`                     | Swap `Result<E, Maybe<A>>` to `Maybe<Result<E, A>>`. | An `Err` becomes `Some(Err)`; `Ok(None)` becomes `None`.     |
 
 ## Failure Behavior and Edge Cases
+
+`assignTo` and `assign` write one field per step. `assign` rejects a key that may already exist on
+the typed accumulator; use `map` to update an existing field. When the key is chosen at runtime,
+check which field exists before reading it.
+
+An `assign` step that always returns `Ok` preserves the existing error type. A `recover` handler
+that only translates errors leaves the original success type intact.
 
 `tryCatch` catches synchronous throws from its operation, including a `JSON.parse` syntax error. It
 also calls `onError` inside the catch path; if that callback throws, the exception escapes. Other

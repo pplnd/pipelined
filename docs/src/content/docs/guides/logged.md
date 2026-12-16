@@ -132,6 +132,9 @@ The `value` and `log` properties can also be read directly.
 
 ## Failure Behavior and Edge Cases
 
+`assignTo` and `assign` write one field per step. When the key is chosen at runtime, check which
+field exists before reading it.
+
 `mapLog` transforms entries present at that point in the pipeline. Entries appended by later `chain`
 or `assign` steps are not transformed retroactively. Apply `mapLog` after those steps when all
 entries need the same formatting.
@@ -158,7 +161,7 @@ const started = pipe(
 // { value: "invoice-42", log: ["Loaded invoice"] }
 ```
 
-`assign` rejects a key that already exists on the accumulator at the type level; use `map` to update
-an existing field. `focus` requires a [`Lens`](/guides/lens/) and appends the log from the focused
+`assign` rejects a key that may already exist on the typed accumulator; use `map` to update an
+existing field. `focus` requires a [`Lens`](/guides/lens/) and appends the log from the focused
 computation after the entries collected so far. None of the callbacks are wrapped in a try/catch: an
 exception raised by `map`, `chain`, `assign`, or `focus` escapes to the caller.

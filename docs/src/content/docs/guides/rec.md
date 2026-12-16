@@ -36,13 +36,13 @@ label per key, with a visible placeholder when neither the locale file nor the d
 ```ts
 import { Maybe, Rec, pipe } from "@pplnd/core";
 
-const defaults: Readonly<Record<string, string>> = {
+const defaults = {
   save: "Save",
   cancel: "Cancel",
   delete: "Delete",
 };
 
-const overrides: Readonly<Record<string, string>> = {
+const overrides = {
   save: "Enregistrer",
   delete: "Supprimer",
 };
@@ -91,7 +91,7 @@ keyed by a parsed descriptor needs.
 | `Rec.lookup(key)`                                      | Reads an own key.                                           | `Maybe`; `Some(undefined)` for a present undefined value |
 | `Rec.keys` / `Rec.values` / `Rec.entries` / `Rec.size` | Reads own enumerable string keys, values, or the key count. | Arrays or a count                                        |
 | `Rec.is.empty` / `Rec.is.nonEmpty`                     | Tests for own enumerable keys.                              | Boolean; `is.nonEmpty` narrows                           |
-| `Rec.from.entries(pairs)`                              | Builds an object from key-value pairs.                      | `Record<string, A>`                                      |
+| `Rec.from.entries(pairs)`                              | Builds an object from key-value pairs.                      | `Rec.Sparse<A>`                                          |
 | `Rec.to.Dict(record)`                                  | Converts to a `ReadonlyMap`.                                | `ReadonlyMap`                                            |
 | `Rec.NonEmpty.from.record(record)`                     | Checks for at least one key.                                | `Maybe<Rec.NonEmpty<...>>`                               |
 
@@ -100,20 +100,20 @@ keyed by a parsed descriptor needs.
 | Signature                                                                                                     | What it does                                               | Result                                  |
 | :------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------- | :-------------------------------------- |
 | `Rec.map(transform)` / `Rec.mapWithKey(transform)`                                                            | Transforms values; the keyed form receives `(key, value)`. | A new object                            |
-| `Rec.filter(predicate)` / `Rec.filterWithKey(predicate)` / `Rec.filterMap(transform)` / `Rec.compact(record)` | Selects values or unwraps `Some`.                          | A new object                            |
-| `Rec.mapKeys(transform)` / `Rec.mapEntries(transform)`                                                        | Transforms keys / entries.                                 | A new object; later collisions win      |
+| `Rec.filter(predicate)` / `Rec.filterWithKey(predicate)` / `Rec.filterMap(transform)` / `Rec.compact(record)` | Selects values or unwraps `Some`.                          | `Rec.Sparse`                            |
+| `Rec.mapKeys(transform)` / `Rec.mapEntries(transform)`                                                        | Transforms keys / entries.                                 | `Rec.Sparse`; later collisions win      |
 | `Rec.pick(...keys)` / `Rec.omit(...keys)`                                                                     | Retains or removes keys.                                   | A new object                            |
 | `Rec.updateIn(path, transform)`                                                                               | Replaces a value at a nested path.                         | A new object with copies along the path |
 
 ### Combining and Running
 
-| Signature                              | What it does                            | Result                                                  |
-| :------------------------------------- | :-------------------------------------- | :------------------------------------------------------ |
-| `Rec.merge(other)`                     | Shallow merge; `other` wins collisions. | A new object                                            |
-| `Rec.mergeWith(combine)`               | Merges with a collision callback.       | Curried or uncurried; the callback receives both values |
-| `Rec.groupBy(keyBy)`                   | Groups array items under string keys.   | `Record<string, readonly A[]>`                          |
-| `Rec.traverse.Maybe/Result(transform)` | Maps each value into a container.       | Stops at the first `None` or `Err`                      |
-| `Rec.sequence.Maybe/Result(record)`    | Combines already-created containers.    | The container around an object                          |
+| Signature                              | What it does                            | Result                                                |
+| :------------------------------------- | :-------------------------------------- | :---------------------------------------------------- |
+| `Rec.merge(other)`                     | Shallow merge; `other` wins collisions. | A new object                                          |
+| `Rec.mergeWith(combine)`               | Merges with a collision callback.       | Curried or uncurried; guaranteed fields stay required |
+| `Rec.groupBy(keyBy)`                   | Groups array items under string keys.   | `Rec.Sparse<readonly A[]>`                            |
+| `Rec.traverse.Maybe/Result(transform)` | Maps each value into a container.       | Stops at the first `None` or `Err`                    |
+| `Rec.sequence.Maybe/Result(record)`    | Combines already-created containers.    | The container around an object                        |
 
 ### Working with Non-Empty Records
 
@@ -126,6 +126,23 @@ keyed by a parsed descriptor needs.
 
 ## Failure Behavior and Edge Cases
 
+Numeric keys appear as strings in `keys` and `entries`. For a union of record shapes, `lookup` can
+read a field present on just one branch and returns `None` when it is absent.
+
+`Rec.Sparse<A>` is a native record with dynamic keys. Grouping, filtering, compacting, remapping
+keys, building from entries, traversing an open record, and merging dynamic records can leave keys
+absent. A direct read has type `A | undefined`; `Rec.lookup` returns `None` for an absent key and
+`Some(undefined)` when the key is present with that value. `Rec.map` and `Rec.filter` visit only
+present entries. On a record with declared keys, `Rec.map`, `Rec.mapWithKey`, and `Rec.traverse`
+keep those keys on success.
+
+`omit("42")` removes the numeric field `42` and skips symbols. `pick` keeps only requested own
+fields. A declared required field stays required, while a key from an open string or numeric
+dictionary stays optional. A runtime list may select just a subset. Likewise, `NonEmpty.singleton`
+writes one key, and `mapEntries` can leave possible output keys absent. `NonEmpty.map` and
+`mapWithKey` keep a literal key required on the result. `NonEmpty.keys`, `values`, and `entries`
+report the key names and payload values even when the key type is a choice of literals.
+
 `lookup` checks own properties, so an inherited property is absent. A present key whose value is
 `undefined` is `Some(undefined)`, which differs from a missing key.
 
@@ -137,15 +154,27 @@ Rec.lookup("missing")({ present: undefined }); // None
 ```
 
 `merge` is a shallow spread. A nested object is shared with the source, and `mergeWith` receives
-only the two colliding values. `mapKeys` and `mapEntries` keep the later entry when two keys
-collide, in enumeration order.
+only the two colliding values. A dynamic overlay keeps a base field required and widens its value
+when an override is possible, while `mergeWith` keeps guaranteed fields required. `mapKeys` and
+`mapEntries` keep the later entry when two keys collide, in enumeration order.
 
 `map`, `filter`, `keys`, `size`, `sequence`, and `compact` use `Object.keys` and `Object.values`, so
 non-enumerable, inherited, and symbol-keyed fields are ignored. An object whose only fields are
 symbol keys is empty for these operations, and `Rec.is.nonEmpty` returns false.
 
 `updateIn` copies each object along the path and copies an array with `slice`. The callback receives
-`undefined` when the leaf key is absent, including on a path that does not exist yet.
+`None` when a parent or the leaf is missing and `Some(value)` for an existing leaf, even when its
+value is `undefined`. The result keeps every unaffected field, and the changed path is typed from
+the callback's return value.
+
+```ts
+import { Maybe, Rec } from "@pplnd/core";
+
+const addVisit = Rec.updateIn(["stats", "visits"], (count: Maybe<number>) =>
+  Maybe.getOrElse(() => 0)(count) + 1
+);
+addVisit({}); // { stats: { visits: 1 } }
+```
 
 `traverse.Maybe` returns `Some({})` for an empty object, and `traverse.Result` returns `Ok({})`;
 there is no missing value to stop on. `sequence` combines values that were already created; a field

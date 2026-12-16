@@ -139,8 +139,9 @@ settles, so the effective interval is at least `every`. `RepeatPolicy.cadence` a
 the lifetime's start and applies `jitter` as a fixed random phase per policy instance. When an
 attempt overruns one or more grid ticks, those ticks are skipped and the next attempt starts at the
 next grid boundary instead of catching up or reusing a consumed boundary. Both factories return
-`null` from `getDelay` when `every` is non-finite or non-positive, which ends the lifetime after the
-first success. A finite `every` is honored at full length, including intervals longer than the
-platform's single-timer limit; the engine chains timers rather than truncating the delay. Aborting a
+`None` from `getDelay` when `every` is non-finite or non-positive, which ends the lifetime after the
+first success. A custom policy can return `Some(Duration.milliseconds(0))` for an immediate repeat.
+A finite `every` is honored at full length, including intervals longer than the platform's
+single-timer limit; the engine chains timers rather than truncating the delay. Aborting a
 [`Supervisor`](/guides/supervisor/) lifetime clears the armed repeat timer immediately — see
 [Aborted](/guides/aborted/) for cooperative cancellation inside the attempt itself.

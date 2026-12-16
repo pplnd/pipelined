@@ -62,11 +62,11 @@ Those are decisions the manager makes, not React: configure an `Op` with a strat
 
 ## Core Operations
 
-| Operation                                  | What it does                               | Result                                           |
-| :----------------------------------------- | :----------------------------------------- | :----------------------------------------------- |
-| `useLoad(task, { deps? , keepPrevious? })` | Runs the task on mount and on deps change. | `{ state: RemoteData<E, A>, reload }`.           |
-| `state`                                    | The four-variant lifecycle.                | `RemoteData.matchValue` in render.               |
-| `reload()`                                 | Restarts with a fresh signal.              | Does not touch deps; keeps `Success` by default. |
+| Operation                                  | What it does                               | Result                                             |
+| :----------------------------------------- | :----------------------------------------- | :------------------------------------------------- |
+| `useLoad(task, { deps? , keepPrevious? })` | Runs the task on mount and on deps change. | `{ state: RemoteData<E, A>, reload }`.             |
+| `state`                                    | The four-variant lifecycle.                | `RemoteData.matchValue` in render.                 |
+| `reload()`                                 | Restarts with a fresh signal.              | Does not touch deps; keeps `Success` or `Failure`. |
 
 ## Failure Behavior and Edge Cases
 

@@ -88,9 +88,9 @@ The parser chooses the variant from the value. The transformations then act on w
 exist, and `match` is the only place that has to handle all three shapes.
 
 `match` composes in pipes with the data last. When the these is already in scope, `matchValue`
-dispatches on it directly. Handler returns unify either way: related returns reconcile, and
-unrelated ones widen to their union; in curried `match`, that reconciliation needs one
-handler-return annotation.
+dispatches on it directly. Handlers that return unrelated types widen to the union of their returns.
+A standalone curried mapper, called outside `pipe`, still needs annotated parameters and a shared
+return type unless one handler declares the union return.
 
 ```ts
 const headline = These.matchValue(parseReading("48"), {
@@ -155,7 +155,7 @@ or failure semantics of its own.
 
 | Signature                                                       | What it does                                       | Return type                                |
 | :-------------------------------------------------------------- | :------------------------------------------------- | :----------------------------------------- |
-| `These.match(cases)`                                            | Handles `first`, `second`, and `both`.             | The selected callback result.              |
+| `These.match(cases)`                                            | Handles `first`, `second`, and `both`.             | The union of the handler returns.          |
 | `These.matchValue(value, cases)`                                | Dispatches on a these already in hand, data-first. | The union of the handler results.          |
 | `These.is.first(value)` / `is.second(value)` / `is.both(value)` | Checks the exact variant.                          | Type guard.                                |
 | `These.hasFirst(value)` / `hasSecond(value)`                    | Checks for a side, including `Both`.               | Type guard.                                |

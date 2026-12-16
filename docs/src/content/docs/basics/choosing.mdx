@@ -21,7 +21,7 @@ why the neighbours are a worse fit.
 | Which phase is this request in? | [`RemoteData`](/guides/remote-data/) | Not asked, loading, failed, or succeeded as one state. |
 | What decisions produced this value? | [`Logged`](/guides/logged/) | Pairs a result with the steps that led to it. |
 
-`Result`, `Validation`, `These`, and `RemoteData` all convert into one another. Convert at the
+`Result`, `Validation`, and `RemoteData` all convert into one another. Convert at the
 boundary where the requirement changes, not in the middle of a pipeline:
 `Result.to.Validation`, `Validation.from.Result`, `RemoteData.from.Result`.
 

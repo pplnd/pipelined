@@ -20,6 +20,15 @@ code has no way to say that a URL might be missing.
 - `None` carries no reason. A variable that is missing and a value that failed to parse become the
   same variant.
 
+Use `Maybe` when an operation discovers whether something exists, or when a callback must decide
+what to do if it is missing. For example, [`Rec.lookup`](/guides/rec/) returns `None` for a missing
+key and `Some(undefined)` for an own key explicitly set to `undefined`. `Maybe.from.nullable`
+deliberately treats both `null` and `undefined` as absent. Values such as `0`, `false` and `""` stay
+present.
+
+Native records keep optional keys. Use `Maybe.to.undefined` or `Maybe.to.nullable` when passing an
+optional value to code that expects a native sentinel.
+
 Reach for `Maybe` when the only fact the caller needs is whether a value exists.
 [`Result`](/guides/result/) carries the reason a step failed, keeping a missing count
 distinguishable from a count that failed to parse. The [choosing guide](/basics/choosing/) compares
@@ -258,7 +267,7 @@ later dependent check can then use [`Result.chain`](/guides/result/) without re-
 
 | Signature                                           | What it does                                                      | Return type                                     |
 | :-------------------------------------------------- | :---------------------------------------------------------------- | :---------------------------------------------- |
-| `Maybe.match({ some, none })`                       | Handles both startup outcomes at the process boundary.            | The shared return type of the two handlers.     |
+| `Maybe.match({ some, none })`                       | Handles both startup outcomes at the process boundary.            | The union of the handler returns.               |
 | `Maybe.matchValue(maybe, { some, none })`           | Dispatches on a maybe already in hand, data-first.                | The union of the handler returns.               |
 | `Maybe.getOrElse(fallback)`                         | Extracts a setting or supplies a plain fallback.                  | `A` or the fallback type; the fallback is lazy. |
 | `Maybe.is.some(maybe)` / `Maybe.is.none(maybe)`     | Narrows a value for an imperative integration point.              | A TypeScript type guard.                        |
@@ -266,6 +275,13 @@ later dependent check can then use [`Result.chain`](/guides/result/) without re-
 | `Maybe.to.Result(onNone)` / `to.Validation(onNone)` | Attaches an error value when absence crosses a stricter boundary. | `Result(E, A)` or `Validation(E, A)`.           |
 
 ## Failure Behavior and Edge Cases
+
+`assignTo` and `assign` write one field per step. `assign` rejects a key that may already exist on
+the typed accumulator; use `map` to update an existing field. When the key is chosen at runtime,
+check which field exists before reading it.
+
+Converting a known failure with `from.Result` or `from.Validation` yields `Maybe<never>`. There is
+no present value to extract.
 
 A `None` says only that the configuration value is unavailable or unacceptable. The example treats a
 missing variable, blank text, malformed URL, non-decimal integer, and excessive limit alike. That is

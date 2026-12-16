@@ -83,7 +83,9 @@ Both `pencil` entries share one queued key and one map lookup. The second `penci
 same batch as the first, and the missing id is reported without failing the batch.
 
 Inside a callback over several outcomes, the value is already in hand — `matchValue` dispatches on
-it directly and drops the pipe.
+it directly and drops the pipe. Handlers that return unrelated types widen to the union of their
+returns in either form. A standalone curried mapper, called outside `pipe`, still needs annotated
+parameters and a shared return type unless one handler declares the union return.
 
 ```ts
 const labels = outcomes.map((outcome) =>
@@ -145,7 +147,7 @@ a timer. `keyBy` groups structurally equal object keys.
 
 | Signature                                                   | What it does                                  | Result                               |
 | :---------------------------------------------------------- | :-------------------------------------------- | :----------------------------------- |
-| `Batcher.Outcome.match({ ok, missing, err })`               | Handles all three outcomes.                   | The selected handler's result        |
+| `Batcher.Outcome.match({ ok, missing, err })`               | Handles all three outcomes.                   | The union of the handler results     |
 | `Batcher.Outcome.matchValue(outcome, { ok, missing, err })` | Dispatches on an outcome in hand, data-first. | The union of the handler results     |
 | `Batcher.Outcome.is.ok` / `err` / `missing`                 | Checks the outcome kind.                      | Type guard                           |
 | `Batcher.Outcome.make.ok` / `err` / `missing`               | Creates an outcome.                           | The selected variant                 |

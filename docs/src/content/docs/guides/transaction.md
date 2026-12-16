@@ -185,8 +185,17 @@ undo failed. Attaching a second time replaces the hooks.
 `make` checks that step IDs are unique and that each dependency is the same step object supplied
 earlier in the sequence. The same earlier step can appear under multiple dependency names. Literal
 step IDs catch ordering errors in TypeScript; dynamic or broadly typed references are checked when
-the transaction is constructed. An `undefined` dependency entry is treated as absent, and its value
-is `undefined` in the step callback. Apply `Task.Result.retry(policy)` or
+the transaction is constructed. A required dependency supplies its output directly. Declare an
+optional dependency with `Maybe.make.some(step)` or `Maybe.make.none()`. Both the step and its undo
+callback receive `Some(output)` or `None` under that alias. A present step must still precede its
+consumer. A conditionally omitted alias stays optional in the dependency record, and a dependency
+record typed as an open `Record<string, Transaction.Step>` types every alias optional.
+
+A step whose id is typed as plain `string` instead of a literal adds no fixed output key to the
+run's result record; literal-id steps keep their own output types, and the record also includes an
+optional string-keyed entry for the dynamic id.
+
+Apply `Task.Result.retry(policy)` or
 `Task.Result.timeout(TimeoutPolicy.after({ duration, onTimeout }))` to the task a step returns when
 the work needs retries or a deadline; a wrapper such as `Task.Result.timeout` can pass a derived
 signal to the work.

@@ -124,4 +124,4 @@ boundary when the result must be finite.
 `range` returns an empty array for a non-finite bound or step, a nonpositive step, or a start above
 the end. The last value never exceeds `to` when the step does not land on it, and `range(3, 3)`
 returns `[3]`. `format` returns `None` for `NaN` and infinities; invalid `Intl.NumberFormat` options
-still throw at construction time.
+throw when the formatter is built for the first finite value.
