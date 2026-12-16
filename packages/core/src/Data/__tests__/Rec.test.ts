@@ -465,7 +465,7 @@ test("compact: returns empty record for empty input", () => {
 });
 
 test("prototype: safely handles proto keys without prototype pollution", () => {
-	const input = JSON.parse('{"__proto__": {"polluted": true}}');
+	const input: Record<string, unknown> = JSON.parse('{"__proto__": {"polluted": true}}');
 	const mapped = pipe(input, Rec.mapKeys((k) => k));
 
 	expect(Object.keys(mapped)).toStrictEqual(["__proto__"]);
@@ -513,7 +513,7 @@ test("prototype: safely handles proto keys without prototype pollution", () => {
 
 	expect(traversedMaybe.kind).toBe("Some");
 
-	const resultInput: Record<string, any> = {};
+	const resultInput: Record<string, Result<never, number>> = {};
 	Object.defineProperty(resultInput, "__proto__", {
 		value: { kind: "Ok", value: 1 },
 		enumerable: true,
@@ -564,27 +564,33 @@ test("mapEntries: returns empty record for empty input", () => {
 
 test("updateIn: immutably updates deep nested record paths", () => {
 	const data = { user: { profile: { age: 30 } } };
-	const res = pipe(data, Rec.updateIn(["user", "profile", "age"], (n: number) => n + 1));
+	const res = pipe(
+		data,
+		Rec.updateIn(["user", "profile", "age"], (age: Maybe<number>) => Maybe.getOrElse(() => 0)(age) + 1),
+	);
 
 	expect(res).toStrictEqual({ user: { profile: { age: 31 } } });
 	expect(data.user.profile.age).toBe(30); // immutability preserved
 });
 
 test("updateIn: creates missing intermediate objects when path does not exist", () => {
-	const res = pipe({}, Rec.updateIn(["a", "b", "c"], (val: number | undefined) => (val ?? 0) + 1));
+	const res = pipe({}, Rec.updateIn(["a", "b", "c"], (val: Maybe<number>) => Maybe.getOrElse(() => 0)(val) + 1));
 
 	expect(res).toStrictEqual({ a: { b: { c: 1 } } });
 });
 
 test("updateIn: ignores inherited keys and creates an own property", () => {
-	const res = pipe({}, Rec.updateIn(["toString"], (value: unknown) => (value === undefined ? "own" : "inherited")));
+	const res = pipe({}, Rec.updateIn(["toString"], (value) => (Maybe.is.none(value) ? "own" : "inherited")));
 
 	expect(Object.hasOwn(res, "toString")).toBe(true);
 	expect(res).toStrictEqual({ toString: "own" });
 });
 
 test("updateIn: preserves nested arrays instead of converting them to plain objects", () => {
-	const res = pipe({ items: ["a", "b"] }, Rec.updateIn(["items", "0"], (value) => String(value).toUpperCase()));
+	const res = pipe(
+		{ items: ["a", "b"] },
+		Rec.updateIn(["items", "0"], (value: Maybe<string>) => Maybe.getOrElse(() => "")(value).toUpperCase()),
+	);
 
 	expect(res).toStrictEqual({ items: ["A", "b"] });
 });
@@ -636,8 +642,8 @@ test("pipe: composes pick then merge", () => {
 test("groupBy: groups items by key function", () => {
 	const result = pipe([1, 2, 3, 4, 5], Rec.groupBy((n) => n % 2 === 0 ? "even" : "odd"));
 
-	expect([...result["odd"]]).toStrictEqual([1, 3, 5]);
-	expect([...result["even"]]).toStrictEqual([2, 4]);
+	expect(result["odd"]).toStrictEqual([1, 3, 5]);
+	expect(result["even"]).toStrictEqual([2, 4]);
 });
 
 test("groupBy: returns empty record for empty array", () => {
@@ -647,22 +653,22 @@ test("groupBy: returns empty record for empty array", () => {
 test("groupBy: groups all elements when mapped to same key", () => {
 	const result = pipe([1, 2, 3], Rec.groupBy(() => "all"));
 
-	expect([...result["all"]]).toStrictEqual([1, 2, 3]);
+	expect(result["all"]).toStrictEqual([1, 2, 3]);
 });
 
 test("groupBy: creates individual groups when elements map to unique keys", () => {
 	const result = pipe([1, 2, 3], Rec.groupBy((n) => String(n)));
 
 	expect(Object.keys(result)).toHaveLength(3);
-	expect([...result["1"]]).toStrictEqual([1]);
+	expect(result["1"]).toStrictEqual([1]);
 });
 
 test("groupBy: preserves insertion order within each group", () => {
 	const items = ["banana", "avocado", "blueberry", "apricot"];
 	const result = pipe(items, Rec.groupBy((s) => s[0]));
 
-	expect([...result["b"]]).toStrictEqual(["banana", "blueberry"]);
-	expect([...result["a"]]).toStrictEqual(["avocado", "apricot"]);
+	expect(result["b"]).toStrictEqual(["banana", "blueberry"]);
+	expect(result["a"]).toStrictEqual(["avocado", "apricot"]);
 });
 
 // =============================================================================
@@ -841,7 +847,7 @@ test("map: returns standard Record when called on NonEmpty", () => {
 
 	expect(mapped).toStrictEqual({ x: 10 });
 
-	expectTypeOf(mapped).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(mapped).toEqualTypeOf<{ readonly x: number; }>();
 });
 
 test("mapWithKey: returns standard Record when called on NonEmpty", () => {
@@ -850,7 +856,7 @@ test("mapWithKey: returns standard Record when called on NonEmpty", () => {
 
 	expect(mapped).toStrictEqual({ x: "x:5" });
 
-	expectTypeOf(mapped).toEqualTypeOf<Readonly<Record<string, string>>>();
+	expectTypeOf(mapped).toEqualTypeOf<{ readonly x: string; }>();
 });
 
 test("NonEmpty.map: maps values and preserves NonEmpty type", () => {
@@ -911,4 +917,50 @@ test("compact: ignores symbol-keyed entries", () => {
 
 	expect(compacted).toStrictEqual({});
 	expect(Object.getOwnPropertySymbols(compacted)).toStrictEqual([]);
+});
+
+test("enumeration: sequenced numeric fields use string keys and retain their values", () => {
+	const prices = Rec.sequence.Result({ default: Result.make.ok("standard"), 42: Result.make.ok(15) });
+	if (prices.kind === "Err") { throw new Error("Expected prices"); }
+
+	expect(Rec.keys(prices.value)).toStrictEqual(["42", "default"]);
+	expect(Rec.entries(prices.value)).toStrictEqual([["42", 15], ["default", "standard"]]);
+	expect(Rec.values(prices.value)).toStrictEqual([15, "standard"]);
+	expect(Rec.lookup("42")(prices.value)).toStrictEqual(Maybe.make.some(15));
+});
+
+test("selection: only the chosen keys exist", () => {
+	expect(Rec.pick("office")({ home: 1, office: 2 })).toStrictEqual({ office: 2 });
+	expect(Rec.NonEmpty.singleton("office", 2)).toStrictEqual({ office: 2 });
+	expect(Rec.mapEntries((key: string, v: number) => [v > 0 ? "debit" : "credit", v])({ cost: 1 })).toStrictEqual({
+		debit: 1,
+	});
+});
+
+test("pick: preserve only the selected own string keys", () => {
+	expect(Rec.pick("failed")(Rec.groupBy(String)(["ok"]))).toStrictEqual({});
+	expect(Rec.omit("42")({ 42: 1, keep: true, [Symbol("secret")]: 1 })).toStrictEqual({ keep: true });
+});
+
+test("updateIn: missing parents and stored falsy leaves are distinct", () => {
+	const wrap = Rec.updateIn(["user", "value"], (value: Maybe<unknown>) => value);
+
+	expect(wrap({})).toStrictEqual({ user: { value: Maybe.make.none() } });
+
+	for (const value of [undefined, null, 0, false, ""]) {
+		expect(wrap({ user: { value } })).toStrictEqual({ user: { value: Maybe.make.some(value) } });
+	}
+});
+
+test("lookup: an explicitly stored undefined is a present entry", () => {
+	const counts = { ...Rec.from.entries([["x", 1]]), b: undefined };
+
+	expect(Rec.lookup("b")(counts)).toStrictEqual(Maybe.make.some(undefined));
+	expect(Rec.values(counts)).toStrictEqual([1, undefined]);
+});
+
+test("to.Dict: a generated dictionary keeps present values", () => {
+	const dict = Rec.to.Dict(Rec.from.entries([["x", 1]]));
+
+	expect([...dict.entries()]).toStrictEqual([["x", 1]]);
 });

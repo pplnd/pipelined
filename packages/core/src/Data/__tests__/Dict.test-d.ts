@@ -2,6 +2,7 @@ import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Maybe } from "../../Core/Maybe.ts";
 import { Dict } from "../Dict.ts";
+import { Rec } from "../Rec.ts";
 
 test("is: guards empty and non-empty dictionaries", () => {
 	const d = Dict.from.entries([["a", 1]]);
@@ -36,7 +37,7 @@ test("empty, singleton, from, to: constructs and converts dictionaries", () => {
 
 	const toRec = Dict.to.record(fromRec);
 
-	expectTypeOf(toRec).toEqualTypeOf<Readonly<Record<"a", number>>>();
+	expectTypeOf(toRec.a).toEqualTypeOf<number | undefined>();
 });
 
 test("has & lookup: checks existence and extracts value as Maybe", () => {
@@ -214,4 +215,21 @@ test("union widening: lookup and map algebra accept supertype maps", () => {
 test("absent channels: empty nullable and compact inputs default to never", () => {
 	expectTypeOf(Dict.from.nullable(null)).toEqualTypeOf<Maybe<ReadonlyMap<never, never>>>();
 	expectTypeOf(Dict.compact(new Map<never, never>())).toEqualTypeOf<ReadonlyMap<never, never>>();
+});
+
+test("mapKeys: a reusable key transform preserves each dictionary's values", () => {
+	const rename = Dict.mapKeys((code: string) => code.toUpperCase());
+
+	expectTypeOf(rename(new Map([["cost", 12]]))).toEqualTypeOf<ReadonlyMap<string, number>>();
+	expectTypeOf(rename(new Map([["name", "tea"]]))).toEqualTypeOf<ReadonlyMap<string, string>>();
+
+	const contact = Dict.to.record(new Map<"office" | "home", string>([["office", "work"]]));
+
+	expectTypeOf(contact.home).toEqualTypeOf<string | undefined>();
+});
+
+test("to.record: generated dictionaries compose through present-entry pipelines", () => {
+	const mapped = pipe(Dict.to.record(Dict.from.entries([["a", 1]] as const)), Rec.map((n) => n * 2));
+
+	expectTypeOf(mapped.a).toEqualTypeOf<number | undefined>();
 });

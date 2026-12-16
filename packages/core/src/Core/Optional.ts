@@ -6,9 +6,9 @@ import { Maybe } from "./Maybe.ts";
  * may not be present, providing a composable way to safely read, overwrite, and immutably
  * transform nested nullable data.
  *
- * Reads return `Maybe<A>`. Property focuses write through broken paths, creating the missing
- * key; indexed focuses leave the structure unchanged when the index is out of bounds, and
- * `modify` preserves a structure whose path is broken.
+ * Reads return `Maybe<A>`. Property focuses check for an own key and write through broken paths,
+ * creating the missing key; indexed focuses leave the structure unchanged when the slot is a
+ * hole or the index is out of bounds, and `modify` preserves a structure whose path is broken.
  *
  * Compose with other Optionals via `andThen`, or with a Lens via `andThenLens`.
  *
@@ -36,20 +36,27 @@ const makeAccessors = <S, A>(
 	set: (value: A) => (structure: S) => S,
 ): Optional<S, A> => ({ get, set });
 
-const makeProperty = <S>() => <K extends keyof S>(key: K): Optional<S, NonNullable<S[K]>> =>
-	makeAccessors((structure) => {
+// One property is selected at runtime. Writes must be valid for every possible selection.
+type Property<S, K extends keyof S> = K extends unknown ? Optional<S, NonNullable<S[K]>> : never;
+const makeProperty = <S>() => <K extends keyof S>(key: K) =>
+	makeAccessors<S, NonNullable<S[K]>>((structure) => {
+		if (!Object.hasOwn(structure as object, key)) { return Maybe.make.none(); }
 		const val = structure[key];
 		return val !== null && val !== undefined ? Maybe.make.some(val as NonNullable<S[K]>) : Maybe.make.none();
-	}, (value) => (structure) => ({ ...structure, [key]: value } as S));
+	}, (value) => (structure) => ({ ...structure, [key]: value } as S)) as Property<S, K>;
+
+type ReadOnlyOptional = { readonly get: (structure: never) => Maybe<unknown>; };
+type OptionalStructure<L> = L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never;
+type OptionalValue<L> = L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never;
 
 const makeIndex = <A>(index: number): Optional<readonly A[], A> =>
 	makeAccessors<readonly A[], A>(
 		(items) =>
-			Number.isInteger(index) && index >= 0 && index < items.length
+			Number.isInteger(index) && index >= 0 && index < items.length && Object.hasOwn(items, index)
 				? Maybe.make.some(items[index] as A)
 				: Maybe.make.none(),
 		(value) => (items) => {
-			if (!Number.isInteger(index) || index < 0 || index >= items.length) { return items; }
+			if (!Number.isInteger(index) || index < 0 || index >= items.length || !Object.hasOwn(items, index)) { return items; }
 			if (Object.is(items[index], value)) { return items; }
 			const copy = items.slice();
 			copy[index] = value;
@@ -83,7 +90,10 @@ export const Optional = {
 		accessors: makeAccessors,
 
 		/**
-		 * Creates an Optional that focuses on an optional or nullable property of an object.
+		 * Creates an Optional that focuses on an optional or nullable own property of an object.
+		 * A key inherited through the prototype chain reads as None; the setter writes an own property
+		 * when one is missing. For a choice of keys, reads yield the union of focused values and a
+		 * write must be valid for every possible property.
 		 * Call with the structure type first, then the key.
 		 *
 		 * @see {@link Optional.from.accessors} to construct an Optional from custom getter and setter functions.
@@ -99,7 +109,7 @@ export const Optional = {
 
 		/**
 		 * Creates an Optional that focuses on an element at a given index in an array.
-		 * Returns None when the index is out of bounds; set is a no-op when out of bounds.
+		 * A hole or an out-of-bounds index reads as None and makes set a no-op.
 		 *
 		 * @see {@link Optional.from.property} to focus on an object property.
 		 * @see {@link Optional.from.accessors} to construct an Optional from custom getter and setter functions.
@@ -132,11 +142,12 @@ export const Optional = {
 	 * pipe(profile, Optional.get(bioOptional)); // Some("Platform engineer")
 	 * ```
 	 */
-	get: <S, A>(opt: Optional<S, A>) => (structure: S): Maybe<A> => opt.get(structure),
+	get: <L extends ReadOnlyOptional>(opt: L) => (structure: OptionalStructure<L>): Maybe<OptionalValue<L>> =>
+		(opt as unknown as { readonly get: (structure: OptionalStructure<L>) => Maybe<OptionalValue<L>>; }).get(structure),
 
 	/**
 	 * Replaces the focused value within a structure.
-	 * For indexed focuses, this is a no-op when the index is out of bounds.
+	 * For indexed focuses, this is a no-op when the index is out of bounds or the slot is a hole.
 	 *
 	 * @see {@link Optional.get} to extract the focused value as a Maybe.
 	 * @see {@link Optional.modify} to transform the focused value if present.
@@ -195,10 +206,14 @@ export const Optional = {
 	 * // "No bio provided"
 	 * ```
 	 */
-	getOrElse: <S, A>(opt: Optional<S, A>) => <B>(fallback: () => B) => (structure: S): A | B => {
-		const target = opt.get(structure);
-		return target.kind === "Some" ? target.value : fallback();
-	},
+	getOrElse:
+		<L extends ReadOnlyOptional>(opt: L) =>
+		<B>(fallback: () => B) =>
+		(structure: OptionalStructure<L>): OptionalValue<L> | B => {
+			const target = (opt as unknown as { readonly get: (structure: OptionalStructure<L>) => Maybe<OptionalValue<L>>; })
+				.get(structure);
+			return target.kind === "Some" ? target.value : fallback();
+		},
 
 	/**
 	 * Pattern matches on an Optional focus using a named-case object.
@@ -221,10 +236,14 @@ export const Optional = {
 	 * ); // "Bio: Staff engineer"
 	 * ```
 	 */
-	match: <S, A>(opt: Optional<S, A>) => <B>(cases: { none: () => B; some: (value: A) => B; }) => (structure: S): B => {
-		const target = opt.get(structure);
-		return target.kind === "Some" ? cases.some(target.value) : cases.none();
-	},
+	match:
+		<L extends ReadOnlyOptional>(opt: L) =>
+		<B>(cases: { none: () => B; some: (value: OptionalValue<L>) => B; }) =>
+		(structure: OptionalStructure<L>): B => {
+			const target = (opt as unknown as { readonly get: (structure: OptionalStructure<L>) => Maybe<OptionalValue<L>>; })
+				.get(structure);
+			return target.kind === "Some" ? cases.some(target.value) : cases.none();
+		},
 
 	/**
 	 * Composes two optionals sequentially, yielding None if either segment is absent.

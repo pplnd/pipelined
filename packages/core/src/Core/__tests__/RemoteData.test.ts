@@ -1,6 +1,7 @@
 import { constFalseBool, constTruthyBool } from "#test-utils";
 import { expect, expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
+import { Duration } from "../../Types/Duration.ts";
 import { Maybe } from "../Maybe.ts";
 import { RemoteData } from "../RemoteData.ts";
 import { Result } from "../Result.ts";
@@ -157,12 +158,12 @@ test("chain: supports error union widening", () => {
 });
 
 test("chain: infers exact error union without collapsing to unknown", () => {
-	const step1 = RemoteData.make.failure("ERR_A" as const);
-	const step2 = (_: unknown) => RemoteData.make.failure("ERR_B" as const);
+	const step1 = RemoteData.make.failure("ERR_A");
+	const step2 = (_: unknown) => RemoteData.make.failure("ERR_B");
 
 	const res = pipe(step1, RemoteData.chain(step2));
 
-	expectTypeOf(res).toEqualTypeOf<RemoteData<"ERR_A" | "ERR_B", unknown>>();
+	expectTypeOf(res).toEqualTypeOf<RemoteData<"ERR_A" | "ERR_B", never>>();
 
 	expect(res).toStrictEqual({ kind: "Failure", error: "ERR_A" });
 });
@@ -672,9 +673,9 @@ test("from.OpState: maps every manager state to the matching UI state", () => {
 	expect(RemoteData.from.OpState({ kind: "Idle" })).toStrictEqual({ kind: "NotAsked" });
 	expect(RemoteData.from.OpState({ kind: "Pending" })).toStrictEqual({ kind: "Loading" });
 	expect(RemoteData.from.OpState({ kind: "Queued", position: 2 })).toStrictEqual({ kind: "Loading" });
-	expect(RemoteData.from.OpState({ kind: "Retrying", attempt: 1, lastError: "boom" })).toStrictEqual({
-		kind: "Loading",
-	});
+	expect(
+		RemoteData.from.OpState({ kind: "Retrying", attempt: 1, lastError: "boom", nextRetryIn: Duration.milliseconds(0) }),
+	).toStrictEqual({ kind: "Loading" });
 	expect(RemoteData.from.OpState({ kind: "OpOk", value: 42 })).toStrictEqual({ kind: "Success", value: 42 });
 	expect(RemoteData.from.OpState({ kind: "OpErr", error: "failed" })).toStrictEqual({
 		kind: "Failure",

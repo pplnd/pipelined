@@ -1,9 +1,10 @@
 import {
 	type AssignedField,
 	type Awaitable,
-	type KeysOfUnion,
+	type FreshKey,
 	type MatchHandlerReturn,
 	type TaskValue,
+	type WidenedReturn,
 } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { isBudgetExhausted, normalizeBudgetMs } from "../internal/RetryBudget.ts";
@@ -31,8 +32,12 @@ type TaskValueOf<T> = ResultOkOf<TaskValue<T>>;
 type TaskFieldsOf<T> = T extends object ? T[keyof T] : never;
 export type TaskStructOutput<T> = T extends unknown
 	? StructSimplify<
-		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskValueOf<T[K]>; }
-		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskValueOf<NonNullable<T[K]>>; }
+		& { [K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K]: TaskValueOf<T[K]>; }
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
+			]?: TaskValueOf<NonNullable<T[K]>>;
+		}
 	>
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
@@ -64,14 +69,25 @@ const chainTaskResult =
 		)(task);
 
 const matchTaskResultCases =
-	<E, A, B>(cases: { err: (error: E) => B; ok: (value: A) => B; }) => (task: Task.Result<E, A>): Task<B> =>
+	<E, A, B>(cases: { err: (error: E) => B; ok: (value: A) => B; }) => (task: Task.Result<E, A>): Task<Awaited<B>> =>
 		Task.map(CoreResult.match<E, A, B>(cases))(task);
 
 type MatchTaskResultCases<E, A> = { err: (error: E) => unknown; ok: (value: A) => unknown; };
 
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between an Ok-only and an Err-only task — infer each handler on its own and
+// widen to the union of their resolved returns. The channels come from the whole input task.
+// Each handler return is inferred on its own and resolved, so a sync branch beside an async one
+// widens to their union. The channels come from the whole input task, so a choice between an
+// Ok-only and an Err-only task reaches both handlers instead of handing one of them `never`.
+// The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchTaskResult<S extends Task.Result<unknown, unknown>, B1, B2>(
+	cases: { err: (error: TaskErrOf<S>) => B1; ok: (value: TaskValueOf<S>) => B2; },
+): (task: S) => Task<Awaited<WidenedReturn<B1, B2>>>;
 function matchTaskResult<E, A, B>(
 	cases: { err: (error: E) => B; ok: (value: A) => B; },
-): (task: Task.Result<E, A>) => Task<B>;
+): (task: Task.Result<E, A>) => Task<Awaited<B>>;
 function matchTaskResult(cases: any): any {
 	return matchTaskResultCases(cases);
 }
@@ -79,7 +95,7 @@ function matchTaskResult(cases: any): any {
 function matchValueTaskResult<E, A, const Cases extends MatchTaskResultCases<E, A>>(
 	task: Task.Result<E, A>,
 	cases: Cases,
-): Task<MatchHandlerReturn<Cases>>;
+): Task<Awaited<MatchHandlerReturn<Cases>>>;
 function matchValueTaskResult(task: Task.Result<any, any>, cases: any): any {
 	return matchTaskResultCases(cases)(task);
 }
@@ -269,11 +285,11 @@ export const TaskResult = {
 
 	/**
 	 * Pattern matches on a Task.Result, returning a Task of the result.
+	 * Promise-returning handlers yield their resolved values.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Handlers that return unrelated types widen to the union of
+	 * their returns, so a sync branch beside an async one needs no annotation.
 	 *
 	 * @see {@link Task.Result.matchValue} to dispatch on a Task directly and return the union of
 	 * handler returns.
@@ -293,10 +309,11 @@ export const TaskResult = {
 
 	/**
 	 * Dispatches on a Task.Result value directly, returning a Task of the union of handler returns.
+	 * Promise-returning handlers yield their resolved values.
 	 *
-	 * Unlike {@link Task.Result.match}, handlers do not need to agree on one return type — unrelated
-	 * handler returns widen to their union. Prefer this form for direct elimination outside
-	 * pipelines; use {@link Task.Result.match} inside `pipe`. The returned Task stays lazy.
+	 * Dispatches on the value itself, which suits direct elimination outside pipelines
+	 * (render bodies, one-off branches); use {@link Task.Result.match} inside `pipe`. The returned
+	 * value stays lazy.
 	 *
 	 * @example
 	 * ```ts
@@ -365,7 +382,7 @@ export const TaskResult = {
 
 	/**
 	 * Returns the success value or a default value if the Task.Result is an error.
-	 * The default can be a different type, widening the result to `Task<A | B>`.
+	 * The default can be a different type, widening the result to `Task<Awaited<A | B>>`.
 	 *
 	 * @example
 	 * ```ts
@@ -375,7 +392,7 @@ export const TaskResult = {
 	 * ); // Task resolving to 0
 	 * ```
 	 */
-	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(task: Task.Result<E, A>): Task<A | B> =>
+	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(task: Task.Result<E, A>): Task<Awaited<A | B>> =>
 		Task.map(CoreResult.getOrElse<B>(fallback))(task),
 
 	/**
@@ -477,13 +494,12 @@ export const TaskResult = {
 
 	/**
 	 * Evaluates a new Task.Result using the current accumulator and attaches the output to a new key.
-	 *
-	 * Evaluates a new fallible Task using the current accumulator and attaches the output to a new key.
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
 	 * The accumulator is expected to be a plain object (own enumerable properties).
 	 *
-	 * A key chosen at runtime is checked against the accumulator as a whole: if any alternative
-	 * already exists, the call is rejected rather than silently dropping that branch.
+	 * The key is checked at compile time against the accumulator as a whole: a key chosen at
+	 * runtime, a widened `string`, or the string form of a numeric field is rejected when it can
+	 * match an existing field, rather than silently dropping a branch.
 	 *
 	 * @example
 	 * ```ts
@@ -494,22 +510,21 @@ export const TaskResult = {
 	 * ```
 	 */
 	assign:
-		<K extends string, E2, A extends object, B>(
-			key: [K] extends [KeysOfUnion<A>] ? never : K,
-			transform: (value: A) => Task.Result<E2, B>,
-		) =>
-		<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, K extends unknown ? A & { [P in K]: B; } : never> =>
-			chainTaskResult<A, Task.Result<E2, A & { [P in K]: B; }>>((acc) =>
-				mapTaskResult<B, A & { [P in K]: B; }>((val) => {
-					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & { [P in K]: B; };
+		<K extends string, E2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Task.Result<E2, B>) =>
+		<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, A & AssignedField<K, B>> =>
+			chainTaskResult<A, Task.Result<E2, A & AssignedField<K, B>>>((acc) =>
+				mapTaskResult<B, A & AssignedField<K, B>>((val) => {
+					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & AssignedField<K, B>;
 					return accumulator;
 				})(transform(acc))
-			)(task) as Task.Result<E1 | E2, K extends unknown ? A & { [P in K]: B; } : never>,
+			)(task) as Task.Result<E1 | E2, A & AssignedField<K, B>>,
 
 	/**
 	 * Combines a record of Task.Results into a single Task.Result of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
 	 * Evaluates all tasks in parallel, forwarding the AbortSignal down to each sub-task.
 	 * Returns the first Err encountered in key order. A field whose value is `undefined` is skipped and typed optional in the output record.
+	 * An input typed with an index signature — `Record<string, Task.Result<...>>` — types every output
+	 * field optional, because the dictionary does not promise which keys are present.
 	 *
 	 * @example
 	 * ```ts
@@ -606,7 +621,7 @@ export const TaskResult = {
 			})()),
 
 	/**
-	 * Runs a cursor-driven loader until a page reports no `next` cursor, collecting every item.
+	 * Runs a cursor-driven loader from `None` until a page returns `next: None`, collecting every item.
 	 *
 	 * Pages are requested sequentially, because each cursor comes from the page before it. The
 	 * first `Err` ends the run and returns that error; pages already collected are not returned.
@@ -628,13 +643,13 @@ export const TaskResult = {
 	 */
 	paginate:
 		<E, A, C>(
-			load: (cursor: C | undefined) => Task.Result<E, { readonly items: readonly A[]; readonly next?: C; }>,
+			load: (cursor: Maybe<C>) => Task.Result<E, { readonly items: readonly A[]; readonly next: Maybe<C>; }>,
 		): Task.Result<E | Aborted, readonly A[]> =>
 		(signal) =>
 			Deferred.from.Promise((() => {
 				const items: A[] = [];
 
-				const run = (cursor: C | undefined): Promise<Result<E | Aborted, readonly A[]>> => {
+				const run = (cursor: Maybe<C>): Promise<Result<E | Aborted, readonly A[]>> => {
 					if (signal?.aborted) {
 						return globalThis.Promise.resolve(CoreResult.make.err(Aborted.make(signal.reason)));
 					}
@@ -646,14 +661,14 @@ export const TaskResult = {
 						for (let i = 0; i < pageItems.length; i++) {
 							items.push(pageItems[i]);
 						}
-						if (page.value.next === undefined) {
+						if (page.value.next.kind === "None") {
 							return CoreResult.make.ok(items);
 						}
 						return run(page.value.next);
 					});
 				};
 
-				return run(undefined);
+				return run(CoreMaybe.make.none());
 			})()),
 
 	/**

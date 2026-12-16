@@ -12,7 +12,6 @@
 		"Arr.separate",
 		"Arr.uniq",
 		"Arr.uniqWith",
-		"Arr.sortWith",
 		"Arr.zipWith",
 		"Arr.concat",
 		"Arr.chunksOf",

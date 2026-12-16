@@ -2,9 +2,11 @@
 // Imports
 // =============================================================================
 import type {
-	KeysOfUnion,
+	AssignedField,
+	FreshKey,
 	MatchHandlerReturn,
 	NonEmptyArr,
+	WidenedReturn,
 	WithError,
 	WithKind,
 	WithValue,
@@ -58,8 +60,16 @@ type StructValueOf<T> = T extends Result.Ok<infer A> ? A : never;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
-		& { [K in keyof T as undefined extends T[K] ? never : K]: StructValueOf<T[K]>; }
-		& { [K in keyof T as undefined extends T[K] ? K : never]?: StructValueOf<NonNullable<T[K]>>; }
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+			]: StructValueOf<T[K]>;
+		}
+		& {
+			[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?: StructValueOf<
+				NonNullable<T[K]>
+			>;
+		}
 	>
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
@@ -73,6 +83,43 @@ const matchResultCases =
 
 type MatchResultCases<E, A> = { ok: (value: A) => unknown; err: (error: E) => unknown; };
 
+// A choice between an Ok-only and an Err-only Result spreads its channels across the union, and
+// reading them from one branch hands the callback `never` or rejects the piped input. The input is
+// captured in `S`, so every branch contributes its value and error channels. An intersection with
+// that capture collapses the branch union to `never` for object unions, so the parameter joins `S`
+// with a fresh generic branch instead. The `S` default keeps a standalone annotated mapper
+// accepting any error channel while its callback input stays tied to `A`.
+function mapResult<A, B, S extends Result<unknown, unknown> = Result<never, A>>(
+	transform: (value: A & StructValueOf<S>) => B,
+): <E = never>(result: S | Result<E, NoInfer<StructValueOf<S> & A>>) => Result<StructErrorOf<S> | E, B>;
+function mapResult(transform: (value: any) => any): (result: Result<any, any>) => Result<any, any> {
+	return (result) => isOk(result) ? makeOk(transform(result.value)) : result;
+}
+
+function chainResult<
+	A = unknown,
+	T extends Result<unknown, unknown> = Result<unknown, unknown>,
+	S extends Result<unknown, unknown> = Result<never, A>,
+>(
+	transform: (value: A & StructValueOf<S>) => T,
+): <E1 = never>(
+	result: S | Result<E1, NoInfer<StructValueOf<S> & A>>,
+) => Result<StructErrorOf<S> | E1 | StructErrorOf<T>, StructValueOf<T>>;
+function chainResult(transform: (value: any) => Result<any, any>): (result: Result<any, any>) => Result<any, any> {
+	return (result) => isOk(result) ? transform(result.value) : result;
+}
+
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between an Ok-only and an Err-only Result — infer each handler on its own and
+// widen to the union of their returns. The channels come from the whole input, not from one branch.
+// Each handler return is inferred on its own, so a sync branch beside an async one widens to
+// their union. The channels come from the whole input, so a choice between an Ok-only and an
+// Err-only Result reaches both handlers instead of handing one of them `never`.
+// The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchResult<S extends Result<unknown, unknown>, B1, B2>(
+	cases: { ok: (value: StructValueOf<S>) => B1; err: (error: StructErrorOf<S>) => B2; },
+): (result: S) => WidenedReturn<B1, B2>;
 function matchResult<E, A, B>(cases: { ok: (value: A) => B; err: (error: E) => B; }): (result: Result<E, A>) => B;
 function matchResult(cases: any): any {
 	return matchResultCases(cases);
@@ -164,6 +211,9 @@ export const Result = {
 	/**
 	 * Transforms the success value inside a Result.
 	 *
+	 * When the input is a choice between an `Ok`-only and an `Err`-only Result, the callback receives
+	 * the value channel from every branch and the error channel is carried through from all of them.
+	 *
 	 * @see {@link Result.chain} to sequence operations that themselves return a Result.
 	 * @see {@link Result.mapError} to transform the error value instead of the success value.
 	 *
@@ -173,8 +223,7 @@ export const Result = {
 	 * pipe(Result.make.err("error"), Result.map((n: number) => n * 2)); // Err("error")
 	 * ```
 	 */
-	map: <A, B>(transform: (value: A) => B) => <E = never>(result: Result<E, A>): Result<E, B> =>
-		isOk(result) ? makeOk(transform(result.value)) : result,
+	map: mapResult,
 
 	/**
 	 * Transforms the error value inside a Result.
@@ -193,6 +242,9 @@ export const Result = {
 	 * Chains Result computations. If the first is Ok, passes the value to transform.
 	 * If the first is Err, propagates the error.
 	 *
+	 * When the input is a choice between an `Ok`-only and an `Err`-only Result, the callback receives
+	 * the value channel from every branch and the error channel is carried through from all of them.
+	 *
 	 * @see {@link Result.map} to transform the inner value without returning a new Result.
 	 *
 	 * @example
@@ -204,17 +256,15 @@ export const Result = {
 	 * pipe(Result.make.ok(-1), Result.chain(validatePositive)); // Err("Must be positive")
 	 * ```
 	 */
-	chain:
-		<E2 = never, A = unknown, B = unknown>(transform: (value: A) => Result<E2, B>) =>
-		<E1 = never>(result: Result<E1, A>): Result<E1 | E2, B> => isOk(result) ? transform(result.value) : result,
+	chain: chainResult,
 
 	/**
 	 * Pattern matches on a Result, returning the result of the matching case.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Inside `pipe`, handlers that return unrelated types widen to the
+	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
+	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
 	 * @see {@link Result.matchValue} to dispatch on a value directly and return the union of handler
 	 * returns.
@@ -236,9 +286,8 @@ export const Result = {
 	/**
 	 * Dispatches on a Result value directly, returning the union of handler returns.
 	 *
-	 * Unlike {@link Result.match}, handlers do not need to agree on one return type — unrelated
-	 * handler returns widen to their union. Prefer this form for direct elimination outside
-	 * pipelines (render bodies, one-off branches); use {@link Result.match} inside `pipe`.
+	 * The matching handler runs immediately, which suits direct elimination outside pipelines
+	 * (render bodies, one-off branches); use {@link Result.match} inside `pipe`.
 	 *
 	 * @example
 	 * ```ts
@@ -357,7 +406,7 @@ export const Result = {
 		 * pipe(Maybe.make.some(42), Result.from.Maybe(() => "is none")); // Ok(42)
 		 * ```
 		 */
-		Maybe: <const E>(onNone: () => E) => <A>(maybe: Maybe<A>): Result<E, A> =>
+		Maybe: <const E>(onNone: () => E) => <A = never>(maybe: Maybe<A>): Result<E, A> =>
 			CoreMaybe.is.none(maybe) ? makeErr(onNone()) : makeOk(maybe.value),
 
 		/**
@@ -392,7 +441,7 @@ export const Result = {
 	 * ```
 	 */
 	recover:
-		<E1, B, E2 = never>(fallback: (error: E1) => Result<E2, B>) =>
+		<E1, B = never, E2 = never>(fallback: (error: E1) => Result<E2, B>) =>
 		<A = never>(result: Result<E1, A>): Result<E2, A | B> => isOk(result) ? result : fallback(result.error),
 
 	/**
@@ -412,7 +461,7 @@ export const Result = {
 	 * ```
 	 */
 	recoverUnless:
-		<E1, B, E2 = never>(isBlocked: Predicate<E1>, fallback: (error: E1) => Result<E2, B>) =>
+		<E1, B = never, E2 = never>(isBlocked: Predicate<E1>, fallback: (error: E1) => Result<E2, B>) =>
 		<A = never>(result: Result<E1, A>): Result<E1 | E2, A | B> =>
 			isErr(result) && !isBlocked(result.error) ? fallback(result.error) : result,
 
@@ -490,6 +539,8 @@ export const Result = {
 	/**
 	 * Converts a Result value into an object containing a single property.
 	 * Initiates the pipeline accumulator record.
+	 * One call writes exactly one key: a key typed as a union of literal names produces a union of
+	 * single-field records, while a general `string` key produces a record with that field optional.
 	 *
 	 * @see {@link Result.assign} to append additional fields to an accumulator record.
 	 *
@@ -498,12 +549,14 @@ export const Result = {
 	 * pipe(Result.make.ok(42), Result.assignTo("value")); // Ok({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <E = never, A = unknown>(result: Result<E, A>): Result<E, { [P in K]: A; }> =>
-		isOk(result) ? makeOk({ [key]: result.value } as { [P in K]: A; }) : result,
+	assignTo: <K extends string>(key: K) => <E = never, A = never>(result: Result<E, A>): Result<E, AssignedField<K, A>> =>
+		isOk(result) ? makeOk({ [key]: result.value } as AssignedField<K, A>) : result,
 
 	/**
 	 * Evaluates a new Result using the current accumulator and attaches the output to a new key.
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
+	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
+	 * may already exist on the accumulator.
 	 * The accumulator is expected to be a plain object (own enumerable properties).
 	 *
 	 * @see {@link Result.assignTo} to initialize a pipeline accumulator record.
@@ -517,23 +570,25 @@ export const Result = {
 	 * ```
 	 */
 	assign:
-		<K extends string, E2, A extends object, B>(
-			key: K extends KeysOfUnion<A> ? never : K,
+		<K extends string, E2 = never, A extends object = object, B = never>(
+			key: FreshKey<K, A>,
 			transform: (value: A) => Result<E2, B>,
 		) =>
-		<E1 = never>(result: Result<E1, A>): Result<E1 | E2, A & { [P in K]: B; }> => {
+		<E1 = never>(result: Result<E1, A>): Result<E1 | E2, A & AssignedField<K, B>> => {
 			if (!isOk(result)) { return result; }
 			const res = transform(result.value);
 			if (!isOk(res)) { return res; }
 			const accumulator = { ...(result.value as unknown as Record<string, unknown>), [key]: res.value } as
 				& A
-				& { [P in K]: B; };
+				& AssignedField<K, B>;
 			return makeOk(accumulator);
 		},
 
 	/**
 	 * Combines a record of Results into a single Result of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Evaluates fields in key order and short-circuits on the first failure. A field whose value is `undefined` is skipped and typed optional in the output record.
+	 * Evaluates fields in key order and short-circuits on the first failure. A field whose value
+	 * is `undefined` is skipped and typed optional in the output record. A key from an index
+	 * signature is also typed optional in the output record.
 	 *
 	 * @see {@link Result.assign} to combine values sequentially with inter-field dependencies.
 	 *

@@ -5,6 +5,7 @@ import { Duration } from "../../Types/Duration.ts";
 import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
 import { Aborted } from "../Aborted.ts";
+import { Maybe } from "../Maybe.ts";
 import type { Predicate } from "../Predicate.ts";
 import { Result } from "../Result.ts";
 import { Task } from "../Task.ts";
@@ -223,8 +224,8 @@ test("poll: preserves both channels and types the predicate with the success val
 test("paginate: infers item and cursor channels and adds Aborted", () => {
 	type Issue = { readonly id: string; };
 	const loadPage = (
-		cursor: number | undefined,
-	): Task.Result<"offline", { readonly items: readonly Issue[]; readonly next?: number; }> =>
+		cursor: Maybe<number>,
+	): Task.Result<"offline", { readonly items: readonly Issue[]; readonly next: Maybe<number>; }> =>
 		Task.Result.make.ok({ items: [], next: cursor });
 
 	const paged = Task.Result.paginate(loadPage);
@@ -235,7 +236,9 @@ test("paginate: infers item and cursor channels and adds Aborted", () => {
 test("paginate: negative — a page must carry an items array", () => {
 	expectTypeOf(
 		// @ts-expect-error a page has to carry an `items` array
-		Task.Result.paginate((_cursor: string | undefined) => Task.from.sync(() => Result.make.ok({ next: "a" }))),
+		Task.Result.paginate((_cursor: Maybe<string>) =>
+			Task.from.sync(() => Result.make.ok({ next: Maybe.make.some("a") }))
+		),
 	).toBeFunction();
 });
 
@@ -491,4 +494,63 @@ test("chain and collections: plain tasks preserve the selected Result branch", (
 	expectTypeOf(Task.Result.struct({ price: ok, tax: err })).toEqualTypeOf<
 		Task.Result<"offline", { price: number; tax: never; }>
 	>();
+});
+
+test("match and getOrElse: async handlers yield resolved payloads", () => {
+	const load = Task.Result.make.err("offline");
+	const handlers = { err: () => Promise.resolve("cached"), ok: () => Promise.resolve("fresh") };
+
+	expectTypeOf(pipe(load, Task.Result.match(handlers))).toEqualTypeOf<Task<string>>();
+	expectTypeOf(Task.Result.matchValue(load, handlers)).toEqualTypeOf<Task<string>>();
+	expectTypeOf(pipe(load, Task.Result.getOrElse(handlers.err))).toEqualTypeOf<Task<string>>();
+});
+
+test("assign: a key that can collide with the piped accumulator is rejected", () => {
+	const base: Task.Result<never, { name: string; }> = Task.Result.make.ok({ name: "Joe" });
+	const choiceKey = constTruthyBool() ? "name" : "visits";
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(base, Task.Result.assign(String("name"), () => Task.Result.make.ok(1)));
+	// @ts-expect-error — one alternative of the choice already exists
+	pipe(base, Task.Result.assign(choiceKey, () => Task.Result.make.ok(1)));
+	// @ts-expect-error — a stringified numeric key matches the numeric field
+	pipe(Task.Result.make.ok({ 1: "one" }), Task.Result.assign("1", () => Task.Result.make.ok(1)));
+
+	const allowed = pipe(base, Task.Result.assign("visits", () => Task.Result.make.ok(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<Task.Result<never, { name: string; } & { visits: number; }>>();
+});
+
+test("match: mixed sync and async handlers resolve to one value type", () => {
+	const task: Task.Result<string, number> = constTruthyBool() ? Task.Result.make.ok(1) : Task.Result.make.err("e");
+	const mixed = pipe(
+		task,
+		Task.Result.match({ ok: async (value: number) => await Promise.resolve(value * 2), err: () => 0 }),
+	);
+
+	expectTypeOf(mixed).toEqualTypeOf<Task<number>>();
+});
+
+test("match: a choice between an Ok-only and an Err-only task reaches both handlers", () => {
+	const choice: Task.Result<never, number> | Task.Result<string, never> = constTruthyBool()
+		? Task.Result.make.ok(1)
+		: Task.Result.make.err("e");
+	const matched = pipe(choice, Task.Result.match({ ok: (value) => value + 1, err: (error) => error.length }));
+
+	expectTypeOf(matched).toEqualTypeOf<Task<number>>();
+});
+
+test("struct: dynamic dictionary keys stay optional", () => {
+	const fields: Record<string, Task.Result<string, number>> = { x: Task.Result.make.ok(1) };
+	const struct = Task.Result.struct(fields);
+
+	pipe(
+		struct,
+		Task.Result.map((record) => {
+			expectTypeOf(record.x).toEqualTypeOf<number | undefined>();
+
+			// @ts-expect-error — an unproven dictionary key is not a number
+			return record.missing.toFixed();
+		}),
+	);
 });

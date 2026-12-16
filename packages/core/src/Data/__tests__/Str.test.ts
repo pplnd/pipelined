@@ -12,7 +12,11 @@ test("split: splits string by separator", () => {
 });
 
 test("split: splits string by regex", () => {
-	expect(pipe("a1b2c", Str.split(/\d/u))).toStrictEqual(["a", "b", "c"]);
+	expect(pipe("a1b2c", Str.split(/\d/u))).toStrictEqual([
+		Maybe.make.some("a"),
+		Maybe.make.some("b"),
+		Maybe.make.some("c"),
+	]);
 });
 
 test("split: returns single-element array on missing separator", () => {
@@ -336,11 +340,11 @@ test("pipe: composes trim split and toUpperCase transformations", () => {
 // match & test
 // ---------------------------------------------------------------------------
 
-test("match: returns Some with match array when regex matches", () => {
+test("match: returns Some with full matches when regex matches", () => {
 	const result = pipe("hello 42 world", Str.match(/\d+/u));
 
-	expect(pipe(result, Maybe.map((m) => m[0]))).toStrictEqual(Maybe.make.some("42"));
-	expect(pipe(result, Maybe.map((m) => m.index))).toStrictEqual(Maybe.make.some(6));
+	expect(pipe(result, Maybe.map((m) => m.matches[0]))).toStrictEqual(Maybe.make.some("42"));
+	expect(pipe(result, Maybe.chain((m) => m.index))).toStrictEqual(Maybe.make.some(6));
 });
 
 test("match: returns None when regex does not match", () => {
@@ -493,4 +497,35 @@ test("graphemeSize: counts CRLF as one grapheme cluster in the ASCII fast path",
 test("capitalize: maps astral code points as single characters", () => {
 	expect(Str.capitalize("\u{10428}")).toBe("\u{10400}");
 	expect(Str.uncapitalize("\u{10400}")).toBe("\u{10428}");
+});
+
+test("split: unmatched captures retain their native position", () => {
+	expect(Str.split(/(?<comma>,)|;/u)("a;b,c")).toStrictEqual([
+		Maybe.make.some("a"),
+		Maybe.make.none(),
+		Maybe.make.some("b"),
+		Maybe.make.some(","),
+		Maybe.make.some("c"),
+	]);
+});
+
+test("match: captures and offsets distinguish an empty match from an absent group", () => {
+	const match = Str.match(/(?<empty>a*)(?<suffix>b)?/du)("");
+	if (match.kind === "None") { throw new Error("expected a match"); }
+	const zero = Maybe.make.some([0, 0]);
+
+	expect(match.value.captures).toStrictEqual([Maybe.make.some(""), Maybe.make.none()]);
+	expect(match.value.groups.get("suffix")).toStrictEqual(Maybe.make.none());
+	expect(match.value.groups.get("empty")).toStrictEqual(Maybe.make.some(""));
+	expect(match.value.indices).toStrictEqual(
+		Maybe.make.some({
+			ranges: [zero, zero, Maybe.make.none()],
+			groups: new Map<string, Maybe<number[]>>([["empty", zero], ["suffix", Maybe.make.none()]]),
+		}),
+	);
+	expect(match.value.index).toStrictEqual(Maybe.make.some(0));
+});
+
+test("split: empty text and nonparticipating captures have distinct slots", () => {
+	expect(Str.split(/(?<comma>,)|;/u)(";")).toStrictEqual([Maybe.make.some(""), Maybe.make.none(), Maybe.make.some("")]);
 });

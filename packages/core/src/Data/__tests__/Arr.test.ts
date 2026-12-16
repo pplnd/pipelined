@@ -332,6 +332,14 @@ test("uniqBy: returns empty array for empty input", () => {
 	expect(result).toStrictEqual([]);
 });
 
+test("sortBy: sorts ascending with ordering", () => {
+	expect(pipe([3, 1, 2], Arr.sortBy(Ordering.number))).toStrictEqual([1, 2, 3]);
+});
+
+test("sortBy: sorts descending with reversed ordering", () => {
+	expect(pipe([3, 1, 2], Arr.sortBy(Ordering.reverse(Ordering.number)))).toStrictEqual([3, 2, 1]);
+});
+
 test("sortBy: sorts array using comparison function", () => {
 	const result = pipe([3, 1, 4, 1, 5, 9], Arr.sortBy((a, b) => a - b));
 
@@ -1253,45 +1261,6 @@ test("uniqWith: returns empty array for empty input", () => {
 	expect(pipe(emptyNums, Arr.uniqWith(Equality.number))).toStrictEqual([]);
 });
 
-// --- sortWith ---
-
-test("sortWith: sorts ascending with ordering", () => {
-	expect(pipe([3, 1, 2], Arr.sortWith(Ordering.number))).toStrictEqual([1, 2, 3]);
-});
-
-test("sortWith: sorts descending with reversed ordering", () => {
-	expect(pipe([3, 1, 2], Arr.sortWith(Ordering.reverse(Ordering.number)))).toStrictEqual([3, 2, 1]);
-});
-
-test("sortWith: does not mutate original array", () => {
-	const original = [3, 1, 2];
-	pipe(original, Arr.sortWith(Ordering.number));
-
-	expect(original).toStrictEqual([3, 1, 2]);
-});
-
-test("sortWith: returns empty array for empty input", () => {
-	const emptyNums: number[] = [];
-
-	expect(pipe(emptyNums, Arr.sortWith(Ordering.number))).toStrictEqual([]);
-});
-
-test("sortWith: falls back to sort when toSorted is unavailable", () => {
-	const original = Array.prototype.toSorted;
-	// Simulate a runtime without Array.prototype.toSorted.
-	delete (Array.prototype as { toSorted?: unknown; }).toSorted;
-	try {
-		const data = [3, 1, 2];
-		const result = pipe(data, Arr.sortWith(Ordering.number));
-
-		expect(result).toStrictEqual([1, 2, 3]);
-		expect(data).toStrictEqual([3, 1, 2]);
-	} finally {
-		// oxlint-disable-next-line no-extend-native
-		Array.prototype.toSorted = original;
-	}
-});
-
 // --- compact ---
 
 test("compact: extracts values from Some and discards None", () => {
@@ -1703,4 +1672,62 @@ test("sequence.Task: forwards the concurrency option", async () => {
 	const result = await Arr.sequence.Task([Task.make(1), Task.make(2)], { concurrency: 1 })();
 
 	expect(result).toStrictEqual([1, 2]);
+});
+
+test("sequence: mixed cells preserve order, first errors and accumulated failures", () => {
+	expect(Arr.sequence.Maybe([Maybe.make.some(12), Maybe.make.some("EUR")])).toStrictEqual(Maybe.make.some([12, "EUR"]));
+	expect(Arr.sequence.Result([Result.make.err({ kind: "format" }), Result.make.err({ kind: "limit", max: 10 })]))
+		.toStrictEqual(Result.make.err({ kind: "format" }));
+	expect(
+		Arr.sequence.Validation([
+			Validation.make.failed({ kind: "format" }),
+			Validation.make.failed({ kind: "limit", max: 10 }),
+		]),
+	).toStrictEqual({ kind: "Failed", errors: [{ kind: "format" }, { kind: "limit", max: 10 }] });
+});
+
+test("at: holes are missing and explicit undefined is present", () => {
+	const emptySlots = new Array<number>(2);
+
+	expect(Arr.head(emptySlots)).toStrictEqual(Maybe.make.none());
+	expect(Arr.last(emptySlots)).toStrictEqual(Maybe.make.none());
+	expect(Arr.at(1)(emptySlots)).toStrictEqual(Maybe.make.none());
+	expect(Arr.is.nonEmpty(emptySlots)).toBe(false);
+
+	emptySlots[0] = 0;
+
+	expect(Arr.NonEmpty.from.array(emptySlots)).toStrictEqual(Maybe.make.none());
+	expect(Arr.head(emptySlots)).toStrictEqual(Maybe.make.some(0));
+	expect(Arr.at(0)([undefined])).toStrictEqual(Maybe.make.some(undefined));
+	expect(Arr.last([undefined])).toStrictEqual(Maybe.make.some(undefined));
+});
+
+test("findFirst: a hole is not a present element", () => {
+	const holes = new Array<number>(3);
+	holes[0] = 1;
+	holes[2] = 3;
+
+	expect(Arr.findFirst((n) => !n)(holes)).toStrictEqual(Maybe.make.none());
+});
+
+test("findLast: a hole is not a present element", () => {
+	const holes = new Array<number>(3);
+	holes[0] = 1;
+	holes[2] = 3;
+
+	expect(Arr.findLast((n) => !n)(holes)).toStrictEqual(Maybe.make.none());
+});
+
+test("findIndex: a hole is not a present element", () => {
+	const holes = new Array<number>(3);
+	holes[0] = 1;
+	holes[2] = 3;
+
+	expect(Arr.findIndex((n) => !n)(holes)).toStrictEqual(Maybe.make.none());
+});
+
+test("findFirst: an explicitly stored undefined is a present element", () => {
+	const explicit = [1, undefined, 3];
+
+	expect(Arr.findFirst((n) => n === undefined)(explicit)).toStrictEqual(Maybe.make.some(undefined));
 });

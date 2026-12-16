@@ -497,3 +497,188 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	// @ts-expect-error a union branch that is not a Result record must be rejected
 	Result.struct(constTruthyBool() ? { email: Result.make.ok("a") } : { age: 42 } as const);
 });
+
+test("assignTo: one runtime choice produces one field", () => {
+	type Field = { home: number; } | { office: number; };
+	const select = (key: "home" | "office") => pipe(Result.make.ok(1), Result.assignTo(key));
+
+	expectTypeOf(select("office")).toEqualTypeOf<Result<never, Field>>();
+});
+
+test("assign: a successful field preserves the original error and writes only the selected key", () => {
+	const source = constTruthyBool() ? Result.make.ok({ id: 1 }) : Result.make.err("missing");
+	const key = constTruthyBool() ? "home" : "office";
+	const contact = pipe(source, Result.assign(key, ({ id }) => Result.make.ok(id.toString())));
+
+	expectTypeOf(contact).toEqualTypeOf<Result<"missing", { id: number; } & ({ home: string; } | { office: string; })>>();
+	expectTypeOf(pipe(Result.make.ok({ id: 1 }), Result.assign("name", () => Result.make.ok("Ada")))).toEqualTypeOf<
+		Result<never, { id: number; } & { name: string; }>
+	>();
+});
+
+test("recover: translating a failure retains the original success type", () => {
+	const source = constTruthyBool() ? Result.make.ok(1) : Result.make.err("bad");
+
+	expectTypeOf(pipe(source, Result.recover(() => Result.make.err("offline")))).toEqualTypeOf<
+		Result<"offline", number>
+	>();
+	expectTypeOf(pipe(source, Result.recoverUnless(() => false, () => Result.make.err("offline")))).toEqualTypeOf<
+		Result<"bad" | "offline", number>
+	>();
+	expectTypeOf(pipe(source, Result.chain(() => Result.make.err("offline")))).toEqualTypeOf<
+		Result<"bad" | "offline", never>
+	>();
+	expectTypeOf(Result.from.Maybe(() => "missing")(Maybe.make.none())).toEqualTypeOf<Result<"missing", never>>();
+});
+
+test("assign: a key that can collide with the piped accumulator is rejected", () => {
+	const base: Result<never, { name: string; }> = constTruthyBool()
+		? Result.make.ok({ name: "Joe" })
+		: Result.make.ok({ name: "Ada" });
+	const dynamicKey = String("name");
+	const choiceKey = constTruthyBool() ? "name" : "visits";
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(base, Result.assign(dynamicKey, () => Result.make.ok(1)));
+	// @ts-expect-error — one alternative of the choice already exists
+	pipe(base, Result.assign(choiceKey, () => Result.make.ok(1)));
+	// @ts-expect-error — a stringified numeric key matches the numeric field
+	pipe(Result.make.ok({ 1: "one" }), Result.assign("1", () => Result.make.ok(1)));
+
+	const allowed = pipe(base, Result.assign("visits", () => Result.make.ok(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<Result<never, { name: string; } & { visits: number; }>>();
+});
+
+test("assign: an uncontextualized dynamic key does not promise existing fields", () => {
+	const base: Result<never, { name: string; }> = constTruthyBool()
+		? Result.make.ok({ name: "Joe" })
+		: Result.make.ok({ name: "Ada" });
+	const assigned = Result.assign(String("name"), () => Result.make.ok(1))(base);
+
+	expectTypeOf(assigned).toEqualTypeOf<Result<never, object & Partial<Record<string, number>>>>();
+
+	if (assigned.kind === "Ok") {
+		// @ts-expect-error — the assignment may have replaced the field
+		assigned.value.name.toUpperCase();
+	}
+});
+
+test("assignTo: an Err input contributes no unknown payload after recovery", () => {
+	const recovered = pipe(
+		Result.make.err("e"),
+		Result.assignTo("id"),
+		Result.recover(() => Result.make.ok({ id: 1 })),
+		Result.map((r) => r.id.toFixed()),
+	);
+
+	expectTypeOf(recovered).toEqualTypeOf<Result<never, string>>();
+});
+
+test("match: mixed sync and async handlers widen to the union of their returns", () => {
+	const result: Result<string, number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("e");
+	const mixed = pipe(
+		result,
+		Result.match({ ok: async (value: number) => await Promise.resolve(value * 2), err: () => 0 }),
+	);
+
+	expectTypeOf(mixed).toEqualTypeOf<Promise<number> | number>();
+});
+
+test("match: a choice between an Ok-only and an Err-only input reaches both handlers", () => {
+	const choice: Result<never, number> | Result<string, never> = constTruthyBool()
+		? Result.make.ok(1)
+		: Result.make.err("e");
+	const matched = pipe(choice, Result.match({ ok: (value) => value + 1, err: (error) => error.length }));
+
+	expectTypeOf(matched).toEqualTypeOf<number>();
+});
+
+test("chain: a callback choosing between unrelated payloads keeps both", () => {
+	const flag = constTruthyBool();
+	const payload = pipe(
+		Result.make.ok(1),
+		Result.chain(() => (flag ? Result.make.ok({ path: "/a" }) : Result.make.ok({ href: "/b" }))),
+	);
+
+	expectTypeOf(payload).toEqualTypeOf<Result<never, { path: string; } | { href: string; }>>();
+
+	const errors = pipe(
+		Result.make.ok(1),
+		Result.chain(() => (flag ? Result.make.err({ code: 1 }) : Result.make.err({ code: 2 }))),
+	);
+	if (errors.kind === "Err") {
+		expectTypeOf(errors.error).toMatchTypeOf<{ readonly code: number; }>();
+	}
+});
+
+test("struct: dynamic dictionary keys stay optional", () => {
+	const fields: Record<string, Result<string, number>> = { x: Result.make.ok(1) };
+	const struct = Result.struct(fields);
+
+	if (struct.kind === "Ok") {
+		expectTypeOf(struct.value.x).toEqualTypeOf<number | undefined>();
+
+		// @ts-expect-error — an unproven dictionary key is not a number
+		struct.value.missing.toFixed();
+	}
+});
+
+test("map & chain: a choice between variant-only Results reaches every branch channel", () => {
+	const choice: Result<never, number> | Result<string, never> = constTruthyBool()
+		? Result.make.ok(1)
+		: Result.make.err("e");
+	const mapped = pipe(choice, Result.map((value) => value + 1));
+
+	expectTypeOf(mapped).toEqualTypeOf<Result<string, number>>();
+
+	const chained = pipe(choice, Result.chain((value) => Result.make.ok(value + 1)));
+
+	expectTypeOf(chained).toEqualTypeOf<Result<string, number>>();
+
+	const mapMixed = (input: Result<never, number> | Result<"bad", string>) => pipe(input, Result.map((value) => value));
+	const mappedMixed = mapMixed(constTruthyBool() ? Result.make.ok(1) : Result.make.err("bad"));
+
+	expectTypeOf(mappedMixed).toEqualTypeOf<Result<"bad", string | number>>();
+});
+
+test("map & chain: a single-branch input infers the callback input from the piped Result", () => {
+	const result: Result<"err", number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("err");
+	const mapped = pipe(result, Result.map((value) => value.toString()));
+
+	expectTypeOf(mapped).toEqualTypeOf<Result<"err", string>>();
+
+	const chained = pipe(result, Result.chain((value) => Result.make.ok(value.toString())));
+
+	expectTypeOf(chained).toEqualTypeOf<Result<"err", string>>();
+});
+
+test("map & chain: a standalone annotated mapper keeps its precise input", () => {
+	const double = Result.map((value: number) => value + 1);
+	const mapped = double(Result.make.ok(1));
+
+	expectTypeOf(mapped).toEqualTypeOf<Result<never, number>>();
+
+	// @ts-expect-error — the mapper rejects an unrelated payload
+	double(Result.make.ok("x"));
+
+	const next = Result.chain((value: number) => Result.make.ok(value + 1));
+	const chained = next(Result.make.ok(1));
+
+	expectTypeOf(chained).toEqualTypeOf<Result<never, number>>();
+
+	// @ts-expect-error — the mapper rejects an unrelated payload
+	next(Result.make.ok("x"));
+});
+
+test("map & chain: explicit type arguments still resolve", () => {
+	const mapped = Result.map<number, string>((value) => value.toString())(Result.make.ok(1));
+
+	expectTypeOf(mapped).toEqualTypeOf<Result<never, string>>();
+
+	const chained = Result.chain<number, Result<"bad", string>>((value) => Result.make.ok(value.toString()))(
+		Result.make.ok(1),
+	);
+
+	expectTypeOf(chained).toEqualTypeOf<Result<"bad", string>>();
+});

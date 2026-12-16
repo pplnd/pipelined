@@ -119,3 +119,21 @@ test("zero-argument readers compose with a config", () => {
 	expectTypeOf(pipe(pure, Reader.map((n) => n + 1))).toEqualTypeOf<Reader<unknown, number>>();
 	expectTypeOf(pipe(pure, Reader.chain((n) => Reader.make(n + 1)))).toEqualTypeOf<Reader<unknown, number>>();
 });
+
+test("assignTo: one runtime choice produces one field", () => {
+	type Field = { home: number; } | { office: number; };
+	const select = (key: "home" | "office") => pipe(Reader.make(1), Reader.assignTo(key));
+
+	expectTypeOf(select("office")).toEqualTypeOf<Reader<unknown, Field>>();
+});
+
+test("assign: a key that can collide with the piped accumulator is rejected", () => {
+	const reader: Reader<never, { name: string; }> = Reader.make({ name: "Joe" });
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(reader, Reader.assign(String("name"), () => Reader.make(1)));
+
+	const allowed = pipe(reader, Reader.assign("visits", () => Reader.make(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<Reader<never, { name: string; } & { visits: number; }>>();
+});

@@ -7,6 +7,7 @@ import { Result } from "../../Core/Result.ts";
 import { Task } from "../../Core/Task.ts";
 import { Validation } from "../../Core/Validation.ts";
 import { Arr } from "../Arr.ts";
+import { Rec } from "../Rec.ts";
 
 test("safe access: head, last, tail, init, at return Maybe", () => {
 	const items = [1, 2, 3];
@@ -148,4 +149,81 @@ test("sortBy: accepts combinator-built Ordering values", () => {
 	const sorted = pipe([{ name: "a" }] as const, Arr.sortBy(byName));
 
 	expectTypeOf(sorted).toEqualTypeOf<readonly Item[]>();
+});
+
+test("sequence: mixed cells and structured error variants preserve their unions", () => {
+	expectTypeOf(Arr.sequence.Result([Result.make.ok(12), Result.make.ok("EUR")])).toEqualTypeOf<
+		Result<never, readonly (string | number)[]>
+	>();
+	expectTypeOf(Arr.sequence.Maybe([Maybe.make.some(12), Maybe.make.some("EUR")])).toEqualTypeOf<
+		Maybe<readonly (string | number)[]>
+	>();
+	expectTypeOf(Arr.sequence.Validation([Validation.make.passed(12), Validation.make.passed("EUR")])).toEqualTypeOf<
+		Validation<never, readonly (string | number)[]>
+	>();
+
+	const row = Arr.sequence.Result([
+		Result.make.err({ kind: "format" }),
+		Result.make.err({ kind: "limit", max: 10 }),
+		Result.make.ok(12),
+	]);
+
+	expectTypeOf(row).toEqualTypeOf<
+		Result<{ readonly kind: "format"; } | { readonly kind: "limit"; readonly max: 10; }, readonly number[]>
+	>();
+});
+
+test("groupBy: a missing group is optional, a visited group has a head", () => {
+	const groups = pipe([1, 2], Arr.groupBy((value) => String(value)));
+
+	expectTypeOf(groups.missing).toEqualTypeOf<Arr.NonEmpty<number> | undefined>();
+	expectTypeOf(Rec.lookup("missing")(groups)).toEqualTypeOf<Maybe<Arr.NonEmpty<number>>>();
+
+	const heads = pipe(groups, Rec.map((group) => Arr.NonEmpty.head(group)));
+
+	expectTypeOf(heads.missing).toEqualTypeOf<number | undefined>();
+});
+
+test("traverse: a callback choosing between unrelated payloads keeps both", () => {
+	const flag = constTruthyBool();
+	const results = pipe(
+		[1, 2],
+		Arr.traverse.Result((n: number) => (flag ? Result.make.ok({ a: n }) : Result.make.ok({ b: n }))),
+	);
+
+	expectTypeOf(results).toEqualTypeOf<Result<never, readonly ({ a: number; } | { b: number; })[]>>();
+
+	const maybes = pipe(
+		[1, 2],
+		Arr.traverse.Maybe((n: number) => (flag ? Maybe.make.some({ a: n }) : Maybe.make.some({ b: n }))),
+	);
+
+	expectTypeOf(maybes).toEqualTypeOf<Maybe<readonly ({ a: number; } | { b: number; })[]>>();
+});
+
+test("traverse.Task: a callback choosing between unrelated payloads keeps both", () => {
+	const flag = constTruthyBool();
+	const tasks = pipe([1, 2], Arr.traverse.Task((n: number) => (flag ? Task.make({ a: n }) : Task.make({ b: n }))));
+
+	expectTypeOf(tasks).toEqualTypeOf<Task<readonly ({ a: number; } | { b: number; })[]>>();
+});
+
+test("traverse.Validation: a callback choosing between unrelated payloads keeps both", () => {
+	const flag = constTruthyBool();
+	const validations = pipe(
+		[1, 2],
+		Arr.traverse.Validation((n: number) => flag ? Validation.make.passed({ a: n }) : Validation.make.passed({ b: n })),
+	);
+
+	expectTypeOf(validations).toEqualTypeOf<Validation<never, readonly ({ a: number; } | { b: number; })[]>>();
+});
+
+test("sequence: explicit payload type arguments still compile", () => {
+	expectTypeOf(Arr.sequence.Maybe<number>([])).toEqualTypeOf<Maybe<readonly number[]>>();
+	expectTypeOf(Arr.sequence.Result<string, number>([])).toEqualTypeOf<Result<string, readonly number[]>>();
+	expectTypeOf(Arr.sequence.Validation<string, number>([])).toEqualTypeOf<Validation<string, readonly number[]>>();
+});
+
+test("sequence.Task: explicit payload type arguments still compile", () => {
+	expectTypeOf(Arr.sequence.Task<number>([])).toEqualTypeOf<Task<readonly number[]>>();
 });

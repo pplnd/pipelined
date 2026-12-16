@@ -5,6 +5,7 @@ import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
 import type { Aborted } from "../Aborted.ts";
 import type { Deferred } from "../Deferred.ts";
+import { Maybe } from "../Maybe.ts";
 import type { Result } from "../Result.ts";
 import { Task } from "../Task.ts";
 import { Transaction } from "../Transaction.ts";
@@ -207,8 +208,8 @@ test("make: supports conditional dependency records and accurately types absent 
 	// @ts-expect-error — neither dependency variant can refer to the supplied earlier step
 	Transaction.make(first, missingVariant);
 
-	const optional = Transaction.step("optional", { skipped: undefined }, ({ deps: resolved }) => {
-		expectTypeOf(resolved.skipped).toEqualTypeOf<undefined>();
+	const optional = Transaction.step("optional", { skipped: Maybe.make.none() }, ({ deps: resolved }) => {
+		expectTypeOf(resolved.skipped).toEqualTypeOf<Maybe<never>>();
 
 		return Task.Result.make.ok(undefined);
 	});
@@ -384,4 +385,44 @@ test("make: a conditional step contributes an optional output, a fixed step a re
 	expectTypeOf(mixed).toEqualTypeOf<
 		Transaction<void, { readonly common: boolean; readonly db?: number; readonly api?: string; }, never, never>
 	>();
+});
+
+test("step: optional dependencies keep the output channel", () => {
+	const source = Transaction.step("source", () => Task.Result.make.ok(1));
+	const write = Transaction.step("write", { option: Maybe.make.some(source) }, ({ deps }) => {
+		expectTypeOf(deps.option).toEqualTypeOf<Maybe<number>>();
+
+		return Task.Result.make.ok(deps.option);
+	});
+
+	expectTypeOf(Transaction.make(source, write)).toBeObject();
+	// @ts-expect-error a present dependency must precede its consumer
+	expectTypeOf(Transaction.make(write)).toBeObject();
+});
+
+test("step: an open dependency dictionary does not promise aliases", () => {
+	const factory = Transaction.stepFactory<void>();
+	const source = factory("source", () => Task.Result.make.ok(1));
+	const parents: Record<string, typeof source> = { x: source };
+
+	const child = factory("child", parents, ({ deps }) => {
+		// @ts-expect-error — an unproven alias is not a number
+		deps.missing.toFixed();
+		return Task.Result.make.ok(1);
+	});
+
+	expectTypeOf(child).toBeObject();
+});
+
+test("make: a step id chosen at runtime guarantees neither fixed nor unlisted outputs", () => {
+	const factory = Transaction.stepFactory<void>();
+	const numeric = factory(String("dynamic"), () => Task.Result.make.ok(1));
+	const label = factory("label", () => Task.Result.make.ok("text"));
+	const run = Transaction.run()(Transaction.make(numeric, label));
+
+	type Outputs = typeof run extends Deferred<Result<unknown, infer Acc>> ? Acc : never;
+
+	expectTypeOf<Outputs["label"]>().toEqualTypeOf<string>();
+	// @ts-expect-error — a step id chosen at runtime cannot guarantee an unlisted output
+	expectTypeOf<Outputs["missing"]>().toBeNever();
 });

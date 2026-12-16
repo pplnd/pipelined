@@ -1,3 +1,4 @@
+import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Lens } from "../Lens.ts";
@@ -184,4 +185,41 @@ test("negative: disallows invalid property keys, mismatched types, and incompati
 
 	// @ts-expect-error Cannot compose Lens<User, string> with Optional<ProfileLocal, string>
 	expectTypeOf(Lens.andThenOptional(bioOpt)(nameLens)).toBeObject();
+});
+
+test("from.property: dynamic writes must be valid for each possible field", () => {
+	const profile = { name: "Ada", email: "ada@example.org", age: 33 };
+	const contact = (key: "name" | "email") => Lens.from.property<typeof profile>()(key);
+
+	expectTypeOf(contact("name").set("Grace")(profile)).toEqualTypeOf<typeof profile>();
+
+	const field = (key: "name" | "age") => Lens.from.property<typeof profile>()(key);
+
+	// @ts-expect-error The selected property may be name, which requires a string.
+	expectTypeOf(field("name").set(42)).toBeFunction();
+	expectTypeOf(field("age").get(profile)).toEqualTypeOf<string | number>();
+});
+
+test("from.property: only statically required keys produce a total lens", () => {
+	// @ts-expect-error — an index signature cannot guarantee that a key exists
+	Lens.from.property<Record<string, number>>()("missing");
+	// @ts-expect-error — an optional property is not a total focus
+	Lens.from.property<{ a: number; b?: string; }>()("b");
+
+	expectTypeOf(Lens.from.property<{ a: number | undefined; }>()("a")).toBeObject();
+});
+
+test("get: an optic over a choice of keys reads through a pipeline", () => {
+	const lens = Lens.from.property<{ name: string; visits: number; }>()(constTruthyBool() ? "name" : "visits");
+	const structure = { name: "a", visits: 1 };
+
+	expectTypeOf(pipe(structure, Lens.get(lens))).toEqualTypeOf<string | number>();
+	expectTypeOf(Lens.get(lens)(structure)).toEqualTypeOf<string | number>();
+
+	// @ts-expect-error The returned getter only accepts the optic's structure type.
+	Lens.get(lens)({ other: true });
+	// @ts-expect-error Writing through a choice of keys is unsafe.
+	Lens.set(lens)("updated")(structure);
+	// @ts-expect-error Transforming through a choice of keys is unsafe.
+	Lens.modify(lens)((value) => value)(structure);
 });

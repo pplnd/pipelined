@@ -150,7 +150,8 @@ export namespace Op {
 	export type Retrying<E> = WithKind<"Retrying"> & {
 		readonly attempt: number;
 		readonly lastError: E;
-		readonly nextRetryIn?: number;
+		/** Zero for an immediate retry. */
+		readonly nextRetryIn: Duration;
 	};
 	/** A running interpreter of an `Op`: runs work, controls overlap, and exposes the current state. */
 	export type Manager<Args extends readonly unknown[], E, A, S extends State<E, A>> = {
@@ -794,7 +795,7 @@ const OpOutcome = {
 	 * ```
 	 */
 	chain:
-		<A, B, E2 = never>(transform: (value: A) => Op.Outcome<E2, B>) =>
+		<A, B = never, E2 = never>(transform: (value: A) => Op.Outcome<E2, B>) =>
 		<E1 = never>(outcome: Op.Outcome<E1, A>): Op.Outcome<E1 | E2, B> =>
 			outcome.kind === "OpOk" ? transform(outcome.value) : outcome as Op.Outcome<E1 | E2, B>,
 
@@ -834,6 +835,7 @@ const OpOutcome = {
 
 	/**
 	 * Recovers from an Err outcome by applying a recovery function that returns a new Op.Outcome.
+	 * Only the error channel changes; the success type passes through.
 	 *
 	 * @example
 	 * ```ts
@@ -841,7 +843,7 @@ const OpOutcome = {
 	 * ```
 	 */
 	recover:
-		<E1, B, E2 = never>(handler: (error: E1) => Op.Outcome<E2, B>) =>
+		<E1, B = never, E2 = never>(handler: (error: E1) => Op.Outcome<E2, B>) =>
 		<A = never>(outcome: Op.Outcome<E1, A>): Op.Outcome<E2, A | B> =>
 			outcome.kind === "OpErr" ? handler(outcome.error) : outcome as Op.Outcome<E2, A | B>,
 

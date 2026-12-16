@@ -10,84 +10,118 @@ import { Task as CoreTask } from "../Core/Task.ts";
 import { Validation as CoreValidation } from "../Core/Validation.ts";
 import { isNonEmptyArr, type NonEmptyArr, type TaskValue } from "../internal/InternalTypes";
 import { toBoundedCount, toPositiveInteger } from "../internal/Numbers.ts";
+import type { Rec } from "./Rec.ts";
+const hasEndpoints = <A>(items: readonly A[]): items is NonEmptyArr<A> =>
+	isNonEmptyArr(items) && Object.hasOwn(items, 0) && Object.hasOwn(items, items.length - 1);
 
 // =============================================================================
 // Private Helpers & Traverse/Sequence Implementations
 // =============================================================================
+// The callback's return type is inferred as a whole, so a callback that chooses between two
+// unrelated payloads keeps both instead of binding to the first branch.
 const traverseMaybe =
-	<A = unknown, B = unknown>(transform: (item: A) => CoreMaybe<B>) => (items: readonly A[]): CoreMaybe<readonly B[]> => {
+	<A = unknown, T extends CoreMaybe<unknown> = CoreMaybe<unknown>>(transform: (item: A) => T) =>
+	(items: readonly A[]): CoreMaybe<readonly MaybeValue<T>[]> => {
 		const n = items.length;
-		const result = new Array<B>(n);
+		const result = new Array<MaybeValue<T>>(n);
 		for (let i = 0; i < n; i++) {
 			const mapped = transform(items[i]);
 			if (mapped.kind === "None") { return CoreMaybe.make.none(); }
-			result[i] = mapped.value;
+			result[i] = (mapped as CoreMaybe.Some<MaybeValue<T>>).value;
 		}
 		return CoreMaybe.make.some(result);
 	};
 
-const sequenceMaybe = <A = never>(items: readonly CoreMaybe<A>[]): CoreMaybe<readonly A[]> =>
-	traverseMaybe<CoreMaybe<A>, A>((item) => item)(items);
+type MaybeValue<T> = T extends CoreMaybe.Some<infer A> ? A : never;
+function sequenceMaybe<T extends CoreMaybe<unknown>>(items: readonly T[]): CoreMaybe<readonly MaybeValue<T>[]>;
+function sequenceMaybe<A>(items: readonly CoreMaybe<A>[]): CoreMaybe<readonly A[]>;
+function sequenceMaybe(items: readonly CoreMaybe<unknown>[]) {
+	return traverseMaybe((item: CoreMaybe<unknown>) => item)(items);
+}
 
+// The callback's return type is inferred as a whole, so a callback that chooses between two
+// unrelated payloads or two unrelated errors keeps both instead of binding to the first branch.
 const traverseResult =
-	<E = never, A = unknown, B = unknown>(transform: (item: A) => CoreResult<E, B>) =>
-	(items: readonly A[]): CoreResult<E, readonly B[]> => {
+	<A = unknown, T extends CoreResult<unknown, unknown> = CoreResult<unknown, unknown>>(transform: (item: A) => T) =>
+	(items: readonly A[]): CoreResult<ResultError<T>, readonly ResultValue<T>[]> => {
 		const n = items.length;
-		const result = new Array<B>(n);
+		const result = new Array<ResultValue<T>>(n);
 		for (let i = 0; i < n; i++) {
 			const mapped = transform(items[i]);
-			if (mapped.kind === "Err") { return mapped; }
-			result[i] = mapped.value;
+			if (mapped.kind === "Err") { return mapped as CoreResult.Err<ResultError<T>>; }
+			result[i] = (mapped as CoreResult.Ok<ResultValue<T>>).value;
 		}
 		return CoreResult.make.ok(result);
 	};
 
-const sequenceResult = <E = never, A = never>(items: readonly CoreResult<E, A>[]): CoreResult<E, readonly A[]> =>
-	traverseResult<E, CoreResult<E, A>, A>((item) => item)(items);
+type ResultValue<T> = T extends CoreResult.Ok<infer A> ? A : never;
+type ResultError<T> = T extends CoreResult.Err<infer E> ? E : never;
+function sequenceResult<T extends CoreResult<unknown, unknown>>(
+	items: readonly T[],
+): CoreResult<ResultError<T>, readonly ResultValue<T>[]>;
+function sequenceResult<E, A>(items: readonly CoreResult<E, A>[]): CoreResult<E, readonly A[]>;
+function sequenceResult(items: readonly CoreResult<unknown, unknown>[]) {
+	return traverseResult((item: CoreResult<unknown, unknown>) => item)(items);
+}
 
+// The callback's return type is inferred as a whole, so a callback that chooses between two
+// unrelated payloads or two unrelated errors keeps both instead of binding to the first branch.
 const traverseValidation =
-	<E = never, A = unknown, B = unknown>(transform: (item: A) => CoreValidation<E, B>) =>
-	(items: readonly A[]): CoreValidation<E, readonly B[]> => {
+	<A = unknown, T extends CoreValidation<unknown, unknown> = CoreValidation<unknown, unknown>>(
+		transform: (item: A) => T,
+	) =>
+	(items: readonly A[]): CoreValidation<ValidationError<T>, readonly ValidationValue<T>[]> => {
 		const n = items.length;
-		const result = new Array<B>(n);
-		const errors: E[] = [];
+		const result = new Array<ValidationValue<T>>(n);
+		const errors: ValidationError<T>[] = [];
 		for (let i = 0; i < n; i++) {
 			const mapped = transform(items[i]);
 			if (CoreValidation.is.failed(mapped)) {
 				for (let j = 0; j < mapped.errors.length; j++) {
-					errors.push(mapped.errors[j]);
+					errors.push(mapped.errors[j] as ValidationError<T>);
 				}
 			} else if (errors.length === 0) {
-				result[i] = mapped.value;
+				result[i] = (mapped as CoreValidation.Passed<ValidationValue<T>>).value;
 			}
 		}
 		return isNonEmptyArr(errors) ? CoreValidation.make.failedAll(errors) : CoreValidation.make.passed(result);
 	};
 
-const sequenceValidation = <E = never, A = never>(
-	items: readonly CoreValidation<E, A>[],
-): CoreValidation<E, readonly A[]> => traverseValidation<E, CoreValidation<E, A>, A>((item) => item)(items);
+type ValidationValue<T> = T extends CoreValidation.Passed<infer A> ? A : never;
+type ValidationError<T> = T extends CoreValidation.Failed<infer E> ? E : never;
+function sequenceValidation<T extends CoreValidation<unknown, unknown>>(
+	items: readonly T[],
+): CoreValidation<ValidationError<T>, readonly ValidationValue<T>[]>;
+function sequenceValidation<E, A>(items: readonly CoreValidation<E, A>[]): CoreValidation<E, readonly A[]>;
+function sequenceValidation(items: readonly CoreValidation<unknown, unknown>[]) {
+	return traverseValidation((item: CoreValidation<unknown, unknown>) => item)(items);
+}
 
+// The callback's return type is inferred as a whole, so a callback that chooses between two
+// unrelated payloads keeps both instead of binding to the first branch.
 const traverseTask =
-	<A = unknown, B = unknown>(transform: (item: A) => CoreTask<B>, options?: { concurrency?: number; }) =>
-	(items: readonly A[]): CoreTask<readonly B[]> =>
+	<A = unknown, T extends CoreTask<unknown> = CoreTask<unknown>>(
+		transform: (item: A) => T,
+		options?: { concurrency?: number; },
+	) =>
+	(items: readonly A[]): CoreTask<readonly TaskValue<T>[]> =>
 	(signal) => {
 		const n = items.length;
-		const tasks = new Array<CoreTask<B>>(n);
+		const tasks = new Array<CoreTask<TaskValue<T>>>(n);
 		for (let i = 0; i < n; i++) {
-			tasks[i] = transform(items[i]);
+			tasks[i] = transform(items[i]) as CoreTask<TaskValue<T>>;
 		}
 		return CoreTask.all(tasks, options)(signal);
 	};
 
-const sequenceTask = <T extends readonly CoreTask<unknown>[]>(
-	items: T,
+function sequenceTask<T extends CoreTask<unknown>>(
+	items: readonly T[],
 	options?: { concurrency?: number; },
-): CoreTask<readonly TaskValue<T[number]>[]> =>
-	traverseTask<CoreTask<TaskValue<T[number]>>, TaskValue<T[number]>>(
-		(item) => item as CoreTask<TaskValue<T[number]>>,
-		options,
-	)(items as readonly CoreTask<TaskValue<T[number]>>[]);
+): CoreTask<readonly TaskValue<T>[]>;
+function sequenceTask<A>(items: readonly CoreTask<A>[], options?: { concurrency?: number; }): CoreTask<readonly A[]>;
+function sequenceTask(items: readonly CoreTask<unknown>[], options?: { concurrency?: number; }) {
+	return traverseTask((item: CoreTask<unknown>) => item, options)(items);
+}
 
 /**
  * Functional array utilities that compose well with pipe.
@@ -119,7 +153,7 @@ const sequenceTask = <T extends readonly CoreTask<unknown>[]>(
 // --- Safe access ---
 
 /**
- * Returns the first element of an array, or None if the array is empty.
+ * Returns the first element of an array, or None if that slot is missing.
  *
  * @see {@link last} for accessing the final element.
  * @see {@link tail} for all elements except the first.
@@ -131,10 +165,10 @@ const sequenceTask = <T extends readonly CoreTask<unknown>[]>(
  * ```
  */
 const head = <A>(items: readonly A[]): CoreMaybe<A> =>
-	items.length > 0 ? CoreMaybe.make.some(items[0]) : CoreMaybe.make.none();
+	Object.hasOwn(items, 0) ? CoreMaybe.make.some(items[0]) : CoreMaybe.make.none();
 
 /**
- * Returns the last element of an array, or None if the array is empty.
+ * Returns the last element of an array, or None if that slot is missing.
  *
  * @see {@link head} for accessing the first element.
  * @see {@link init} for all elements except the last.
@@ -146,7 +180,9 @@ const head = <A>(items: readonly A[]): CoreMaybe<A> =>
  * ```
  */
 const last = <A>(items: readonly A[]): CoreMaybe<A> =>
-	items.length > 0 ? CoreMaybe.make.some(items[items.length - 1]) : CoreMaybe.make.none();
+	items.length > 0 && Object.hasOwn(items, items.length - 1)
+		? CoreMaybe.make.some(items[items.length - 1])
+		: CoreMaybe.make.none();
 
 /**
  * Returns all elements except the first, or None if the array is empty.
@@ -179,7 +215,8 @@ const init = <A>(items: readonly A[]): CoreMaybe<readonly A[]> =>
 // --- Search ---
 
 /**
- * Returns the first element matching the predicate, or None.
+ * Returns the first element matching the predicate, or None. Holes are skipped; an explicitly stored
+ * `undefined` is checked.
  *
  * @see {@link findLast} for finding the last matching element.
  * @see {@link findIndex} for obtaining the index of the first matching element.
@@ -194,14 +231,15 @@ function findFirst<A>(predicate: Predicate<A>): (items: readonly A[]) => CoreMay
 function findFirst<A>(predicate: Predicate<A>): (items: readonly A[]) => CoreMaybe<A> {
 	return (items: readonly A[]): CoreMaybe<A> => {
 		for (let i = 0; i < items.length; i++) {
-			if (predicate(items[i])) { return CoreMaybe.make.some(items[i]); }
+			if (Object.hasOwn(items, i) && predicate(items[i])) { return CoreMaybe.make.some(items[i]); }
 		}
 		return CoreMaybe.make.none();
 	};
 }
 
 /**
- * Returns the last element matching the predicate, or None.
+ * Returns the last element matching the predicate, or None. Holes are skipped; an explicitly stored
+ * `undefined` is checked.
  *
  * @see {@link findFirst} for finding the first matching element.
  *
@@ -215,14 +253,15 @@ function findLast<A>(predicate: Predicate<A>): (items: readonly A[]) => CoreMayb
 function findLast<A>(predicate: Predicate<A>): (items: readonly A[]) => CoreMaybe<A> {
 	return (items: readonly A[]): CoreMaybe<A> => {
 		for (let i = items.length - 1; i >= 0; i--) {
-			if (predicate(items[i])) { return CoreMaybe.make.some(items[i]); }
+			if (Object.hasOwn(items, i) && predicate(items[i])) { return CoreMaybe.make.some(items[i]); }
 		}
 		return CoreMaybe.make.none();
 	};
 }
 
 /**
- * Returns the index of the first element matching the predicate, or None.
+ * Returns the index of the first element matching the predicate, or None. Holes are skipped; an
+ * explicitly stored `undefined` is checked.
  *
  * @see {@link findFirst} for finding the matching element value.
  *
@@ -233,7 +272,7 @@ function findLast<A>(predicate: Predicate<A>): (items: readonly A[]) => CoreMayb
  */
 const findIndex = <A>(predicate: Predicate<A>) => (items: readonly A[]): CoreMaybe<number> => {
 	for (let i = 0; i < items.length; i++) {
-		if (predicate(items[i])) { return CoreMaybe.make.some(i); }
+		if (Object.hasOwn(items, i) && predicate(items[i])) { return CoreMaybe.make.some(i); }
 	}
 	return CoreMaybe.make.none();
 };
@@ -448,7 +487,8 @@ const partitionMap =
 	};
 
 /**
- * Groups elements by the key `keyBy` produces for each item.
+ * Groups elements by the key `keyBy` produces for each item. Returns a `Rec.Sparse` record whose
+ * present keys map to non-empty groups.
  *
  * @see {@link indexBy} for indexing elements into a Map.
  *
@@ -460,7 +500,7 @@ const partitionMap =
  * ); // { a: ["apple", "avocado"], b: ["banana"] }
  * ```
  */
-const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Record<string, NonEmptyArr<A>> => {
+const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Rec.Sparse<NonEmptyArr<A>> => {
 	const result: Record<string, A[]> = {};
 	const n = items.length;
 	for (let i = 0; i < n; i++) {
@@ -475,7 +515,7 @@ const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Record
 			result[key] = [item];
 		}
 	}
-	return result as unknown as Record<string, NonEmptyArr<A>>;
+	return result as unknown as Rec.Sparse<NonEmptyArr<A>>;
 };
 
 /**
@@ -549,9 +589,7 @@ const uniqWith = <A>(areEqual: Equality<A>) => (items: readonly A[]): readonly A
 
 /**
  * Sorts an array using a comparison function. Returns a new array.
- * To sort with a typed `Ordering<A>`, prefer `Arr.sortWith`.
- *
- * @see {@link sortWith} for sorting using typed Ordering instances.
+ * Accepts a comparator or an `Ordering<A>`, such as `Ordering.number`.
  *
  * @example
  * ```ts
@@ -562,28 +600,6 @@ const sortBy = <A>(compare: Ordering<A>) => (items: readonly A[]): readonly A[] 
 	const arr = items as A[];
 	if (typeof arr.toSorted === "function") { return arr.toSorted(compare); }
 	return [...items].sort(compare);
-};
-
-/**
- * Sorts an array using an `Ordering<A>`. Returns a new array without mutating the original.
- * Use this over `sortBy` when you have a typed `Ordering<A>` from the `Ordering` module.
- *
- * @see {@link sortBy} for sorting using a comparator function.
- *
- * @example
- * ```ts
- * pipe([3, 1, 2], Arr.sortWith(Ordering.number)); // [1, 2, 3]
- *
- * type Product = { price: number };
- * const products: Product[] = [{ price: 20 }, { price: 10 }];
- * const byPrice = pipe(Ordering.number, Ordering.by((p: Product) => p.price));
- * pipe(products, Arr.sortWith(byPrice));
- * ```
- */
-const sortWith = <A>(ordering: Ordering<A>) => (items: readonly A[]): readonly A[] => {
-	const arr = items as A[];
-	if (typeof arr.toSorted === "function") { return arr.toSorted(ordering); }
-	return [...items].sort(ordering);
 };
 
 // --- Combine ---
@@ -1006,7 +1022,7 @@ const partitionMaybe =
 
 /**
  * Safely looks up an element by index. Supports negative indices counting back from the end.
- * Returns `None` if the index is out of bounds.
+ * Returns `None` for a hole or an out-of-bounds index.
  *
  * @example
  * ```ts
@@ -1020,7 +1036,7 @@ const at = (index: number) => <A>(items: readonly A[]): CoreMaybe<A> => {
 		return CoreMaybe.make.none();
 	}
 	const targetIndex = index < 0 ? items.length + index : index;
-	if (targetIndex < 0 || targetIndex >= items.length) {
+	if (targetIndex < 0 || targetIndex >= items.length || !Object.hasOwn(items, targetIndex)) {
 		return CoreMaybe.make.none();
 	}
 	return CoreMaybe.make.some(items[targetIndex]);
@@ -1215,7 +1231,7 @@ const ArrIs = {
 	empty: <A>(items: readonly A[]): boolean => items.length === 0,
 
 	/**
-	 * Returns `true` when the array contains at least one element.
+	 * Returns `true` when the array has an own element at its first and last slot.
 	 *
 	 * @see {@link empty} for checking if an array is empty.
 	 *
@@ -1225,7 +1241,7 @@ const ArrIs = {
 	 * pipe([], Arr.is.nonEmpty);     // false
 	 * ```
 	 */
-	nonEmpty: <A>(items: readonly A[]): items is NonEmptyArr<A> => isNonEmptyArr(items),
+	nonEmpty: <A>(items: readonly A[]): items is NonEmptyArr<A> => hasEndpoints(items),
 };
 
 const ArrNonEmpty = {
@@ -1241,7 +1257,7 @@ const ArrNonEmpty = {
 
 	from: {
 		/**
-		 * Refines a standard array to a NonEmptyArr, returning `Some` if length > 0, `None` otherwise.
+		 * Refines a standard array to a NonEmptyArr, returning `Some` when both endpoints exist, `None` otherwise.
 		 *
 		 * @example
 		 * ```ts
@@ -1250,7 +1266,7 @@ const ArrNonEmpty = {
 		 * ```
 		 */
 		array: <A>(items: readonly A[]): CoreMaybe<NonEmptyArr<A>> =>
-			isNonEmptyArr(items) ? CoreMaybe.make.some(items) : CoreMaybe.make.none(),
+			hasEndpoints(items) ? CoreMaybe.make.some(items) : CoreMaybe.make.none(),
 	},
 
 	/**
@@ -1384,7 +1400,6 @@ export const Arr = {
 	uniqBy,
 	uniqWith,
 	sortBy,
-	sortWith,
 	zip,
 	zipWith,
 	intersperse,
@@ -1418,11 +1433,17 @@ export const Arr = {
 	unfold,
 	is: ArrIs,
 	/**
-	 * Maps elements to an effectful container and aggregates the results.
+	 * Maps elements to an effectful container and aggregates the results. A callback that chooses
+	 * between two unrelated payloads or errors keeps every branch.
+	 *
+	 * @see {@link sequence} for combining containers that already exist.
 	 */
 	traverse: { Maybe: traverseMaybe, Result: traverseResult, Task: traverseTask, Validation: traverseValidation },
 	/**
-	 * Sequences an array of effectful containers into a container of array.
+	 * Sequences an array of effectful containers into a container of an array. Explicit payload type
+	 * arguments remain accepted for empty inputs.
+	 *
+	 * @see {@link traverse} for mapping elements into containers before combining them.
 	 */
 	sequence: { Maybe: sequenceMaybe, Result: sequenceResult, Task: sequenceTask, Validation: sequenceValidation },
 	/**

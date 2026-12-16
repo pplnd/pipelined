@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { MatchHandlerReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
+import type { MatchHandlerReturn, WidenedReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import type { Op } from "./Op.ts";
 import type { Predicate } from "./Predicate.ts";
@@ -80,8 +80,16 @@ type StructValueOf<T> = T extends RemoteData.Success<infer A> ? A : never;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
-		& { [K in keyof T as undefined extends T[K] ? never : K]: StructValueOf<T[K]>; }
-		& { [K in keyof T as undefined extends T[K] ? K : never]?: StructValueOf<NonNullable<T[K]>>; }
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+			]: StructValueOf<T[K]>;
+		}
+		& {
+			[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?: StructValueOf<
+				NonNullable<T[K]>
+			>;
+		}
 	>
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
@@ -115,6 +123,19 @@ type MatchRemoteDataCases<E, A> = {
 	success: (value: A) => unknown;
 };
 
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between variant-only RemoteData values — infer each handler on its own and
+// widen to the union of their returns. The channels come from the whole input, not from one branch.
+// The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchRemoteData<S extends RemoteData<unknown, unknown>, B1, B2, B3, B4>(
+	cases: {
+		notAsked: () => B1;
+		loading: () => B2;
+		failure: (error: StructErrorOf<S>) => B3;
+		success: (value: StructValueOf<S>) => B4;
+	},
+): (remoteData: S) => WidenedReturn<B1, WidenedReturn<B2, WidenedReturn<B3, B4>>>;
 function matchRemoteData<E, A, B>(
 	cases: { notAsked: () => B; loading: () => B; failure: (error: E) => B; success: (value: A) => B; },
 ): (remoteData: RemoteData<E, A>) => B;
@@ -275,7 +296,7 @@ export const RemoteData = {
 	 * ```
 	 */
 	chain:
-		<E2 = never, A = unknown, B = unknown>(transform: (value: A) => RemoteData<E2, B>) =>
+		<E2 = never, A = unknown, B = never>(transform: (value: A) => RemoteData<E2, B>) =>
 		<E1 = never>(remoteData: RemoteData<E1, A>): RemoteData<E1 | E2, B> =>
 			isSuccess(remoteData) ? transform(remoteData.value) : (remoteData as RemoteData<E1 | E2, B>),
 
@@ -309,7 +330,9 @@ export const RemoteData = {
 	 *
 	 * The record is `Success` only when every field is `Success`. Otherwise the first `Failure`
 	 * wins, then `Loading`, then `NotAsked`, matching `RemoteData.apply`. Own keys are processed
-	 * in order; inherited fields are not supported. A field whose value is `undefined` is skipped and typed optional in the output record.
+	 * in order; inherited fields are not supported. A field whose value is `undefined` is skipped
+	 * and typed optional in the output record. A key from an index signature is also typed optional
+	 * in the output record.
 	 *
 	 * @see {@link RemoteData.apply} to combine two values with a wrapped function.
 	 *
@@ -361,9 +384,9 @@ export const RemoteData = {
 	 * Pattern matches on a RemoteData, returning the result of the matching case.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Inside `pipe`, handlers that return unrelated types widen to the
+	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
+	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
 	 * @see {@link RemoteData.matchValue} to dispatch on a value directly and return the union of
 	 * handler returns.
@@ -386,9 +409,8 @@ export const RemoteData = {
 	/**
 	 * Dispatches on a RemoteData value directly, returning the union of handler returns.
 	 *
-	 * Unlike {@link RemoteData.match}, handlers do not need to agree on one return type — unrelated
-	 * handler returns widen to their union. Prefer this form for direct elimination outside
-	 * pipelines (render bodies, one-off branches); use {@link RemoteData.match} inside `pipe`.
+	 * The matching handler runs immediately, which suits direct elimination outside pipelines
+	 * (render bodies, one-off branches); use {@link RemoteData.match} inside `pipe`.
 	 *
 	 * @example
 	 * ```ts

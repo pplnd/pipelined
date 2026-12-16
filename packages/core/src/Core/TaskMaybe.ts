@@ -1,9 +1,10 @@
 import {
 	type AssignedField,
 	type Awaitable,
-	type KeysOfUnion,
+	type FreshKey,
 	type MatchHandlerReturn,
 	type TaskValue,
+	type WidenedReturn,
 } from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
@@ -16,8 +17,16 @@ type MaybeOkOf<R> = R extends CoreMaybe.Some<infer A> ? A : never;
 type TaskMaybeValueOf<T> = MaybeOkOf<TaskValue<T>>;
 export type TaskMaybeStructOutput<T> = T extends unknown
 	? StructSimplify<
-		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskMaybeValueOf<T[K]>; }
-		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskMaybeValueOf<NonNullable<T[K]>>; }
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+			]: TaskMaybeValueOf<T[K]>;
+		}
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
+			]?: TaskMaybeValueOf<NonNullable<T[K]>>;
+		}
 	>
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
@@ -37,12 +46,25 @@ const chainTaskMaybe =
 		)(task);
 
 const matchTaskMaybeCases =
-	<A, B>(cases: { none: () => B; some: (value: A) => B; }) => (task: Task.Maybe<A>): Task<B> =>
+	<A, B>(cases: { none: () => B; some: (value: A) => B; }) => (task: Task.Maybe<A>): Task<Awaited<B>> =>
 		Task.map(CoreMaybe.match(cases))(task);
 
 type MatchTaskMaybeCases<A> = { none: () => unknown; some: (value: A) => unknown; };
 
-function matchTaskMaybe<A, B>(cases: { none: () => B; some: (value: A) => B; }): (task: Task.Maybe<A>) => Task<B>;
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between a Some-only and a None-only task — infer each handler on its own and
+// widen to the union of their resolved returns. The payload comes from the whole input task.
+// Each handler return is inferred on its own and resolved, so a sync branch beside an async one
+// widens to their union. The payload comes from the whole input task, so a choice between a
+// Some-only and a None-only task reaches the handler instead of handing it `never`.
+// The input type leads the parameter list, so an explicit `<A, B>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchTaskMaybe<S extends Task.Maybe<unknown>, B1, B2>(
+	cases: { none: () => B1; some: (value: TaskMaybeValueOf<S>) => B2; },
+): (task: S) => Task<Awaited<WidenedReturn<B1, B2>>>;
+function matchTaskMaybe<A, B>(
+	cases: { none: () => B; some: (value: A) => B; },
+): (task: Task.Maybe<A>) => Task<Awaited<B>>;
 function matchTaskMaybe(cases: any): any {
 	return matchTaskMaybeCases(cases);
 }
@@ -50,7 +72,7 @@ function matchTaskMaybe(cases: any): any {
 function matchValueTaskMaybe<A, const Cases extends MatchTaskMaybeCases<A>>(
 	task: Task.Maybe<A>,
 	cases: Cases,
-): Task<MatchHandlerReturn<Cases>>;
+): Task<Awaited<MatchHandlerReturn<Cases>>>;
 function matchValueTaskMaybe(task: Task.Maybe<any>, cases: any): any {
 	return matchTaskMaybeCases(cases)(task);
 }
@@ -215,11 +237,11 @@ export const TaskMaybe = {
 
 	/**
 	 * Pattern matches on a Task.Maybe, returning a Task of the result.
+	 * Promise-returning handlers yield their resolved values.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Handlers that return unrelated types widen to the union of
+	 * their returns, so a sync branch beside an async one needs no annotation.
 	 *
 	 * @see {@link Task.Maybe.matchValue} to dispatch on a Task directly and return the union of
 	 * handler returns.
@@ -239,10 +261,11 @@ export const TaskMaybe = {
 
 	/**
 	 * Dispatches on a Task.Maybe value directly, returning a Task of the union of handler returns.
+	 * Promise-returning handlers yield their resolved values.
 	 *
-	 * Unlike {@link Task.Maybe.match}, handlers do not need to agree on one return type — unrelated
-	 * handler returns widen to their union. Prefer this form for direct elimination outside
-	 * pipelines; use {@link Task.Maybe.match} inside `pipe`. The returned Task stays lazy.
+	 * Dispatches on the value itself, which suits direct elimination outside pipelines
+	 * (render bodies, one-off branches); use {@link Task.Maybe.match} inside `pipe`. The returned
+	 * value stays lazy.
 	 *
 	 * @example
 	 * ```ts
@@ -256,7 +279,7 @@ export const TaskMaybe = {
 
 	/**
 	 * Returns the value or a default if the Task.Maybe resolves to None.
-	 * The default can be a different type, widening the result to `Task<A | B>`.
+	 * The default can be a different type, widening the result to `Task<Awaited<A | B>>`.
 	 *
 	 * @example
 	 * ```ts
@@ -266,7 +289,7 @@ export const TaskMaybe = {
 	 * ); // Task resolving to 0
 	 * ```
 	 */
-	getOrElse: <B>(fallback: () => B) => <A = never>(task: Task.Maybe<A>): Task<A | B> =>
+	getOrElse: <B>(fallback: () => B) => <A = never>(task: Task.Maybe<A>): Task<Awaited<A | B>> =>
 		Task.map(CoreMaybe.getOrElse<B>(fallback))(task),
 
 	/**
@@ -349,9 +372,12 @@ export const TaskMaybe = {
 
 	/**
 	 * Evaluates a new Task.Maybe using the current accumulator and attaches the output to a new key.
+	 * The key must not already exist on the accumulator — use `map` to update an existing field.
+	 * The accumulator is expected to be a plain object (own enumerable properties).
 	 *
-	 * A key chosen at runtime is checked against the accumulator as a whole: if any alternative
-	 * already exists, the call is rejected rather than silently dropping that branch.
+	 * The key is checked at compile time against the accumulator as a whole: a key chosen at
+	 * runtime, a widened `string`, or the string form of a numeric field is rejected when it can
+	 * match an existing field, rather than silently dropping a branch.
 	 *
 	 * @example
 	 * ```ts
@@ -362,17 +388,14 @@ export const TaskMaybe = {
 	 * ```
 	 */
 	assign:
-		<K extends string, A extends object, B>(
-			key: [K] extends [KeysOfUnion<A>] ? never : K,
-			transform: (value: A) => Task.Maybe<B>,
-		) =>
-		(task: Task.Maybe<A>): Task.Maybe<K extends unknown ? A & { [P in K]: B; } : never> =>
-			chainTaskMaybe<A, Task.Maybe<A & { [P in K]: B; }>>((acc) =>
-				mapTaskMaybe<B, A & { [P in K]: B; }>((val) => {
-					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & { [P in K]: B; };
+		<K extends string, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Task.Maybe<B>) =>
+		(task: Task.Maybe<A>): Task.Maybe<A & AssignedField<K, B>> =>
+			chainTaskMaybe<A, Task.Maybe<A & AssignedField<K, B>>>((acc) =>
+				mapTaskMaybe<B, A & AssignedField<K, B>>((val) => {
+					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & AssignedField<K, B>;
 					return accumulator;
 				})(transform(acc))
-			)(task) as Task.Maybe<K extends unknown ? A & { [P in K]: B; } : never>,
+			)(task) as Task.Maybe<A & AssignedField<K, B>>,
 
 	/**
 	 * Recovers from a None state by providing a fallback Task.Maybe.
@@ -391,6 +414,8 @@ export const TaskMaybe = {
 	/**
 	 * Combines a record of Task.Maybes into a single Task.Maybe of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
 	 * Evaluates fields in parallel and returns None if any task resolves to None. A field whose value is `undefined` is skipped and typed optional in the output record.
+	 * An input typed with an index signature — `Record<string, Task.Maybe<...>>` — types every output
+	 * field optional, because the dictionary does not promise which keys are present.
 	 *
 	 * @example
 	 * ```ts

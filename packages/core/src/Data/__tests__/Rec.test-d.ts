@@ -11,7 +11,7 @@ test("is: guards empty and non-empty records", () => {
 	expectTypeOf(Rec.is.empty(r)).toEqualTypeOf<boolean>();
 
 	if (Rec.is.nonEmpty(r)) {
-		expectTypeOf(r).toEqualTypeOf<Rec.NonEmpty<number>>();
+		expectTypeOf(Rec.NonEmpty.values(r)[0]).toEqualTypeOf<number>();
 	}
 });
 
@@ -24,7 +24,7 @@ test("map, filterMap, mapWithKey, mapKeys, mapEntries: transforms record structu
 
 	const filterMapped = pipe(r, Rec.filterMap((n) => (n > 1 ? Maybe.make.some(n.toString()) : Maybe.make.none())));
 
-	expectTypeOf(filterMapped).toEqualTypeOf<Readonly<Record<string, string>>>();
+	expectTypeOf(filterMapped).toEqualTypeOf<Rec.Sparse<string>>();
 
 	const mappedKey = pipe(r, Rec.mapWithKey((k, v) => `${k}:${v}`));
 
@@ -32,11 +32,11 @@ test("map, filterMap, mapWithKey, mapKeys, mapEntries: transforms record structu
 
 	const mappedKeys = pipe(r, Rec.mapKeys((k) => k.toUpperCase()));
 
-	expectTypeOf(mappedKeys).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(mappedKeys).toEqualTypeOf<Rec.Sparse<number>>();
 
-	const mappedEnts = pipe(r, Rec.mapEntries((k, v) => [k.toUpperCase(), v * 10] as const));
+	const mappedEnts = pipe(r, Rec.mapEntries((k, v) => [k.toUpperCase(), v * 10]));
 
-	expectTypeOf(mappedEnts).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(mappedEnts).toEqualTypeOf<Rec.Sparse<number>>();
 });
 
 test("filter & filterWithKey: filters records", () => {
@@ -44,11 +44,11 @@ test("filter & filterWithKey: filters records", () => {
 
 	const filtered = pipe(r, Rec.filter((n) => n > 1));
 
-	expectTypeOf(filtered).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(filtered).toEqualTypeOf<Rec.Sparse<number>>();
 
 	const filteredKey = pipe(r, Rec.filterWithKey((k, v) => k === "a" && v > 0));
 
-	expectTypeOf(filteredKey).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(filteredKey).toEqualTypeOf<Rec.Sparse<number>>();
 });
 
 test("lookup: retrieves value by key as Maybe", () => {
@@ -85,25 +85,25 @@ test("merge & mergeWith: merges record structures", () => {
 
 	const merged = pipe(r1, Rec.merge(r2));
 
-	expectTypeOf(merged).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(merged.missing).toEqualTypeOf<number | undefined>();
 
 	const mergedCustom = pipe(r1, Rec.mergeWith((a: number, b: number) => a + b)(r2));
 
-	expectTypeOf(mergedCustom).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(mergedCustom.missing).toEqualTypeOf<number | undefined>();
 });
 
 test("compact: removes None values from Maybe record", () => {
 	const r: Readonly<Record<string, Maybe<number>>> = { a: Maybe.make.some(1), b: Maybe.make.none() };
 	const compacted = Rec.compact(r);
 
-	expectTypeOf(compacted).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(compacted).toEqualTypeOf<Rec.Sparse<number>>();
 });
 
 test("groupBy: creates grouped record of arrays", () => {
 	const items = ["apple", "banana", "avocado"];
 	const grouped = pipe(items, Rec.groupBy((s) => s[0]));
 
-	expectTypeOf(grouped).toEqualTypeOf<Readonly<Record<string, readonly string[]>>>();
+	expectTypeOf(grouped).toEqualTypeOf<Rec.Sparse<readonly string[]>>();
 });
 
 test("traverse & sequence: maps or transposes effects over records", () => {
@@ -111,14 +111,14 @@ test("traverse & sequence: maps or transposes effects over records", () => {
 
 	const travMaybe = pipe(r, Rec.traverse.Maybe((s) => Maybe.make.some(Number(s))));
 
-	expectTypeOf(travMaybe).toEqualTypeOf<Maybe<Readonly<Record<string, number>>>>();
+	expectTypeOf(travMaybe).toEqualTypeOf<Maybe<{ readonly a: number; readonly b: number; }>>();
 
 	const travResult = pipe(
 		r,
 		Rec.traverse.Result((s) => constTruthyBool() ? Result.make.ok(Number(s)) : Result.make.err("parse_err")),
 	);
 
-	expectTypeOf(travResult).toEqualTypeOf<Result<"parse_err", Readonly<Record<string, number>>>>();
+	expectTypeOf(travResult).toEqualTypeOf<Result<"parse_err", { readonly a: number; readonly b: number; }>>();
 
 	const seqMaybe = Rec.sequence.Maybe({ a: Maybe.make.some(1) });
 
@@ -133,7 +133,7 @@ test("from.entries & to.Dict: converts between record and other structures", () 
 	const entries: readonly (readonly [string, number])[] = [["a", 1], ["b", 2]];
 	const fromEntries = Rec.from.entries(entries);
 
-	expectTypeOf(fromEntries).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(fromEntries).toEqualTypeOf<Rec.Sparse<number>>();
 
 	const dict = Rec.to.Dict({ a: 1, b: 2 });
 
@@ -186,7 +186,7 @@ test("interface support and key soundness", () => {
 test("absent channels: empty traversal defaults to never", () => {
 	expectTypeOf(Rec.sequence.Maybe({})).toEqualTypeOf<Maybe<{}>>();
 	expectTypeOf(Rec.sequence.Result({})).toEqualTypeOf<Result<never, {}>>();
-	expectTypeOf(Rec.compact({})).toEqualTypeOf<Readonly<Record<string, never>>>();
+	expectTypeOf(Rec.compact({})).toEqualTypeOf<Rec.Sparse<never>>();
 });
 
 test("merge: accepts a wider base record without erasing its fields", () => {
@@ -206,16 +206,16 @@ test("interface records: lookup, filter, map, mapKeys, compact, mergeWith and si
 
 	expectTypeOf(Rec.lookup("name")(user)).toEqualTypeOf<Maybe<string>>();
 	expectTypeOf(Rec.filter((value: string | number) => String(value).length > 0)(user)).toEqualTypeOf<
-		Readonly<Record<string, string | number>>
+		Rec.Sparse<string | number>
 	>();
 	expectTypeOf(Rec.map((value: string | number) => String(value))(user)).toEqualTypeOf<
 		Readonly<Record<"name" | "age", string>>
 	>();
-	expectTypeOf(Rec.mapKeys((key) => key.toUpperCase())(user)).toEqualTypeOf<Readonly<Record<string, string | number>>>();
+	expectTypeOf(Rec.mapKeys((key) => key.toUpperCase())(user)).toEqualTypeOf<Rec.Sparse<string | number>>();
 	expectTypeOf(Rec.size(user)).toEqualTypeOf<number>();
 	expectTypeOf(Rec.is.empty(user)).toEqualTypeOf<boolean>();
 	expectTypeOf(Rec.mergeWith((a: string, b: string) => a + b)({ name: "a" } as const)({ name: "b" } as const))
-		.toEqualTypeOf<Readonly<Record<string, string>>>();
+		.toEqualTypeOf<{ readonly name: string; }>();
 });
 
 test("compact and sequence: interface records of Maybe/Result preserve value extraction", () => {
@@ -225,7 +225,7 @@ test("compact and sequence: interface records of Maybe/Result preserve value ext
 	}
 	const fields: Fields = { user: Maybe.make.some({ name: "a" }), count: Maybe.make.none() };
 
-	expectTypeOf(Rec.compact(fields)).toEqualTypeOf<Readonly<Record<string, { readonly name: string; } | number>>>();
+	expectTypeOf(Rec.compact(fields)).toEqualTypeOf<Rec.Sparse<{ readonly name: string; } | number>>();
 	expectTypeOf(Rec.sequence.Maybe(fields)).toEqualTypeOf<
 		Maybe<{ readonly user: { readonly name: string; }; readonly count: number; }>
 	>();
@@ -238,7 +238,7 @@ test("compact and sequence: accept optional wrapper fields", () => {
 	}
 	const maybeFields: OptionalMaybeFields = { name: Maybe.make.some("Alice") };
 
-	expectTypeOf(Rec.compact(maybeFields)).toEqualTypeOf<Readonly<Record<string, string>>>();
+	expectTypeOf(Rec.compact(maybeFields)).toEqualTypeOf<Rec.Sparse<string>>();
 	expectTypeOf(Rec.sequence.Maybe(maybeFields)).toEqualTypeOf<
 		Maybe<{ readonly name: string; readonly email?: string | undefined; }>
 	>();
@@ -255,7 +255,7 @@ test("compact and sequence: accept optional wrapper fields", () => {
 });
 
 test("compact and sequence: reject unwrapped fields and arrays", () => {
-	expectTypeOf(Rec.compact({ name: Maybe.make.some("Alice") })).toEqualTypeOf<Readonly<Record<string, string>>>();
+	expectTypeOf(Rec.compact({ name: Maybe.make.some("Alice") })).toEqualTypeOf<Rec.Sparse<string>>();
 
 	// @ts-expect-error mixed record includes a raw string field
 	Rec.compact({ name: Maybe.make.some("Alice"), email: "a@b.c" });
@@ -284,7 +284,7 @@ test("compact and sequence: union records preserve every branch's fields", () =>
 	const maybeFields: MaybeFields = constTruthyBool() ? { email: Maybe.make.some("a") } : { age: Maybe.make.some(1) };
 	const compacted = Rec.compact(maybeFields);
 
-	expectTypeOf(compacted).toEqualTypeOf<Readonly<Record<string, string | number>>>();
+	expectTypeOf(compacted).toEqualTypeOf<Rec.Sparse<string | number>>();
 });
 
 test("sequence and compact: union records with shared and branch-specific keys keep shared fields", () => {
@@ -315,7 +315,7 @@ test("sequence and compact: accept generic record wrappers and wrapped length fi
 
 	expectTypeOf(genericResult({ a })).toEqualTypeOf<Result<string, { readonly a: number; }>>();
 	expectTypeOf(genericMaybe({ b })).toEqualTypeOf<Maybe<{ readonly b: number; }>>();
-	expectTypeOf(genericCompact({ b })).toEqualTypeOf<Readonly<Record<string, number>>>();
+	expectTypeOf(genericCompact({ b })).toEqualTypeOf<Rec.Sparse<number>>();
 
 	const withLength = Rec.sequence.Result({ length: Result.make.ok(1), name: Result.make.ok("x") });
 
@@ -338,10 +338,219 @@ test("sequence and compact: symbol keys are omitted from inputs and outputs", ()
 
 	const compactSymbol = Rec.compact({ [id]: Maybe.make.some(1) });
 
-	expectTypeOf(compactSymbol).toEqualTypeOf<Readonly<Record<string, never>>>();
+	expectTypeOf(compactSymbol).toEqualTypeOf<Rec.Sparse<never>>();
 
 	const rawSymbol = { [id]: "raw" };
 	const ignored = Rec.sequence.Result(rawSymbol);
 
 	expectTypeOf(ignored).toEqualTypeOf<Result<never, {}>>();
+});
+
+test("enumeration: numeric keys become strings and branch-specific values survive", () => {
+	const token = Symbol("internal");
+	const prices = { default: "standard", 42: 15, [token]: true };
+
+	expectTypeOf(Rec.keys(prices)).toEqualTypeOf<readonly ("default" | "42")[]>();
+	expectTypeOf(Rec.values(prices)).toEqualTypeOf<readonly (string | number)[]>();
+	expectTypeOf(Rec.entries(prices)).toEqualTypeOf<readonly (readonly ["default" | "42", string | number])[]>();
+	expectTypeOf(Rec.lookup("42")(prices)).toEqualTypeOf<Maybe<number>>();
+	expectTypeOf(Rec.values({ 42: 15 })).toEqualTypeOf<readonly number[]>();
+
+	const profile = constTruthyBool() ? { kind: "person", phone: 42 } : { kind: "company", fax: "contact" };
+
+	expectTypeOf(Rec.lookup("phone")(profile)).toEqualTypeOf<Maybe<number | undefined>>();
+
+	const inspect = (item: { id: number; email: string; } | { id: number; active: boolean; }) => {
+		expectTypeOf(Rec.values(item)).toEqualTypeOf<readonly (number | string | boolean)[]>();
+		expectTypeOf(Rec.keys(item)).toEqualTypeOf<readonly ("id" | "email" | "active")[]>();
+		expectTypeOf(Rec.lookup("active")(item)).toEqualTypeOf<Maybe<boolean>>();
+	};
+	inspect({ id: 1, email: "a" });
+});
+
+test("selection: dynamic keys guarantee only the selected fields", () => {
+	const key = constTruthyBool() ? "home" : "office";
+	const contact = { home: "private", office: "work" };
+
+	expectTypeOf(Rec.pick(key)(contact)).toEqualTypeOf<{ home: string; } | { office: string; }>();
+
+	const selected = Object.keys(contact).filter((field) => field === key);
+
+	expectTypeOf(Rec.pick(...selected)(contact)).toEqualTypeOf<Partial<typeof contact>>();
+	expectTypeOf(Rec.NonEmpty.singleton(key, 1)).toEqualTypeOf<
+		Rec.NonEmpty<number, "home"> | Rec.NonEmpty<number, "office">
+	>();
+
+	const totals = Rec.mapEntries((label: string, amount: number) => [amount > 0 ? "debit" : "credit", amount])({
+		cost: 1,
+	});
+
+	expectTypeOf(totals.credit).toEqualTypeOf<number | undefined>();
+});
+
+test("updateIn: callbacks receive a Maybe of the actual leaf", () => {
+	const trim = Rec.updateIn(["contact", "name"], (name: Maybe<string>) => Maybe.getOrElse(() => "Guest")(name).trim());
+
+	expectTypeOf(trim({ contact: { name: " Ada " } })).toEqualTypeOf<{ contact: { name: string; }; }>();
+	expectTypeOf(trim({})).toBeObject();
+	// @ts-expect-error Numeric names cannot be trimmed.
+	expectTypeOf(trim({ contact: { name: 42 } })).toBeObject();
+	// @ts-expect-error An absent path must be handled explicitly.
+	expectTypeOf(Rec.updateIn(["contact"], (name: string) => name.trim())).toBeFunction();
+
+	const update = (user: { contact?: { name: string; }; }) => trim(user);
+
+	expectTypeOf(update({})).toBeObject();
+});
+
+test("pick: open records cannot guarantee requested fields", () => {
+	const groups = pipe(["ok"], Rec.groupBy((status) => status));
+
+	expectTypeOf(Rec.pick("failed")(groups).failed).toEqualTypeOf<readonly string[] | undefined>();
+
+	const stats: Record<string, number> & { total: number; } = { total: 2 };
+	const counts = Rec.pick("failed", "total")(stats);
+
+	expectTypeOf(counts.total).toEqualTypeOf<number>();
+	expectTypeOf(counts.failed).toEqualTypeOf<number | undefined>();
+
+	const values = Rec.from.entries<number | undefined>([["explicit", undefined]]);
+
+	expectTypeOf(Rec.lookup("explicit")(values)).toEqualTypeOf<Maybe<number | undefined>>();
+	expectTypeOf(pipe(values, Rec.map((value) => value))).toEqualTypeOf<Rec.Sparse<number | undefined>>();
+});
+
+test("omit: numeric names are stringified and symbols are skipped", () => {
+	const secret = Symbol("secret");
+
+	expectTypeOf(Rec.omit("42")({ 42: 1, keep: true, [secret]: 1 })).toEqualTypeOf<{ keep: boolean; }>();
+});
+
+test("filter: grouped records visit only present entries", () => {
+	const totals = pipe(
+		[1, 2],
+		Rec.groupBy((value) => String(value)),
+		Rec.filter((group) => group.length > 0),
+		Rec.mapWithKey((key, group) => key + group.length),
+	);
+
+	expectTypeOf(Rec.lookup("1")(totals)).toEqualTypeOf<Maybe<string>>();
+	expectTypeOf(Rec.pick("42")({ 42: "priced" })["42"]).toEqualTypeOf<string>();
+});
+
+test("NonEmpty.singleton: a key chosen at runtime does not promise every field", () => {
+	const single = Rec.NonEmpty.singleton(String("id"), 1);
+
+	expectTypeOf(Rec.NonEmpty.values(single)[0]).toEqualTypeOf<number>();
+
+	// @ts-expect-error — the key chosen at runtime may not exist
+	single.missing.toFixed();
+});
+
+test("NonEmpty: a choice of keys keeps payload types", () => {
+	const choiceKey = constTruthyBool() ? "name" : "visits";
+	const single = Rec.NonEmpty.singleton(choiceKey, 1);
+
+	expectTypeOf(Rec.NonEmpty.keys(single)[0]).toEqualTypeOf<"name" | "visits">();
+	expectTypeOf(Rec.NonEmpty.values(single)[0]).toEqualTypeOf<number>();
+	expectTypeOf(Rec.NonEmpty.entries(single)[0]).toEqualTypeOf<readonly ["name" | "visits", number]>();
+});
+
+test("sequence: dynamic dictionary keys stay optional", () => {
+	const maybes: Record<string, Maybe<number>> = { x: Maybe.make.some(1) };
+	const sequenced = Rec.sequence.Maybe(maybes);
+	if (sequenced.kind === "Some") {
+		// @ts-expect-error — an unproven dictionary key is not a number
+		sequenced.value.missing.toFixed();
+	}
+
+	const results: Record<string, Result<string, number>> = { x: Result.make.ok(1) };
+	const sequencedResults = Rec.sequence.Result(results);
+	if (sequencedResults.kind === "Ok") {
+		// @ts-expect-error — an unproven dictionary key is not a number
+		sequencedResults.value.missing.toFixed();
+	}
+
+	if (sequenced.kind === "Some") {
+		expectTypeOf(sequenced.value.x).toEqualTypeOf<number | undefined>();
+	}
+});
+
+test("traverse: known keys survive a successful traversal", () => {
+	const traversed = pipe({ a: 1, b: 2 }, Rec.traverse.Maybe((n) => Maybe.make.some(n * 2)));
+
+	expectTypeOf(traversed).toEqualTypeOf<Maybe<{ readonly a: number; readonly b: number; }>>();
+});
+
+test("NonEmpty.map and mergeWith: guaranteed fields stay required", () => {
+	const mapped = pipe(Rec.NonEmpty.singleton("one", 1), Rec.NonEmpty.map((n) => n * 2));
+
+	expectTypeOf(mapped.one).toEqualTypeOf<number>();
+
+	const merged = Rec.mergeWith((first: number, second: number) => first + second)({ b: 3 })({ a: 1, b: 2 });
+
+	expectTypeOf(merged.a).toEqualTypeOf<number>();
+});
+
+test("merge: a dynamic overlay keeps base fields with a widened value", () => {
+	const merged = Rec.merge(Rec.from.entries([["x", 1]]))({ title: "budget" });
+
+	expectTypeOf(merged.title).toEqualTypeOf<string | number>();
+});
+
+test("omit and pick: unproven dictionary keys stay optional", () => {
+	const source: Record<string, number> = { x: 1 };
+	const omitted = Rec.omit("x")(source);
+	// @ts-expect-error — an omitted dynamic key is not guaranteed
+	omitted.x.toFixed();
+
+	const prices: Record<number, string> = { 1: "A" };
+	const picked = Rec.pick("2")(prices);
+	// @ts-expect-error — a numeric dictionary pick is not guaranteed
+	picked["2"].toUpperCase();
+
+	expectTypeOf(Rec.size(omitted)).toEqualTypeOf<number>();
+});
+
+test("sparse output: an explicitly stored undefined survives a spread", () => {
+	const counts: Record<string, number | undefined> = { ...Rec.from.entries([["x", 1]]), b: undefined };
+
+	expectTypeOf(Rec.lookup("b")(counts)).toEqualTypeOf<Maybe<number | undefined>>();
+	expectTypeOf(Rec.values(counts)).toEqualTypeOf<readonly (number | undefined)[]>();
+});
+
+test("updateIn: preserves unaffected fields and rebuilds the changed path", () => {
+	const bumped = pipe(
+		{ stats: { visits: 1 }, title: "budget" },
+		Rec.updateIn(["stats", "visits"], (visits: Maybe<number>) => (visits.kind === "Some" ? visits.value + 1 : 0)),
+	);
+
+	expectTypeOf(bumped).toEqualTypeOf<{ stats: { visits: number; }; title: string; }>();
+});
+
+test("NonEmpty: a literal-key record widens to the open non-empty type", () => {
+	const single = Rec.NonEmpty.singleton("a", 1);
+	const widened: Rec.NonEmpty<number> = single;
+
+	expectTypeOf(widened).toEqualTypeOf<Rec.NonEmpty<number>>();
+
+	const fromRecord = Rec.NonEmpty.from.record({ a: 1, b: 2 });
+	if (fromRecord.kind === "Some") {
+		const widenedFromRecord: Rec.NonEmpty<number> = fromRecord.value;
+
+		expectTypeOf(widenedFromRecord).toEqualTypeOf<Rec.NonEmpty<number>>();
+	}
+});
+
+test("NonEmpty.map: a choice of keys maps without losing the record", () => {
+	const choiceKey = constTruthyBool() ? "name" : "visits";
+	const mapped = pipe(Rec.NonEmpty.singleton(choiceKey, 1), Rec.NonEmpty.map((n) => n * 2));
+
+	expectTypeOf(Rec.NonEmpty.values(mapped)[0]).toEqualTypeOf<number>();
+});
+
+test("updateIn: a parent missing from the input is created with the changed leaf", () => {
+	const addVisit = Rec.updateIn(["stats", "visits"], (count: Maybe<number>) => Maybe.getOrElse(() => 0)(count) + 1);
+
+	expectTypeOf(addVisit({}).stats.visits).toEqualTypeOf<number>();
 });

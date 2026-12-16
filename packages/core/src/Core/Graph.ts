@@ -1,4 +1,4 @@
-import type { WidenConstInput, WithKind } from "../internal/InternalTypes";
+import type { OptionalIndexes, WidenConstInput, WithKind } from "../internal/InternalTypes";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
 import { Result } from "./Result.ts";
@@ -77,8 +77,11 @@ export namespace Graph {
 
 	/**
 	 * Maps an object dictionary of dependency nodes to their resolved output value types.
+	 * Declared aliases stay required; an open index-signature dictionary types every alias optional.
 	 */
-	export type DepsOutputs<Deps extends Record<string, AnyNode>> = { readonly [K in keyof Deps]: OutputOf<Deps[K]>; };
+	export type DepsOutputs<Deps extends Record<string, AnyNode>> = OptionalIndexes<
+		{ readonly [K in keyof Deps]: OutputOf<Deps[K]>; }
+	>;
 
 	/**
 	 * Computes the union of error types across all dependency nodes in a dictionary.

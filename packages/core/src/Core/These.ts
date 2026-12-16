@@ -1,4 +1,4 @@
-import type { MatchHandlerReturn, WithFirst, WithKind, WithSecond } from "../internal/InternalTypes";
+import type { MatchHandlerReturn, WidenedReturn, WithFirst, WithKind, WithSecond } from "../internal/InternalTypes";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import { type Pair, Pair as CorePair } from "./Pair.ts";
 
@@ -64,6 +64,21 @@ type MatchTheseCases<A, B> = {
 	both: (first: A, second: B) => unknown;
 };
 
+type TheseFirstOf<S> = S extends These.First<infer A> ? A : S extends These.Both<infer A, unknown> ? A : never;
+type TheseSecondOf<S> = S extends These.Second<infer B> ? B : S extends These.Both<unknown, infer B> ? B : never;
+
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between variant-only These values — infer each handler on its own and widen to
+// the union of their returns. The channels come from the whole input, not from one branch.
+// The input type leads the parameter list, so an explicit `<A, B, C>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchThese<S extends These<unknown, unknown>, B1, B2, B3>(
+	cases: {
+		first: (first: TheseFirstOf<S>) => B1;
+		second: (second: TheseSecondOf<S>) => B2;
+		both: (first: TheseFirstOf<S>, second: TheseSecondOf<S>) => B3;
+	},
+): (these: S) => WidenedReturn<B1, WidenedReturn<B2, B3>>;
 function matchThese<A, B, C>(
 	cases: { first: (first: A) => C; second: (second: B) => C; both: (first: A, second: B) => C; },
 ): (these: These<A, B>) => C;
@@ -285,9 +300,9 @@ export const These = {
 	 * Pattern matches on a These, returning the result of the matching case.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Inside `pipe`, handlers that return unrelated types widen to the
+	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
+	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
 	 * @see {@link These.matchValue} to dispatch on a value directly and return the union of handler
 	 * returns.
@@ -309,9 +324,8 @@ export const These = {
 	/**
 	 * Dispatches on a These value directly, returning the union of handler returns.
 	 *
-	 * Unlike {@link These.match}, handlers do not need to agree on one return type — unrelated
-	 * handler returns widen to their union. Prefer this form for direct elimination outside
-	 * pipelines (render bodies, one-off branches); use {@link These.match} inside `pipe`.
+	 * The matching handler runs immediately, which suits direct elimination outside pipelines
+	 * (render bodies, one-off branches); use {@link These.match} inside `pipe`.
 	 *
 	 * @example
 	 * ```ts

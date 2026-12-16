@@ -1,4 +1,4 @@
-import { describe, expectTypeOf, it } from "vitest";
+import { describe, expectTypeOf, it, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import type { Maybe } from "../../Core/Maybe.ts";
 import { Str } from "../Str.ts";
@@ -38,7 +38,7 @@ describe("Str type-level tests", () => {
 	});
 
 	it("inspects regex combinators", () => {
-		expectTypeOf(pipe("hello", Str.match(/l+/u))).toEqualTypeOf<Maybe<RegExpMatchArray>>();
+		expectTypeOf(pipe("hello", Str.match(/l+/u))).toEqualTypeOf<Maybe<Str.Match>>();
 		expectTypeOf(pipe("hello", Str.test(/l+/u))).toEqualTypeOf<boolean>();
 		expectTypeOf(Str.NonEmpty.from.string("hello")).toEqualTypeOf<Maybe<Str.NonEmpty>>();
 	});
@@ -56,4 +56,8 @@ describe("Str type-level tests", () => {
 		// @ts-expect-error non-string passed to split
 		expectTypeOf(pipe(123, Str.split(","))).toBeObject();
 	});
+});
+
+test("split: regex captures can be absent", () => {
+	expectTypeOf(Str.split(/(?<comma>,)|;/u)("a;b")).toEqualTypeOf<readonly Maybe<string>[]>();
 });

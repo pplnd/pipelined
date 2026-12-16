@@ -476,3 +476,20 @@ test("set: uses Object.is so -0 and NaN participate correctly", () => {
 	expect(Number.isNaN(sameNaN[0])).toBe(true);
 	expect(pipe([0], opt.set(0))).toStrictEqual([0]);
 });
+
+test("from.index: a hole has no focus but explicit undefined does", () => {
+	const slot = Optional.from.index<number | undefined>(0);
+	const holes = new Array<number>(1);
+
+	expect(slot.get(holes)).toStrictEqual(Maybe.make.none());
+	expect(slot.set(1)(holes)).toBe(holes);
+	expect(slot.get([undefined])).toStrictEqual(Maybe.make.some(undefined));
+	expect(slot.set(1)([undefined])).toStrictEqual([1]);
+});
+
+test("from.property: ignores inherited prototype functions", () => {
+	const toFixedOpt = Optional.from.property<Record<string, number>>()(String("toFixed"));
+
+	expect(toFixedOpt.get({})).toStrictEqual(Maybe.make.none());
+	expect(toFixedOpt.get({ toFixed: 1 })).toStrictEqual(Maybe.make.some(1));
+});

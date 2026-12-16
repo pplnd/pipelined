@@ -1,3 +1,4 @@
+import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Lens } from "../Lens.ts";
@@ -116,4 +117,84 @@ test("negative: enforces state invariants and parameter types at compile time", 
 
 	// @ts-expect-error apply requires piped state to hold a function value, but received State<number, string>
 	expectTypeOf(pipe(st, State.apply(State.make<number, number>(42)))).toBeFunction();
+});
+
+test("assignTo: one runtime choice produces one field", () => {
+	type Field = { home: number; } | { office: number; };
+	const select = (key: "home" | "office") => pipe(State.get<number>(), State.assignTo(key));
+
+	expectTypeOf(select("office")).toEqualTypeOf<State<number, Field>>();
+});
+
+test("assign: a key that can collide with the piped accumulator is rejected", () => {
+	const state: State<number, { name: string; }> = State.make({ name: "Joe" });
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(state, State.assign(String("name"), () => State.make(1)));
+
+	const allowed = pipe(state, State.assign("visits", () => State.make(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
+});
+
+test("assign: direct call infers the state type from a concrete state", () => {
+	const state: State<number, { name: string; }> = State.make({ name: "Joe" });
+
+	const assigned = State.assign("visits", () => State.make(1))(state);
+
+	expectTypeOf(assigned).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
+});
+
+test("assign: piped form infers the accumulator type in the transform", () => {
+	const state: State<number, { name: string; }> = State.make({ name: "Joe" });
+
+	const assigned = pipe(
+		state,
+		State.assign("visits", (accumulator) => {
+			expectTypeOf(accumulator).toEqualTypeOf<{ name: string; }>();
+
+			return State.make(accumulator.name.length);
+		}),
+	);
+
+	expectTypeOf(assigned).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
+});
+
+test("assign: a standalone mapper with an annotated transform accepts a concrete state", () => {
+	const state: State<number, { name: string; }> = State.make({ name: "Joe" });
+	const mapper = State.assign("visits", (): State<number, number> => State.make(1));
+
+	const direct = mapper(state);
+
+	expectTypeOf(direct).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
+
+	const piped = pipe(state, mapper);
+
+	expectTypeOf(piped).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
+});
+
+test("assign: colliding keys are rejected in both piped and direct calls", () => {
+	const state: State<number, { name: string; }> = State.make({ name: "Joe" });
+	const dynamicKey = String("name");
+	const choiceKey = constTruthyBool() ? "name" : "visits";
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(state, State.assign(dynamicKey, () => State.make(1)));
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	State.assign(dynamicKey, () => State.make(1))(state);
+	// @ts-expect-error — one alternative of the choice already exists
+	pipe(state, State.assign(choiceKey, () => State.make(1)));
+	// @ts-expect-error — one alternative of the choice already exists
+	State.assign(choiceKey, () => State.make(1))(state);
+
+	const numericState: State<number, { 1: string; }> = State.make({ 1: "one" });
+
+	// @ts-expect-error — a stringified numeric key matches the numeric field
+	pipe(numericState, State.assign("1", () => State.make(1)));
+	// @ts-expect-error — a stringified numeric key matches the numeric field
+	State.assign("1", () => State.make(1))(numericState);
+
+	const allowed = pipe(state, State.assign("visits", () => State.make(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
 });

@@ -13,9 +13,94 @@ import { Dict } from "./Dict.ts";
 /**
  * A branded type representing a record with at least one key-value pair.
  */
-type NonEmptyRecord<A, K extends string = string> = Brand<InternalNonEmpty<"Rec">, Readonly<Record<K, A>>>;
+type NonEmptyRecord<A, K extends string = string> = Brand<
+	InternalNonEmpty<"Rec">,
+	string extends K ? Readonly<Partial<Record<string, A>>> : Readonly<Record<K, A>>
+>;
+// A non-empty record with an open key type enumerates its own keys, so a value is never absent.
+type NonEmptyValue<T> = string extends RecKey<T> ? NonNullable<RecordValue<T>> : RecordValue<T>;
 
+// Generated dictionaries distinguish a missing key from an entry containing undefined.
+// A symbol index is erased by object spread with additional fields and can be named in .d.ts output.
+type Entry<A> = { readonly present: A; };
+type EntriesOf<T extends object, A> = T & (RecordValue<T> extends A ? unknown : never);
+type MappedRecord<T, B> = T extends unknown
+	? symbol extends keyof T ? Rec.Sparse<B, RecKey<T> & string>
+	: string extends keyof T ? Rec.Sparse<B>
+	: { readonly [K in keyof T as K extends string | number ? `${K}` : never]: B; }
+	: never;
+// The generic call supports a reusable transform. The contextual call supplies the input
+// when pipe already knows it. An unconstrained object must not bypass the value check.
+type Context<R extends object, A> = object extends R ? never : EntriesOf<R, A>;
+type MapOperation<R extends object, A, B> = {
+	<T extends object>(record: EntriesOf<T, A>): MappedRecord<T, B>;
+	(record: Context<R, A>): MappedRecord<R, B>;
+};
+type SelectOperation<R extends object, A, Out> = {
+	<T extends object>(record: EntriesOf<T, A>): Out;
+	(record: Context<R, A>): Out;
+};
 type RecKey<T> = T extends unknown ? keyof T & (string | number) : never;
+type KnownFields<T> = { [P in keyof T as {} extends Record<P, unknown> ? never : P]: T[P]; };
+type StringFields<T> = { [P in keyof T as P extends string | number ? `${P}` : never]: T[P]; };
+type Named<T> = StringFields<KnownFields<T>>;
+type Present<T> = symbol extends keyof T ? T[symbol] extends Entry<infer V> ? V : T[RecKey<T>] : T[RecKey<T>];
+type RecordValue<T> = T extends unknown ? Present<T> : never;
+type Lookup<T, K extends string> = T extends unknown
+	? symbol extends keyof T ? Present<T> : K extends keyof StringFields<T> ? StringFields<T>[K] : never
+	: never;
+type LookupValue<T, K extends string> = K extends `${RecKey<T>}` ? Lookup<T, K> : RecordValue<T>;
+
+type Selection<T, K extends string> = T extends unknown
+	? symbol extends keyof T ? Rec.Sparse<RecordValue<T>, K>
+	: Simplify<
+		& Pick<Named<T>, K & keyof Named<T>>
+		& Partial<Pick<StringFields<T>, Exclude<K, keyof Named<T>> & keyof StringFields<T>>>
+	>
+	: never;
+type Omitted<T, K extends string> = T extends unknown
+	? symbol extends keyof T ? Rec.Sparse<RecordValue<T>, Exclude<RecKey<T> & string, K>>
+	: Simplify<
+		& {
+			[
+				P in keyof T as P extends string | number ? {} extends Record<P, unknown> ? never : `${P}` extends K ? never : P
+					: never
+			]: T[P];
+		}
+		& {
+			[
+				P in keyof T as P extends string | number ? {} extends Record<P, unknown> ? P : never : never
+			]?: T[P];
+		}
+	>
+	: never;
+type Picked<T, Keys extends readonly string[], Selected extends string = never> = Keys extends
+	readonly [infer Head extends string, ...infer Rest extends string[]]
+	? string extends Head ? Partial<StringFields<T>> : Head extends unknown ? Picked<T, Rest, Selected | Head> : never
+	: number extends Keys["length"] ? Partial<Selection<T, Keys[number]>>
+	: Selection<T, Selected>;
+type Singleton<A, K extends string> = K extends unknown ? NonEmptyRecord<A, K> : never;
+type FieldAt<T, Key extends string> = T extends object ? string extends Key ? RecordValue<T> : Lookup<T, Key> : never;
+// The changed path is rebuilt from the callback's return type; every other field keeps its type.
+// A parent that does not exist in the input is created, so its subtree starts from an empty record.
+type Updated<T, Path extends readonly string[], Out> = [T] extends [never]
+	? Path extends readonly [infer Head extends string, ...infer Rest extends readonly string[]]
+		? { [K in Head]: Rest extends readonly [] ? Out : Updated<{}, Rest, Out>; }
+	: Out
+	: T extends object
+		? Path extends readonly [infer Head extends string, ...infer Rest extends readonly string[]]
+			? Simplify<
+				& Omit<StringFields<T>, Head>
+				& { [K in Head]: Rest extends readonly [] ? Out : Updated<FieldAt<T, Head>, Rest, Out>; }
+			>
+		: Out
+	: Path extends readonly [infer Head extends string, ...infer Rest extends readonly string[]]
+		? { [K in Head]: Rest extends readonly [] ? Out : Updated<{}, Rest, Out>; }
+	: Out;
+type PathValue<T, Path extends readonly string[]> = Path extends
+	readonly [infer Head extends string, ...infer Rest extends string[]] ? PathValue<FieldAt<T, Head>, Rest>
+	: Path extends readonly [] ? T
+	: unknown;
 type MaybeValue<T> = T extends CoreMaybe.Some<infer A> ? A : never;
 type ResultValue<T> = T extends CoreResult.Ok<infer A> ? A : never;
 type ResultError<T> = T extends CoreResult.Err<infer E> ? E : never;
@@ -23,22 +108,38 @@ type MaybeFieldsOf<T> = T extends unknown ? NonNullable<T[RecKey<T>]> : never;
 type Simplify<T> = { [K in keyof T]: T[K]; };
 type SequenceResultOutput<T> = T extends unknown
 	? Simplify<
-		& { readonly [K in RecKey<T> as undefined extends T[K] ? never : K]: ResultValue<T[K]>; }
-		& { readonly [K in RecKey<T> as undefined extends T[K] ? K : never]?: ResultValue<NonNullable<T[K]>>; }
+		& {
+			readonly [
+				K in RecKey<T> as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+			]: ResultValue<T[K]>;
+		}
+		& {
+			readonly [
+				K in RecKey<T> as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
+			]?: ResultValue<NonNullable<T[K]>>;
+		}
 	>
 	: never;
 type SequenceResultError<T> = T extends unknown ? ResultError<NonNullable<T[RecKey<T>]>> : never;
 type SequenceMaybeOutput<T> = T extends unknown
 	? Simplify<
-		& { readonly [K in RecKey<T> as undefined extends T[K] ? never : K]: MaybeValue<T[K]>; }
-		& { readonly [K in RecKey<T> as undefined extends T[K] ? K : never]?: MaybeValue<NonNullable<T[K]>>; }
+		& {
+			readonly [
+				K in RecKey<T> as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+			]: MaybeValue<T[K]>;
+		}
+		& {
+			readonly [
+				K in RecKey<T> as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
+			]?: MaybeValue<NonNullable<T[K]>>;
+		}
 	>
 	: never;
 
 // =============================================================================
 // Private Helpers & Traverse/Sequence Implementations
 // =============================================================================
-const _isNonEmpty = <A, K extends string>(record: Readonly<Record<K, A>>): record is NonEmptyRecord<A, K> =>
+const _isNonEmpty = <T extends object>(record: T): record is T & NonEmptyRecord<RecordValue<T>, `${RecKey<T>}`> =>
 	Object.keys(record).length > 0;
 
 const _setKey = <A>(record: Record<string, A>, key: string, value: A): void => {
@@ -49,12 +150,17 @@ const _setKey = <A>(record: Record<string, A>, key: string, value: A): void => {
 	}
 };
 
-const traverseMaybe =
-	<A = unknown, B = unknown>(transform: (value: A) => CoreMaybe<B>) =>
-	<K extends string>(record: Readonly<Record<K, A>>): CoreMaybe<Readonly<Record<string, B>>> => {
+function traverseMaybe<R extends object, B, A = object extends R ? unknown : RecordValue<R>>(
+	transform: (value: A) => CoreMaybe<B>,
+): {
+	<T extends object>(record: EntriesOf<T, A>): CoreMaybe<MappedRecord<T, B>>;
+	(record: Context<R, A>): CoreMaybe<MappedRecord<R, B>>;
+};
+function traverseMaybe<A, B>(transform: (value: A) => CoreMaybe<B>) {
+	return (record: object) => {
 		const recordKeys = Object.keys(record);
 		if (recordKeys.length === 0) {
-			return { kind: "Some", value: {} };
+			return { kind: "Some" as const, value: {} };
 		}
 		const result: Record<string, B> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
@@ -65,8 +171,9 @@ const traverseMaybe =
 			}
 			_setKey(result, key, maybeVal.value);
 		}
-		return { kind: "Some", value: result };
+		return { kind: "Some" as const, value: result };
 	};
+}
 
 /**
  * Sequences a record of Maybes into a single Maybe of a record.
@@ -101,9 +208,14 @@ const sequenceMaybe = <T extends object = {}>(
 	return { kind: "Some", value: result } as CoreMaybe<SequenceMaybeOutput<T>>;
 };
 
-const traverseResult =
-	<E = never, A = unknown, B = unknown>(transform: (value: A) => CoreResult<E, B>) =>
-	<K extends string>(record: Readonly<Record<K, A>>): CoreResult<E, Readonly<Record<string, B>>> => {
+function traverseResult<R extends object, E = never, B = never, A = object extends R ? unknown : RecordValue<R>>(
+	transform: (value: A) => CoreResult<E, B>,
+): {
+	<T extends object>(record: EntriesOf<T, A>): CoreResult<E, MappedRecord<T, B>>;
+	(record: Context<R, A>): CoreResult<E, MappedRecord<R, B>>;
+};
+function traverseResult<E, A, B>(transform: (value: A) => CoreResult<E, B>) {
+	return (record: object) => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, B> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
@@ -114,8 +226,9 @@ const traverseResult =
 			}
 			_setKey(result, key, res.value);
 		}
-		return { kind: "Ok", value: result };
+		return { kind: "Ok" as const, value: result };
 	};
+}
 
 /**
  * Sequences a record of Results into a single Result of a record.
@@ -197,8 +310,21 @@ const RecIs = {
 	nonEmpty: _isNonEmpty,
 };
 
+function mapValues<A, B>(transform: (value: A) => B) {
+	return (record: object) => {
+		const recordKeys = Object.keys(record);
+		const result: Record<string, B> = {};
+		for (let i = 0; i < recordKeys.length; i++) {
+			const key = recordKeys[i];
+			_setKey(result, key, transform((record as Readonly<Record<string, A>>)[key]));
+		}
+		return result;
+	};
+}
+
 /**
- * Transforms each value in a record.
+ * Transforms each value in a record. Declared keys stay on the result; an open dictionary returns
+ * a `Rec.Sparse` record.
  *
  * @see {@link mapWithKey} for transforming values with key access.
  * @see {@link mapKeys} for transforming keys while preserving values.
@@ -209,19 +335,16 @@ const RecIs = {
  * pipe({ a: 1, b: 2 }, Rec.map(n => n * 2)); // { a: 2, b: 4 }
  * ```
  */
-const map =
-	<A, B>(transform: (value: A) => B) => <K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<K, B>> => {
-		const recordKeys = Object.keys(record) as K[];
-		const result: Record<string, B> = {};
-		for (let i = 0; i < recordKeys.length; i++) {
-			const key = recordKeys[i];
-			_setKey(result, key, transform(record[key]));
-		}
-		return result as unknown as Readonly<Record<K, B>>;
-	};
+function map<R extends object, B, A = object extends R ? unknown : RecordValue<R>>(
+	transform: (value: A) => B,
+): MapOperation<R, A, B>;
+function map<A, B>(transform: (value: A) => B) {
+	return mapValues(transform);
+}
 
 /**
  * Maps each value in a record with a function returning a `Maybe`, keeping only `Some` values.
+ * Returns a `Rec.Sparse` record because a key can be dropped.
  *
  * @see {@link filter} for filtering with a boolean predicate.
  *
@@ -234,8 +357,10 @@ const map =
  * ```
  */
 const filterMap =
-	<A, B>(transform: (value: A) => CoreMaybe<B>) =>
-	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<string, B>> => {
+	<R extends object, B, A = object extends R ? unknown : RecordValue<R>>(
+		transform: (value: A) => CoreMaybe<B>,
+	): SelectOperation<R, A, Rec.Sparse<B>> =>
+	<T extends object>(record: T): Rec.Sparse<B> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, B> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
@@ -244,11 +369,24 @@ const filterMap =
 				_setKey(result, recordKeys[i], maybeVal.value);
 			}
 		}
-		return result;
+		return result as Rec.Sparse<B>;
 	};
 
+function mapKeyValues<A, B>(transform: (key: string, value: A) => B) {
+	return (record: object) => {
+		const recordKeys = Object.keys(record);
+		const result: Record<string, B> = {};
+		for (let i = 0; i < recordKeys.length; i++) {
+			const key = recordKeys[i];
+			_setKey(result, key, transform(key, (record as Readonly<Record<string, A>>)[key]));
+		}
+		return result;
+	};
+}
+
 /**
- * Transforms each value in a record, also receiving the key.
+ * Transforms each value in a record, also receiving the key. Declared keys stay on the result; an
+ * open dictionary returns a `Rec.Sparse` record.
  *
  * @see {@link map} for transforming values without key access.
  *
@@ -258,20 +396,16 @@ const filterMap =
  * // { a: "a:1", b: "b:2" }
  * ```
  */
-const mapWithKey =
-	<A, B>(transform: (key: string, value: A) => B) =>
-	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<K, B>> => {
-		const recordKeys = Object.keys(record) as K[];
-		const result: Record<string, B> = {};
-		for (let i = 0; i < recordKeys.length; i++) {
-			const key = recordKeys[i];
-			_setKey(result, key, transform(key, record[key]));
-		}
-		return result as unknown as Readonly<Record<K, B>>;
-	};
+function mapWithKey<R extends object, B, A = object extends R ? unknown : RecordValue<R>>(
+	transform: (key: string, value: A) => B,
+): MapOperation<R, A, B>;
+function mapWithKey<A, B>(transform: (key: string, value: A) => B) {
+	return mapKeyValues(transform);
+}
 
 /**
- * Filters values in a record by a predicate.
+ * Filters values in a record by a predicate. Returns a `Rec.Sparse` record because a key can be
+ * dropped.
  *
  * @see {@link filterWithKey} for filtering values with key access.
  * @see {@link filterMap} for filtering and mapping in a single pass.
@@ -282,8 +416,10 @@ const mapWithKey =
  * ```
  */
 const filter =
-	<A>(predicate: (value: A) => boolean) =>
-	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<string, A>> => {
+	<R extends object, A = object extends R ? unknown : RecordValue<R>>(
+		predicate: (value: A) => boolean,
+	): SelectOperation<R, A, Rec.Sparse<A>> =>
+	<T extends object>(record: T): Rec.Sparse<A> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, A> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
@@ -293,11 +429,12 @@ const filter =
 				_setKey(result, key, value);
 			}
 		}
-		return result;
+		return result as Rec.Sparse<A>;
 	};
 
 /**
- * Filters values in a record by a predicate that also receives the key.
+ * Filters values in a record by a predicate that also receives the key. Returns a `Rec.Sparse`
+ * record because a key can be dropped.
  *
  * @see {@link filter} for filtering values without key access.
  *
@@ -308,8 +445,10 @@ const filter =
  * ```
  */
 const filterWithKey =
-	<A>(predicate: (key: string, value: A) => boolean) =>
-	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<string, A>> => {
+	<R extends object, A = object extends R ? unknown : RecordValue<R>>(
+		predicate: (key: string, value: A) => boolean,
+	): SelectOperation<R, A, Rec.Sparse<A>> =>
+	<T extends object>(record: T): Rec.Sparse<A> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, A> = {};
 		for (let i = 0; i < recordKeys.length; i++) {
@@ -319,11 +458,12 @@ const filterWithKey =
 				_setKey(result, k, v);
 			}
 		}
-		return result;
+		return result as Rec.Sparse<A>;
 	};
 
 /**
- * Looks up a value by key, returning Maybe.
+ * Looks up an own key, returning `Maybe`. A missing or inherited key returns `None`; an own key
+ * stored with `undefined` returns `Some(undefined)`.
  *
  * @example
  * ```ts
@@ -331,14 +471,13 @@ const filterWithKey =
  * pipe({ a: 1, b: 2 }, Rec.lookup("c")); // None
  * ```
  */
-const lookup =
-	<K extends string>(key: K) => <T extends object>(record: T): CoreMaybe<K extends keyof T ? T[K] : T[keyof T]> =>
-		Object.hasOwn(record, key)
-			? CoreMaybe.make.some((record as Record<string, unknown>)[key] as K extends keyof T ? T[K] : T[keyof T])
-			: CoreMaybe.make.none();
+const lookup = <K extends string>(key: K) => <T extends object>(record: T): CoreMaybe<LookupValue<T, K>> =>
+	Object.hasOwn(record, key)
+		? CoreMaybe.make.some((record as Record<string, unknown>)[key] as LookupValue<T, K>)
+		: CoreMaybe.make.none();
 
 /**
- * Returns all keys of a record.
+ * Returns enumerable string keys, including numeric keys converted to strings.
  *
  * @see {@link values} for extracting record values.
  * @see {@link entries} for extracting key-value pairs.
@@ -348,8 +487,7 @@ const lookup =
  * Rec.keys({ a: 1, b: 2 }); // ["a", "b"]
  * ```
  */
-const keys = <T extends object>(record: T): readonly (keyof T & string)[] =>
-	Object.keys(record) as (keyof T & string)[];
+const keys = <T extends object>(record: T): readonly (`${RecKey<T>}`)[] => Object.keys(record) as (`${RecKey<T>}`)[];
 
 /**
  * Returns all values of a record.
@@ -362,8 +500,7 @@ const keys = <T extends object>(record: T): readonly (keyof T & string)[] =>
  * Rec.values({ a: 1, b: 2 }); // [1, 2]
  * ```
  */
-const values = <T extends object>(record: T): readonly T[keyof T & string][] =>
-	Object.values(record) as T[keyof T & string][];
+const values = <T extends object>(record: T): readonly RecordValue<T>[] => Object.values(record) as RecordValue<T>[];
 
 /**
  * Returns all key-value pairs of a record.
@@ -376,25 +513,25 @@ const values = <T extends object>(record: T): readonly T[keyof T & string][] =>
  * Rec.entries({ a: 1, b: 2 }); // [["a", 1], ["b", 2]]
  * ```
  */
-const entries = <T extends object>(record: T): readonly (readonly [keyof T & string, T[keyof T & string]])[] =>
-	Object.entries(record) as unknown as (readonly [keyof T & string, T[keyof T & string]])[];
+const entries = <T extends object>(record: T): readonly (readonly [`${RecKey<T>}`, RecordValue<T>])[] =>
+	Object.entries(record) as unknown as (readonly [`${RecKey<T>}`, RecordValue<T>])[];
 
 // --- from ---
 const RecFrom = {
 	/**
-	 * Creates a record from key-value pairs.
+	 * Creates a `Rec.Sparse` record from key-value pairs.
 	 *
 	 * @example
 	 * ```ts
 	 * Rec.from.entries([["a", 1], ["b", 2]]); // { a: 1, b: 2 }
 	 * ```
 	 */
-	entries: <A>(pairs: readonly (readonly [string, A])[]): Readonly<Record<string, A>> => Object.fromEntries(pairs),
+	entries: <A>(pairs: readonly (readonly [string, A])[]): Rec.Sparse<A> => Object.fromEntries(pairs) as Rec.Sparse<A>,
 };
 
 /**
- * Groups elements of an array into a record keyed by the result of `keyBy`. Each key maps to
- * the array of elements that produced it, in insertion order.
+ * Groups elements of an array into a `Rec.Sparse` record keyed by the result of `keyBy`. Each key
+ * maps to the array of elements that produced it, in insertion order; only produced keys are present.
  *
  * Unlike `Dict.groupBy`, keys are always strings. Use `Dict.groupBy` when you need non-string
  * keys or want to avoid the plain-object prototype chain.
@@ -407,7 +544,7 @@ const RecFrom = {
  * ); // { a: ["apple", "avocado"], b: ["banana", "blueberry"] }
  * ```
  */
-const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Readonly<Record<string, readonly A[]>> => {
+const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Rec.Sparse<readonly A[]> => {
 	const result: Record<string, A[]> = {};
 	const n = items.length;
 	for (let i = 0; i < n; i++) {
@@ -422,11 +559,12 @@ const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Readon
 			result[key] = [item];
 		}
 	}
-	return result;
+	return result as Rec.Sparse<A[]>;
 };
 
 /**
- * Picks specific keys from a record.
+ * Picks requested own keys. A key from a string or numeric index signature stays optional unless
+ * explicitly declared.
  *
  * @see {@link omit} for removing specific keys from a record.
  *
@@ -435,19 +573,21 @@ const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Readon
  * pipe({ a: 1, b: 2, c: 3 }, Rec.pick("a", "c")); // { a: 1, c: 3 }
  * ```
  */
-const pick = <K extends string>(...pickedKeys: readonly K[]) => <A extends object>(record: A): Pick<A, K & keyof A> => {
-	const result = {} as Pick<A, K & keyof A>;
-	for (let i = 0; i < pickedKeys.length; i++) {
-		const key = pickedKeys[i];
-		if (Object.hasOwn(record, key)) {
-			_setKey(result as Record<string, unknown>, key, (record as Record<string, unknown>)[key]);
+const pick =
+	<const Keys extends readonly string[]>(...pickedKeys: Keys) => <A extends object>(record: A): Picked<A, Keys> => {
+		const result = {} as Picked<A, Keys>;
+		for (let i = 0; i < pickedKeys.length; i++) {
+			const key = pickedKeys[i];
+			if (Object.hasOwn(record, key)) {
+				_setKey(result as Record<string, unknown>, key, (record as Record<string, unknown>)[key]);
+			}
 		}
-	}
-	return result;
-};
+		return result;
+	};
 
 /**
- * Omits specific keys from a record.
+ * Omits matching string and numeric keys. Only enumerable string properties are copied. A key from
+ * an index signature stays optional because the key is not guaranteed to be present.
  *
  * @see {@link pick} for retaining only specific keys from a record.
  *
@@ -456,7 +596,7 @@ const pick = <K extends string>(...pickedKeys: readonly K[]) => <A extends objec
  * pipe({ a: 1, b: 2, c: 3 }, Rec.omit("b")); // { a: 1, c: 3 }
  * ```
  */
-const omit = <K extends string>(...omittedKeys: readonly K[]) => <A extends object>(record: A): Omit<A, K> => {
+const omit = <K extends string>(...omittedKeys: readonly K[]) => <A extends object>(record: A): Omitted<A, K> => {
 	const omitSet = new Set<string>(omittedKeys);
 	const result = {} as Record<string, unknown>;
 	const recKeys = Object.keys(record);
@@ -466,11 +606,12 @@ const omit = <K extends string>(...omittedKeys: readonly K[]) => <A extends obje
 			_setKey(result, key, (record as Record<string, unknown>)[key]);
 		}
 	}
-	return result as Omit<A, K>;
+	return result as Omitted<A, K>;
 };
 
 /**
- * Merges two records. Values from the second record take precedence.
+ * Merges two records. Values from the second record take precedence. A dynamic overlay keeps base
+ * fields required and widens their value type where an override is possible.
  *
  * @see {@link mergeWith} for merging records with custom collision resolution.
  *
@@ -479,14 +620,37 @@ const omit = <K extends string>(...omittedKeys: readonly K[]) => <A extends obje
  * pipe({ a: 1, b: 2 }, Rec.merge({ b: 3, c: 4 })); // { a: 1, b: 3, c: 4 }
  * ```
  */
-const merge = <const O extends object>(other: O) => <M extends object>(record: M): Readonly<Omit<M, keyof O> & O> =>
-	({ ...record, ...other }) as Readonly<Omit<M, keyof O> & O>;
+const merge = <const O extends object>(other: O) => <M extends object>(record: M): Merged<M, O> =>
+	({ ...record, ...other }) as Merged<M, O>;
 
+// A possible override can change the value of an existing field, but cannot remove it.
+type RequiredKeys<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? never : K; }[keyof T];
+type MergeFields<M, O> =
+	& {
+		readonly [K in RequiredKeys<Named<M>> | RequiredKeys<Named<O>>]: K extends RequiredKeys<Named<O>> ? Named<O>[K]
+			: Lookup<M, K> | Lookup<O, K>;
+	}
+	& {
+		readonly [K in Exclude<keyof Named<M> | keyof Named<O>, RequiredKeys<Named<M>> | RequiredKeys<Named<O>>> & string]?:
+			| Lookup<M, K>
+			| Lookup<O, K>;
+	};
+type Merged<M, O> = M extends unknown
+	? O extends unknown
+		? string extends keyof M | keyof O
+			? Readonly<Partial<Record<string, RecordValue<M> | RecordValue<O>>>> & MergeFields<M, O>
+		: Simplify<MergeFields<M, O>>
+	: never
+	: never;
+
+type MergedValues<M, O, A> = string extends keyof M | keyof O
+	? Rec.Sparse<A> & Readonly<Record<RequiredKeys<Named<M>> | RequiredKeys<Named<O>>, A>>
+	: MappedRecord<Merged<M, O>, A>;
 const _mergeWithRecords = <A>(
 	combine: (first: A, second: A) => A,
 	first: Readonly<Record<string, A>>,
 	second: Readonly<Record<string, A>>,
-): Record<string, A> => {
+): Rec.Sparse<A> => {
 	const result: Record<string, A> = { ...first };
 	const secondKeys = Object.keys(second);
 	for (let i = 0; i < secondKeys.length; i++) {
@@ -498,12 +662,13 @@ const _mergeWithRecords = <A>(
 			_setKey(result, key, value);
 		}
 	}
-	return result;
+	return result as Rec.Sparse<A>;
 };
 
 /**
  * Merges two records using a custom combination function on key collisions.
  * Supports both uncurried `Rec.mergeWith(combine)(first, second)` and curried `pipe(first, Rec.mergeWith(combine)(second))`.
+ * Fields guaranteed by either input stay required; an open dictionary yields a `Rec.Sparse` record.
  *
  * The combine callback's parameter types must be explicit: TypeScript cannot infer them across
  * the two curried record arguments.
@@ -520,15 +685,9 @@ const _mergeWithRecords = <A>(
 function mergeWith<A>(
 	combine: (first: A, second: A) => A,
 ): {
-	<K1 extends string>(
-		second: Readonly<Record<K1, A>>,
-	): <K2 extends string>(first: Readonly<Record<K2, A>>) => Readonly<Record<string, A>>;
-	<K1 extends string, K2 extends string>(
-		first: Readonly<Record<K1, A>>,
-		second: Readonly<Record<K2, A>>,
-	): Readonly<Record<string, A>>;
+	<O extends object>(second: EntriesOf<O, A>): <M extends object>(first: EntriesOf<M, A>) => MergedValues<M, O, A>;
+	<M extends object, O extends object>(first: EntriesOf<M, A>, second: EntriesOf<O, A>): MergedValues<M, O, A>;
 };
-
 function mergeWith<A>(
 	combine: (first: A, second: A) => A,
 ): (arg1: Readonly<Record<string, A>>, arg2?: Readonly<Record<string, A>>) => any {
@@ -536,7 +695,7 @@ function mergeWith<A>(
 		if (arg2 !== undefined) {
 			return _mergeWithRecords(combine, arg1, arg2);
 		}
-		return (first: Readonly<Record<string, A>>): Readonly<Record<string, A>> => _mergeWithRecords(combine, first, arg1);
+		return (first: Readonly<Record<string, A>>): Rec.Sparse<A> => _mergeWithRecords(combine, first, arg1);
 	};
 }
 
@@ -551,7 +710,7 @@ function mergeWith<A>(
 const size = <T extends object>(record: T): number => Object.keys(record).length;
 
 /**
- * Transforms each key while preserving values.
+ * Transforms each key while preserving values, returning a `Rec.Sparse` record.
  * If two keys map to the same new key, the last one wins.
  *
  * @see {@link map} for transforming values.
@@ -563,23 +722,22 @@ const size = <T extends object>(record: T): number => Object.keys(record).length
  * // { FIRSTNAME: "Alice", LASTNAME: "Smith" }
  * ```
  */
-const mapKeys =
-	(transform: (key: string) => string) =>
-	<A, K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<string, A>> => {
-		const recKeys = Object.keys(record);
-		if (recKeys.length === 0) {
-			return record;
-		}
-		const result: Record<string, A> = {};
-		for (let i = 0; i < recKeys.length; i++) {
-			const k = recKeys[i];
-			_setKey(result, transform(k), (record as Readonly<Record<string, A>>)[k]);
-		}
-		return result;
-	};
+const mapKeys = (transform: (key: string) => string) => <T extends object>(record: T): Rec.Sparse<RecordValue<T>> => {
+	type A = RecordValue<T>;
+	const recKeys = Object.keys(record);
+	if (recKeys.length === 0) {
+		return record as Rec.Sparse<A>;
+	}
+	const result: Record<string, A> = {};
+	for (let i = 0; i < recKeys.length; i++) {
+		const k = recKeys[i];
+		_setKey(result, transform(k), (record as Readonly<Record<string, A>>)[k]);
+	}
+	return result as Rec.Sparse<A>;
+};
 
 /**
- * Removes all `None` values from a `Record<string, Maybe<A>>`, returning a plain `Record<string, A>`.
+ * Removes all `None` values from a `Record<string, Maybe<A>>`, returning a native `Rec.Sparse<A>`.
  * Useful when building records from fallible lookups. Own enumerable string and numeric keys are
  * processed; symbol keys are ignored, and a field whose value is `undefined` is skipped.
  *
@@ -591,10 +749,10 @@ const mapKeys =
  */
 const compact = <T extends object = {}>(
 	record: T & { readonly [K in RecKey<T>]?: CoreMaybe<unknown> | undefined; },
-): Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>> => {
+): Rec.Sparse<MaybeValue<MaybeFieldsOf<T>>> => {
 	const recKeys = Object.keys(record);
 	if (recKeys.length === 0) {
-		return {} as Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>;
+		return {} as Rec.Sparse<MaybeValue<MaybeFieldsOf<T>>>;
 	}
 	const result: Record<string, unknown> = {};
 	for (let i = 0; i < recKeys.length; i++) {
@@ -604,11 +762,11 @@ const compact = <T extends object = {}>(
 			_setKey(result, k, v.value);
 		}
 	}
-	return result as Readonly<Record<string, MaybeValue<MaybeFieldsOf<T>>>>;
+	return result as Rec.Sparse<MaybeValue<MaybeFieldsOf<T>>>;
 };
 
 /**
- * Transforms key and value pairs simultaneously.
+ * Transforms key and value pairs simultaneously, returning a `Rec.Sparse` record.
  *
  * @see {@link map} for transforming values.
  * @see {@link mapKeys} for transforming keys.
@@ -622,11 +780,13 @@ const compact = <T extends object = {}>(
  * ```
  */
 const mapEntries =
-	<A, K2 extends string, B>(transform: (key: string, value: A) => readonly [K2, B]) =>
-	<K extends string>(record: Readonly<Record<K, A>>): Readonly<Record<K2, B>> => {
+	<R extends object, K2 extends string, B, A = object extends R ? unknown : RecordValue<R>>(
+		transform: (key: string, value: A) => readonly [K2, B],
+	): SelectOperation<R, A, Rec.Sparse<B, K2>> =>
+	<T extends object>(record: T): Rec.Sparse<B, K2> => {
 		const recKeys = Object.keys(record);
 		if (recKeys.length === 0) {
-			return {} as Record<K2, B>;
+			return {} as Rec.Sparse<B, K2>;
 		}
 		const result = {} as Record<K2, B>;
 		for (let i = 0; i < recKeys.length; i++) {
@@ -634,36 +794,42 @@ const mapEntries =
 			const [newKey, newVal] = transform(k, (record as Readonly<Record<string, A>>)[k]);
 			_setKey(result, newKey, newVal);
 		}
-		return result;
+		return result as Rec.Sparse<B, K2>;
 	};
 
 /**
- * Immutably updates a value at a deep nested path inside a record.
+ * Immutably updates a nested value. The callback receives None for a missing path and Some for an
+ * own leaf, even if its value is undefined. Missing intermediate objects are created. The result
+ * keeps every unaffected field and types the changed path from the callback's return value.
  *
  * @example
  * ```ts
  * pipe(
  *   { user: { profile: { age: 30 } } },
- *   Rec.updateIn(["user", "profile", "age"], (n: number) => n + 1)
+ *   Rec.updateIn(["user", "profile", "age"], (age: Maybe<number>) => Maybe.getOrElse(() => 0)(age) + 1)
  * ); // { user: { profile: { age: 31 } } }
  * ```
  */
 const updateIn =
-	<T>(path: readonly [string, ...string[]], transform: (value: T) => T) =>
-	<R extends object>(record: R): Readonly<Record<string, unknown>> => {
+	<T, const Path extends readonly [string, ...string[]], Out>(path: Path, transform: (value: CoreMaybe<T>) => Out) =>
+	<R extends object>(
+		record:
+			& R
+			& ([PathValue<R, Path>] extends [T] ? unknown : never),
+	): Updated<R, Path, Out> => {
 		const updateNode = (obj: unknown, pathKeys: readonly string[]): unknown => {
 			const [head, ...tail] = pathKeys;
 			const current = (obj && typeof obj === "object" ? obj : {}) as Record<string, unknown>;
 			const result = (Array.isArray(current) ? current.slice() : { ...current }) as Record<string, unknown>;
-			const currentValue = Object.hasOwn(current, head) ? current[head] : undefined;
+			const present = Object.hasOwn(current, head);
 			if (tail.length === 0) {
-				_setKey(result, head, transform(currentValue as T));
+				_setKey(result, head, transform(present ? CoreMaybe.make.some(current[head] as T) : CoreMaybe.make.none()));
 				return result;
 			}
-			_setKey(result, head, updateNode(currentValue, tail));
+			_setKey(result, head, updateNode(present ? current[head] : undefined, tail));
 			return result;
 		};
-		return updateNode(record, path) as Readonly<Record<string, unknown>>;
+		return updateNode(record, path) as Updated<R, Path, Out>;
 	};
 
 const RecTo = {
@@ -675,7 +841,8 @@ const RecTo = {
 	 * Rec.to.Dict({ a: 1, b: 2 }); // ReadonlyMap { "a" => 1, "b" => 2 }
 	 * ```
 	 */
-	Dict: <A, K extends string = string>(record: Readonly<Record<K, A>>): ReadonlyMap<K, A> => Dict.from.record(record),
+	Dict: <T extends object>(record: T): ReadonlyMap<`${RecKey<T>}`, RecordValue<T>> =>
+		Dict.from.record<`${RecKey<T>}`, RecordValue<T>>(record as Record<`${RecKey<T>}`, RecordValue<T>>),
 };
 
 const RecNonEmpty = {
@@ -687,8 +854,7 @@ const RecNonEmpty = {
 	 * Rec.NonEmpty.singleton("key", 42); // { key: 42 }
 	 * ```
 	 */
-	singleton: <K extends string, A>(key: K, value: A): NonEmptyRecord<A, K> =>
-		({ [key]: value }) as unknown as NonEmptyRecord<A, K>,
+	singleton: <K extends string, A>(key: K, value: A): Singleton<A, K> => ({ [key]: value }) as Singleton<A, K>,
 
 	from: {
 		/**
@@ -700,7 +866,7 @@ const RecNonEmpty = {
 		 * Rec.NonEmpty.from.record({});       // None
 		 * ```
 		 */
-		record: <K extends string, A>(record: Readonly<Record<K, A>>): CoreMaybe<NonEmptyRecord<A, K>> =>
+		record: <T extends object>(record: T): CoreMaybe<NonEmptyRecord<RecordValue<T>, `${RecKey<T>}`>> =>
 			_isNonEmpty(record) ? CoreMaybe.make.some(record) : CoreMaybe.make.none(),
 	},
 
@@ -712,7 +878,8 @@ const RecNonEmpty = {
 	 * Rec.NonEmpty.keys(Rec.NonEmpty.singleton("a", 1)); // ["a"]
 	 * ```
 	 */
-	keys: <K extends string, A>(record: NonEmptyRecord<A, K>): NonEmptyArr<K> => keys(record) as unknown as NonEmptyArr<K>,
+	keys: <T extends Brand<InternalNonEmpty<"Rec">, object>>(record: T): NonEmptyArr<`${RecKey<T>}`> =>
+		keys(record) as NonEmptyArr<`${RecKey<T>}`>,
 
 	/**
 	 * Returns all values of a non-empty record as a NonEmptyArr.
@@ -722,8 +889,8 @@ const RecNonEmpty = {
 	 * Rec.NonEmpty.values(Rec.NonEmpty.singleton("a", 1)); // [1]
 	 * ```
 	 */
-	values: <K extends string, A>(record: NonEmptyRecord<A, K>): NonEmptyArr<A> =>
-		values(record) as unknown as NonEmptyArr<A>,
+	values: <T extends Brand<InternalNonEmpty<"Rec">, object>>(record: T): NonEmptyArr<NonEmptyValue<T>> =>
+		values(record) as NonEmptyArr<NonEmptyValue<T>>,
 
 	/**
 	 * Returns all entries of a non-empty record as a NonEmptyArr.
@@ -733,8 +900,10 @@ const RecNonEmpty = {
 	 * Rec.NonEmpty.entries(Rec.NonEmpty.singleton("a", 1)); // [["a", 1]]
 	 * ```
 	 */
-	entries: <K extends string, A>(record: NonEmptyRecord<A, K>): NonEmptyArr<readonly [K, A]> =>
-		entries(record) as unknown as NonEmptyArr<readonly [K, A]>,
+	entries: <T extends Brand<InternalNonEmpty<"Rec">, object>>(
+		record: T,
+	): NonEmptyArr<readonly [`${RecKey<T>}`, NonEmptyValue<T>]> =>
+		entries(record) as unknown as NonEmptyArr<readonly [`${RecKey<T>}`, NonEmptyValue<T>]>,
 
 	/**
 	 * Reduces the values of a non-empty record using the first value as the initial accumulator.
@@ -755,7 +924,8 @@ const RecNonEmpty = {
 	},
 
 	/**
-	 * Transforms each value of a non-empty record, preserving non-emptiness.
+	 * Transforms each value of a non-empty record, preserving non-emptiness. A literal key stays
+	 * required on the result.
 	 *
 	 * @example
 	 * ```ts
@@ -763,7 +933,7 @@ const RecNonEmpty = {
 	 * ```
 	 */
 	map: <A, B>(transform: (value: A) => B) => <K extends string>(record: NonEmptyRecord<A, K>): NonEmptyRecord<B, K> =>
-		map(transform)(record) as unknown as NonEmptyRecord<B, K>,
+		mapValues(transform)(record) as unknown as NonEmptyRecord<B, K>,
 
 	/**
 	 * Transforms each value of a non-empty record with key access, preserving non-emptiness.
@@ -777,7 +947,7 @@ const RecNonEmpty = {
 	mapWithKey:
 		<A, B>(transform: (key: string, value: A) => B) =>
 		<K extends string>(record: NonEmptyRecord<A, K>): NonEmptyRecord<B, K> =>
-			mapWithKey(transform)(record) as unknown as NonEmptyRecord<B, K>,
+			mapKeyValues(transform)(record) as unknown as NonEmptyRecord<B, K>,
 };
 
 // =============================================================================
@@ -821,6 +991,13 @@ export const Rec = {
 };
 
 export namespace Rec {
+	/**
+	 * A native record with dynamic keys. Only entries that exist have a value of type A: a direct
+	 * read yields `A | undefined`, and `Rec.lookup` separates an absent key from a present `undefined`.
+	 */
+	export type Sparse<A, K extends string = string> = Readonly<Partial<Record<K, A>>> & {
+		readonly [key: symbol]: Entry<A>;
+	};
 	/** A non-empty record: at least one key is present. */
 	export type NonEmpty<A, K extends string = string> = NonEmptyRecord<A, K>;
 }

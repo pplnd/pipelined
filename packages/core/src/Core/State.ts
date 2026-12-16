@@ -1,4 +1,4 @@
-import type { KeysOfUnion } from "../internal/InternalTypes";
+import type { AssignedField, FreshKey } from "../internal/InternalTypes";
 import type { Lens } from "./Lens.ts";
 
 /**
@@ -31,6 +31,10 @@ import type { Lens } from "./Lens.ts";
  * typecheck against a concrete initial state — annotate the channel: `State.make<S, A>(value)`.
  */
 export type State<S, A> = (s: S) => readonly [A, S];
+
+type FreshKeyGuard<K extends string, A> = [FreshKey<K, A>] extends [never] ? never : unknown;
+
+type CompatibleTransformState<S2, S> = [unknown] extends [S2] ? State<S, unknown> : State<S2, unknown>;
 
 const mapState = <A, B>(transform: (value: A) => B) => <S = never>(state: State<S, A>): State<S, B> => (s) => {
 	const [a, s1] = state(s);
@@ -238,6 +242,8 @@ export const State = {
 
 	/**
 	 * Lifts a State value into an accumulator object.
+	 * One call writes exactly one key: a key typed as a union of literal names produces a union of
+	 * single-field records, while a general `string` key produces a record with that field optional.
 	 *
 	 * @see {@link assign} to accumulate subsequent State values into the object.
 	 *
@@ -246,11 +252,15 @@ export const State = {
 	 * pipe(State.make<number, number>(42), State.assignTo("value")); // State({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <S = never, A = unknown>(state: State<S, A>): State<S, { [P in K]: A; }> =>
-		mapState<A, { [P in K]: A; }>((a) => ({ [key]: a } as { [P in K]: A; }))(state),
+	assignTo: <K extends string>(key: K) => <S = never, A = unknown>(state: State<S, A>): State<S, AssignedField<K, A>> =>
+		mapState<A, AssignedField<K, A>>((a) => ({ [key]: a } as AssignedField<K, A>))(state),
 
 	/**
 	 * Evaluates a new State using the current accumulator and attaches the output to a new key.
+	 * The key must not already exist on the accumulator — use `map` to update an existing field.
+	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
+	 * may already exist on the accumulator. The returned function infers the state type from the
+	 * State computation it receives, so it can be applied to a concrete state outside a pipeline.
 	 *
 	 * @see {@link assignTo} to initialize the accumulator record.
 	 *
@@ -263,15 +273,16 @@ export const State = {
 	 * ```
 	 */
 	assign:
-		<K extends string, S, A extends object, B>(
-			key: K extends KeysOfUnion<A> ? never : K,
-			transform: (value: A) => State<S, B>,
-		) =>
-		(state: State<S, A>): State<S, A & { [P in K]: B; }> =>
-			chainState<A, S, A & { [P in K]: B; }>((a) =>
-				mapState<B, A & { [P in K]: B; }>((
+		<K extends string, S2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => State<S2, B>) =>
+		<S = never, A2 extends object = A>(
+			state: State<S, A> & State<S, A2> & NoInfer<CompatibleTransformState<S2, S>> & FreshKeyGuard<K, A2>,
+		): State<S, A2 & AssignedField<K, B>> =>
+			chainState<A, S, A2 & AssignedField<K, B>>((a) =>
+				mapState<B, A2 & AssignedField<K, B>>((
 					b,
-				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as A & { [P in K]: B; }))(transform(a))
+				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as A2 & AssignedField<K, B>))(
+					transform(a) as unknown as State<S, B>,
+				)
 			)(state),
 
 	/**

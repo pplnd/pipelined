@@ -211,3 +211,38 @@ test("struct: a plain task contributes only its actual variant", () => {
 
 	expectTypeOf(Task.Maybe.struct({ item })).toEqualTypeOf<Task.Maybe<{ item: never; }>>();
 });
+
+test("match and getOrElse: async handlers yield resolved payloads", () => {
+	const load = Task.Maybe.make.none();
+	const handlers = { none: () => Promise.resolve("cached"), some: () => Promise.resolve("fresh") };
+
+	expectTypeOf(pipe(load, Task.Maybe.match(handlers))).toEqualTypeOf<Task<string>>();
+	expectTypeOf(Task.Maybe.matchValue(load, handlers)).toEqualTypeOf<Task<string>>();
+	expectTypeOf(pipe(load, Task.Maybe.getOrElse(handlers.none))).toEqualTypeOf<Task<string>>();
+});
+
+test("assign: a key that can collide with the piped accumulator is rejected", () => {
+	const base: Task.Maybe<{ name: string; }> = Task.Maybe.make.some({ name: "Joe" });
+	const choiceKey = constTruthyBool() ? "name" : "visits";
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(base, Task.Maybe.assign(String("name"), () => Task.Maybe.make.some(1)));
+	// @ts-expect-error — one alternative of the choice already exists
+	pipe(base, Task.Maybe.assign(choiceKey, () => Task.Maybe.make.some(1)));
+	// @ts-expect-error — a stringified numeric key matches the numeric field
+	pipe(Task.Maybe.make.some({ 1: "one" }), Task.Maybe.assign("1", () => Task.Maybe.make.some(1)));
+
+	const allowed = pipe(base, Task.Maybe.assign("visits", () => Task.Maybe.make.some(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<Task.Maybe<{ name: string; } & { visits: number; }>>();
+});
+
+test("match: mixed sync and async handlers resolve to one value type", () => {
+	const task: Task.Maybe<number> = constTruthyBool() ? Task.Maybe.make.some(1) : Task.Maybe.make.none();
+	const mixed = pipe(
+		task,
+		Task.Maybe.match({ some: async (value: number) => await Promise.resolve(value * 2), none: () => 0 }),
+	);
+
+	expectTypeOf(mixed).toEqualTypeOf<Task<number>>();
+});

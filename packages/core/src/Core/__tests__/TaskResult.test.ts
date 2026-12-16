@@ -1775,15 +1775,15 @@ test("poll: treats a non-finite attempt limit as one attempt", async () => {
 
 // --- paginate ---
 
-type TestPage<A> = { readonly items: readonly A[]; readonly next?: number; };
+type TestPage<A> = { readonly items: readonly A[]; readonly next: Maybe<number>; };
 
 const makePagedLoad = <A>(pages: readonly (readonly A[])[]) => {
-	const cursors: (number | undefined)[] = [];
-	const load = (cursor: number | undefined): Task.Result<"failed", TestPage<A>> => {
+	const cursors: Maybe<number>[] = [];
+	const load = (cursor: Maybe<number>): Task.Result<"failed", TestPage<A>> => {
 		cursors.push(cursor);
 		const index = cursors.length - 1;
 		const items = pages[index] ?? [];
-		const next = index + 1 < pages.length ? index + 1 : undefined;
+		const next = index + 1 < pages.length ? Maybe.make.some(index + 1) : Maybe.make.none();
 		return Task.from.sync(() => Result.make.ok({ items, next }));
 	};
 	return { load, cursors };
@@ -1794,29 +1794,29 @@ test("paginate: collects items across pages in order", async () => {
 	const result = await Task.Result.paginate(load)();
 
 	expect(result).toStrictEqual(Result.make.ok([1, 2, 3, 4, 5]));
-	expect(cursors).toStrictEqual([undefined, 1, 2]);
+	expect(cursors).toStrictEqual([Maybe.make.none(), Maybe.make.some(1), Maybe.make.some(2)]);
 });
 
 test("paginate: stops when a page has no next cursor", async () => {
 	const { load, cursors } = makePagedLoad([[1]]);
 
 	await expect(Task.Result.paginate(load)()).resolves.toStrictEqual(Result.make.ok([1]));
-	expect(cursors).toStrictEqual([undefined]);
+	expect(cursors).toStrictEqual([Maybe.make.none()]);
 });
 
 test("paginate: continues after an empty page", async () => {
 	const { load, cursors } = makePagedLoad([[], [1]]);
 
 	await expect(Task.Result.paginate(load)()).resolves.toStrictEqual(Result.make.ok([1]));
-	expect(cursors).toStrictEqual([undefined, 1]);
+	expect(cursors).toStrictEqual([Maybe.make.none(), Maybe.make.some(1)]);
 });
 
 test("paginate: returns the first error and stops", async () => {
 	let calls = 0;
-	const load = (_cursor: number | undefined): Task.Result<"failed", TestPage<number>> => {
+	const load = (_cursor: Maybe<number>): Task.Result<"failed", TestPage<number>> => {
 		calls++;
 		return calls === 1
-			? Task.from.sync(() => Result.make.ok({ items: [1], next: 1 }))
+			? Task.from.sync(() => Result.make.ok({ items: [1], next: Maybe.make.some(1) }))
 			: Task.from.sync(() => Result.make.err("failed"));
 	};
 	const result = await Task.Result.paginate(load)();
@@ -1829,9 +1829,9 @@ test("paginate: does not start when the signal is already aborted", async () => 
 	const controller = new AbortController();
 	controller.abort("stop");
 	let calls = 0;
-	const load = (_cursor: number | undefined): Task.Result<never, TestPage<number>> => {
+	const load = (_cursor: Maybe<number>): Task.Result<never, TestPage<number>> => {
 		calls++;
-		return Task.from.sync(() => Result.make.ok({ items: [], next: 1 }));
+		return Task.from.sync(() => Result.make.ok({ items: [], next: Maybe.make.some(1) }));
 	};
 	const result = await Task.Result.paginate(load)(controller.signal);
 
@@ -1842,10 +1842,10 @@ test("paginate: does not start when the signal is already aborted", async () => 
 test("paginate: settles with Aborted when the caller aborts between pages", async () => {
 	const controller = new AbortController();
 	let calls = 0;
-	const load = (_cursor: number | undefined): Task.Result<never, TestPage<number>> => {
+	const load = (_cursor: Maybe<number>): Task.Result<never, TestPage<number>> => {
 		calls++;
 		controller.abort("cancelled");
-		return Task.from.sync(() => Result.make.ok({ items: [1], next: 1 }));
+		return Task.from.sync(() => Result.make.ok({ items: [1], next: Maybe.make.some(1) }));
 	};
 	const result = await Task.Result.paginate(load)(controller.signal);
 
@@ -1856,9 +1856,9 @@ test("paginate: settles with Aborted when the caller aborts between pages", asyn
 test("paginate: passes the caller signal to the loader", async () => {
 	const controller = new AbortController();
 	let received: AbortSignal | undefined;
-	const load = (_cursor: number | undefined): Task.Result<never, TestPage<string>> => (signal) => {
+	const load = (_cursor: Maybe<number>): Task.Result<never, TestPage<string>> => (signal) => {
 		received = signal;
-		return Deferred.from.Promise(Promise.resolve(Result.make.ok({ items: [] })));
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok({ items: [], next: Maybe.make.none() })));
 	};
 	await Task.Result.paginate(load)(controller.signal);
 
@@ -1934,4 +1934,27 @@ test("any: a first factory that cancels mid-launch stops the remaining factories
 
 	expect(started).toStrictEqual(["first"]);
 	expect(Result.is.err(outcome)).toBe(true);
+});
+
+test("getOrElse: downstream transforms receive the resolved fallback", async () => {
+	const load = Task.Result.make.err("offline");
+	const handlers = { err: () => Promise.resolve("cached"), ok: () => Promise.resolve("fresh") };
+	const label = pipe(load, Task.Result.getOrElse(handlers.err), Task.map((value) => value.toUpperCase()));
+
+	await expect(label()).resolves.toBe("CACHED");
+	await expect(Task.Result.matchValue(load, handlers)()).resolves.toBe("cached");
+});
+
+test("paginate: zero is a cursor, None ends the stream", async () => {
+	const cursors: Maybe<number>[] = [];
+	const load = (cursor: Maybe<number>): Task.Result<never, TestPage<number>> => {
+		cursors.push(cursor);
+		return Task.Result.make.ok({
+			items: [cursors.length],
+			next: cursors.length === 1 ? Maybe.make.some(0) : Maybe.make.none(),
+		});
+	};
+
+	await expect(Task.Result.paginate(load)()).resolves.toStrictEqual(Result.make.ok([1, 2]));
+	expect(cursors).toStrictEqual([Maybe.make.none(), Maybe.make.some(0)]);
 });

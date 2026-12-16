@@ -2,7 +2,7 @@
  * A function that orders two values of type `A`. Returns a negative number when `first` comes before
  * `second`, a positive number when `first` comes after `second`, and `0` when they are equal.
  *
- * Compatible with `Array.prototype.sort` and `Arr.sortWith`.
+ * Compatible with `Array.prototype.sort` and `Arr.sortBy`.
  *
  * @example
  * ```ts
@@ -11,7 +11,7 @@
  * const byName   = pipe(Ordering.string, Ordering.by((e: Employee) => e.name));
  * const bySalary = pipe(Ordering.number, Ordering.by((e: Employee) => e.salary));
  *
- * pipe(employees, Arr.sortWith(pipe(byName, Ordering.thenBy(bySalary))));
+ * pipe(employees, Arr.sortBy(pipe(byName, Ordering.thenBy(bySalary))));
  * ```
  */
 export type Ordering<A> = (first: A, second: A) => number;
@@ -87,7 +87,7 @@ export const Ordering = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe([3, 1, 2], Arr.sortWith(Ordering.number)); // [1, 2, 3]
+	 * pipe([3, 1, 2], Arr.sortBy(Ordering.number)); // [1, 2, 3]
 	 * ```
 	 */
 	number: numberOrd,
@@ -100,7 +100,7 @@ export const Ordering = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe(dates, Arr.sortWith(Ordering.date)); // earliest first
+	 * pipe(dates, Arr.sortBy(Ordering.date)); // earliest first
 	 * ```
 	 */
 	date: dateOrd,
@@ -112,7 +112,7 @@ export const Ordering = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe([3, 1, 2], Arr.sortWith(Ordering.reverse(Ordering.number))); // [3, 2, 1]
+	 * pipe([3, 1, 2], Arr.sortBy(Ordering.reverse(Ordering.number))); // [3, 2, 1]
 	 * ```
 	 */
 	reverse: <A>(ordering: Ordering<A>): Ordering<A> => (first, second) => ordering(second, first),
@@ -145,7 +145,7 @@ export const Ordering = {
 	 * ```ts
 	 * type Product = { name: string; price: number };
 	 * const byPrice = pipe(Ordering.number, Ordering.by((p: Product) => p.price));
-	 * pipe(products, Arr.sortWith(byPrice));
+	 * pipe(products, Arr.sortBy(byPrice));
 	 * ```
 	 */
 	by: <A, B>(extract: (value: B) => A) => (ordering: Ordering<A>): Ordering<B> => (first, second) =>

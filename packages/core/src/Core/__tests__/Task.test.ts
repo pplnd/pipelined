@@ -1387,3 +1387,9 @@ test("race: a losing task settling later does not abort the winner's signal", as
 
 	expect(winnerSignal?.aborted).toBe(false);
 });
+
+test("tryCatch: maps the resolved fallback", async () => {
+	const load = Task.tryCatch(() => Promise.reject(new Error("offline")), { onError: () => Promise.resolve("cached") });
+
+	await expect(pipe(load, Task.map((label) => label.toUpperCase()))()).resolves.toBe("CACHED");
+});

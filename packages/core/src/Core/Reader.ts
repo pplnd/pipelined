@@ -1,4 +1,4 @@
-import type { KeysOfUnion } from "../internal/InternalTypes";
+import type { AssignedField, FreshKey } from "../internal/InternalTypes";
 
 /**
  * A computation that reads from a shared environment `R` and produces a value `A`.
@@ -187,6 +187,8 @@ export const Reader = {
 
 	/**
 	 * Lifts a Reader value into an accumulator object.
+	 * One call writes exactly one key: a key typed as a union of literal names produces a union of
+	 * single-field records, while a general `string` key produces a record with that field optional.
 	 *
 	 * @see {@link assign} to accumulate subsequent Reader values into the object.
 	 *
@@ -196,11 +198,14 @@ export const Reader = {
 	 * ```
 	 */
 	assignTo:
-		<K extends string>(key: K) => <R = unknown, A = unknown>(reader: Reader<R, A>): Reader<R, { [P in K]: A; }> =>
-			mapReader<A, { [P in K]: A; }>((a) => ({ [key]: a } as { [P in K]: A; }))(reader),
+		<K extends string>(key: K) => <R = unknown, A = unknown>(reader: Reader<R, A>): Reader<R, AssignedField<K, A>> =>
+			mapReader<A, AssignedField<K, A>>((a) => ({ [key]: a } as AssignedField<K, A>))(reader),
 
 	/**
 	 * Evaluates a new Reader using the current accumulator and attaches the output to a new key.
+	 * The key must not already exist on the accumulator — use `map` to update an existing field.
+	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
+	 * may already exist on the accumulator.
 	 *
 	 * @see {@link assignTo} to initialize the accumulator record.
 	 *
@@ -213,14 +218,11 @@ export const Reader = {
 	 * ```
 	 */
 	assign:
-		<K extends string, R2, A extends object, B>(
-			key: K extends KeysOfUnion<A> ? never : K,
-			transform: (value: A) => Reader<R2, B>,
-		) =>
-		<R1 = unknown>(reader: Reader<R1, A>): Reader<R1 & R2, A & { [P in K]: B; }> =>
-			chainReader<A, R2, A & { [P in K]: B; }>((a) =>
-				mapReader<B, A & { [P in K]: B; }>((
+		<K extends string, R2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Reader<R2, B>) =>
+		<R1 = unknown>(reader: Reader<R1, A>): Reader<R1 & R2, A & AssignedField<K, B>> =>
+			chainReader<A, R2, A & AssignedField<K, B>>((a) =>
+				mapReader<B, A & AssignedField<K, B>>((
 					b,
-				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as A & { [P in K]: B; }))(transform(a))
+				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as A & AssignedField<K, B>))(transform(a))
 			)(reader),
 };

@@ -545,3 +545,12 @@ test("assign: safely handles __proto__ property without prototype pollution", as
 	expect(Object.hasOwn(value, "__proto__")).toBe(true);
 	expect("polluted" in {}).toBe(false);
 });
+
+test("getOrElse: downstream transforms receive the resolved fallback", async () => {
+	const load = Task.Maybe.make.none();
+	const handlers = { none: () => Promise.resolve("cached"), some: () => Promise.resolve("fresh") };
+	const label = pipe(load, Task.Maybe.getOrElse(handlers.none), Task.map((value) => value.toUpperCase()));
+
+	await expect(label()).resolves.toBe("CACHED");
+	await expect(Task.Maybe.matchValue(load, handlers)()).resolves.toBe("cached");
+});

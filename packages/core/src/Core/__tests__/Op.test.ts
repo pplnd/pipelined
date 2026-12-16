@@ -472,7 +472,7 @@ test("is: contains lifecycle guards and settled guard", () => {
 	const states: Op.State<string, number>[] = [
 		{ kind: "Idle" },
 		{ kind: "Pending" },
-		{ kind: "Retrying", attempt: 1, lastError: "err" },
+		{ kind: "Retrying", attempt: 1, lastError: "err", nextRetryIn: Duration.milliseconds(0) },
 	];
 	const retrying = states.filter(Op.is.retrying);
 
@@ -483,7 +483,9 @@ test("is.settled: returns true only for settled outcome states", () => {
 	expect(Op.is.settled({ kind: "Idle" })).toBe(false);
 	expect(Op.is.settled({ kind: "Pending" })).toBe(false);
 	expect(Op.is.settled({ kind: "Queued", position: 1 })).toBe(false);
-	expect(Op.is.settled({ kind: "Retrying", attempt: 1, lastError: "err" })).toBe(false);
+	expect(Op.is.settled({ kind: "Retrying", attempt: 1, lastError: "err", nextRetryIn: Duration.milliseconds(0) })).toBe(
+		false,
+	);
 
 	expect(Op.is.settled(Op.Outcome.make.ok(42))).toBe(true);
 	expect(Op.is.settled(Op.Outcome.make.err("fail"))).toBe(true);
@@ -939,8 +941,18 @@ test("interpret: restartable with retry emits Retrying between attempts", async 
 
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
-	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
-	expect(states[2]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "fail" });
+	expect(states[1]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
+	expect(states[2]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 2,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 	expect(states[3]).toStrictEqual({ kind: "OpErr", error: "fail" });
 });
 
@@ -2280,8 +2292,18 @@ test("interpret: queue with retry emits Retrying states between attempts", async
 
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
-	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
-	expect(states[2]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "fail" });
+	expect(states[1]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
+	expect(states[2]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 2,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 	expect(states[3]).toStrictEqual({ kind: "OpErr", error: "fail" });
 });
 
@@ -2301,8 +2323,18 @@ test("interpret: buffered with retry emits Retrying states between attempts", as
 
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
-	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
-	expect(states[2]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "fail" });
+	expect(states[1]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
+	expect(states[2]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 2,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 	expect(states[3]).toStrictEqual({ kind: "OpErr", error: "fail" });
 });
 
@@ -2324,8 +2356,18 @@ test("interpret: debounced leading with retry emits Retrying states between atte
 
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
-	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
-	expect(states[2]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "fail" });
+	expect(states[1]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
+	expect(states[2]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 2,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 	expect(states[3]).toStrictEqual({ kind: "OpErr", error: "fail" });
 });
 
@@ -2346,8 +2388,18 @@ test("interpret: debounced trailing with retry emits Retrying states between att
 
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
-	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
-	expect(states[2]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "fail" });
+	expect(states[1]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
+	expect(states[2]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 2,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 	expect(states[3]).toStrictEqual({ kind: "OpErr", error: "fail" });
 });
 
@@ -2368,8 +2420,18 @@ test("interpret: throttled with retry emits Retrying states between attempts", a
 
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
-	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
-	expect(states[2]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "fail" });
+	expect(states[1]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
+	expect(states[2]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 2,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 	expect(states[3]).toStrictEqual({ kind: "OpErr", error: "fail" });
 });
 
@@ -2391,8 +2453,18 @@ test("interpret: concurrent with retry emits Retrying states between attempts", 
 
 	expect(calls).toBe(3);
 	expect(states[0]).toStrictEqual({ kind: "Pending" });
-	expect(states[1]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
-	expect(states[2]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "fail" });
+	expect(states[1]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
+	expect(states[2]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 2,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 	expect(states[3]).toStrictEqual({ kind: "OpErr", error: "fail" });
 });
 

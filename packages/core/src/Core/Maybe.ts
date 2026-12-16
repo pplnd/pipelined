@@ -1,7 +1,14 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { KeysOfUnion, MatchHandlerReturn, WithKind, WithValue } from "../internal/InternalTypes";
+import type {
+	AssignedField,
+	FreshKey,
+	MatchHandlerReturn,
+	WidenedReturn,
+	WithKind,
+	WithValue,
+} from "../internal/InternalTypes";
 import type { Predicate } from "./Predicate.ts";
 import type { Refinement } from "./Refinement.ts";
 import { type Result, Result as CoreResult } from "./Result.ts";
@@ -54,8 +61,16 @@ type FieldKeys<T> = T extends unknown ? keyof T : never;
 type StructValueOf<T> = T extends Maybe.Some<infer A> ? A : never;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
-		& { [K in keyof T as undefined extends T[K] ? never : K]: StructValueOf<T[K]>; }
-		& { [K in keyof T as undefined extends T[K] ? K : never]?: StructValueOf<NonNullable<T[K]>>; }
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+			]: StructValueOf<T[K]>;
+		}
+		& {
+			[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?: StructValueOf<
+				NonNullable<T[K]>
+			>;
+		}
 	>
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
@@ -68,6 +83,36 @@ const matchMaybeCases = <A, B>(cases: { none: () => B; some: (value: A) => B; })
 
 type MatchMaybeCases<A> = { none: () => unknown; some: (value: A) => unknown; };
 
+// A choice between a Some-only and a None-only Maybe carries its payload on one branch only, so
+// reading it from a single branch hands the callback `never` or rejects the piped input. The input
+// is captured in `S`, so every branch contributes its value channel. An intersection with that
+// capture collapses the branch union to `never` for object unions, so the parameter joins `S` with
+// a fresh generic branch instead. The `S` default keeps a standalone annotated mapper tied to `A`.
+function mapMaybe<A, B, S extends Maybe<unknown> = Maybe<A>>(
+	transform: (value: A & StructValueOf<S>) => B,
+): (maybe: S | Maybe<NoInfer<StructValueOf<S> & A>>) => Maybe<B>;
+function mapMaybe(transform: (value: any) => any): (maybe: Maybe<any>) => Maybe<any> {
+	return (maybe) => isSome(maybe) ? makeSome(transform(maybe.value)) : maybe;
+}
+
+function chainMaybe<A = unknown, T extends Maybe<unknown> = Maybe<unknown>, S extends Maybe<unknown> = Maybe<A>>(
+	transform: (value: A & StructValueOf<S>) => T,
+): (maybe: S | Maybe<NoInfer<StructValueOf<S> & A>>) => Maybe<StructValueOf<T>>;
+function chainMaybe(transform: (value: any) => Maybe<any>): (maybe: Maybe<any>) => Maybe<any> {
+	return (maybe) => isSome(maybe) ? transform(maybe.value) : maybe;
+}
+
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between a Some-only and a None-only Maybe — infer each handler on its own and
+// widen to the union of their returns. The payload comes from the whole input, not from one branch.
+// Each handler return is inferred on its own, so a sync branch beside an async one widens to
+// their union. The payload comes from the whole input, so a choice between a Some-only and a
+// None-only Maybe reaches the handler instead of handing it `never`.
+// The input type leads the parameter list, so an explicit `<A, B>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchMaybe<S extends Maybe<unknown>, B1, B2>(
+	cases: { none: () => B1; some: (value: StructValueOf<S>) => B2; },
+): (maybe: S) => WidenedReturn<B1, B2>;
 function matchMaybe<A, B>(cases: { none: () => B; some: (value: A) => B; }): (maybe: Maybe<A>) => B;
 function matchMaybe(cases: any): any {
 	return matchMaybeCases(cases);
@@ -256,7 +301,9 @@ export const Maybe = {
 		 * Maybe.from.Result(Result.make.err("oops")); // None
 		 * ```
 		 */
-		Result: <E, A>(result: Result<E, A>): Maybe<A> => (CoreResult.is.ok(result) ? makeSome(result.value) : makeNone()),
+		Result: <E = never, A = never>(
+			result: Result<E, A>,
+		): Maybe<A> => (CoreResult.is.ok(result) ? makeSome(result.value) : makeNone()),
 
 		/**
 		 * Creates a Maybe from a Validation.
@@ -270,7 +317,7 @@ export const Maybe = {
 		 * Maybe.from.Validation(Validation.make.failed("oops")); // None
 		 * ```
 		 */
-		Validation: <E, A>(validation: Validation<E, A>): Maybe<A> =>
+		Validation: <E = never, A = never>(validation: Validation<E, A>): Maybe<A> =>
 			CoreValidation.is.passed(validation) ? makeSome(validation.value) : makeNone(),
 	},
 
@@ -296,6 +343,9 @@ export const Maybe = {
 	/**
 	 * Transforms the value inside a Maybe if it exists.
 	 *
+	 * When the input is a choice between a `Some`-only and a `None`-only Maybe, the callback receives
+	 * the value channel from every branch.
+	 *
 	 * @see {@link Maybe.chain} for functions that return a Maybe.
 	 *
 	 * @example
@@ -304,12 +354,14 @@ export const Maybe = {
 	 * pipe(Maybe.make.none(), Maybe.map((n: number) => n * 2)); // None
 	 * ```
 	 */
-	map: <A, B>(transform: (value: A) => B) => (maybe: Maybe<A>): Maybe<B> =>
-		isSome(maybe) ? makeSome(transform(maybe.value)) : maybe,
+	map: mapMaybe,
 
 	/**
 	 * Chains Maybe computations. If the first is Some, passes the value to `transform`.
 	 * If the first is None, propagates None.
+	 *
+	 * When the input is a choice between a `Some`-only and a `None`-only Maybe, the callback receives
+	 * the value channel from every branch.
 	 *
 	 * @see {@link Maybe.map} for transforming with plain non-optional functions.
 	 *
@@ -324,16 +376,15 @@ export const Maybe = {
 	 * pipe(Maybe.make.some("abc"), Maybe.chain(parseNumber)); // None
 	 * ```
 	 */
-	chain: <A, B>(transform: (value: A) => Maybe<B>) => (maybe: Maybe<A>): Maybe<B> =>
-		isSome(maybe) ? transform(maybe.value) : maybe,
+	chain: chainMaybe,
 
 	/**
 	 * Pattern matches on a Maybe, returning the result of the matching case.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Inside `pipe`, handlers that return unrelated types widen to the
+	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
+	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
 	 * @see {@link Maybe.matchValue} to dispatch on a value directly and return the union of handler
 	 * returns.
@@ -355,9 +406,8 @@ export const Maybe = {
 	/**
 	 * Dispatches on a Maybe value directly, returning the union of handler returns.
 	 *
-	 * Unlike {@link Maybe.match}, handlers do not need to agree on one return type — unrelated
-	 * handler returns widen to their union. Prefer this form for direct elimination outside
-	 * pipelines (render bodies, one-off branches); use {@link Maybe.match} inside `pipe`.
+	 * The matching handler runs immediately, which suits direct elimination outside pipelines
+	 * (render bodies, one-off branches); use {@link Maybe.match} inside `pipe`.
 	 *
 	 * @example
 	 * ```ts
@@ -488,6 +538,8 @@ export const Maybe = {
 	/**
 	 * Converts a Maybe value into an object containing a single property.
 	 * Initiates the pipeline accumulator record.
+	 * One call writes exactly one key: a key typed as a union of literal names produces a union of
+	 * single-field records, while a general `string` key produces a record with that field optional.
 	 *
 	 * @see {@link Maybe.assign} to append additional fields to an accumulator record.
 	 *
@@ -496,12 +548,14 @@ export const Maybe = {
 	 * pipe(Maybe.make.some(42), Maybe.assignTo("value")); // Some({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <A = never>(maybe: Maybe<A>): Maybe<{ [P in K]: A; }> =>
-		isSome(maybe) ? makeSome({ [key]: maybe.value } as { [P in K]: A; }) : maybe,
+	assignTo: <K extends string>(key: K) => <A = never>(maybe: Maybe<A>): Maybe<AssignedField<K, A>> =>
+		isSome(maybe) ? makeSome({ [key]: maybe.value } as AssignedField<K, A>) : maybe,
 
 	/**
 	 * Evaluates a new Maybe using the current accumulator and attaches the output to a new key.
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
+	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
+	 * may already exist on the accumulator.
 	 * The accumulator is expected to be a plain object (own enumerable properties).
 	 *
 	 * @see {@link Maybe.assignTo} to initialize a pipeline accumulator record.
@@ -515,11 +569,8 @@ export const Maybe = {
 	 * ```
 	 */
 	assign:
-		<K extends string, A extends object, B>(
-			key: K extends KeysOfUnion<A> ? never : K,
-			transform: (value: A) => Maybe<B>,
-		) =>
-		(maybe: Maybe<A>): Maybe<A & { [P in K]: B; }> => {
+		<K extends string, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Maybe<B>) =>
+		(maybe: Maybe<A>): Maybe<A & AssignedField<K, B>> => {
 			if (!isSome(maybe)) {
 				return maybe;
 			}
@@ -529,13 +580,15 @@ export const Maybe = {
 			}
 			const accumulator = { ...(maybe.value as unknown as Record<string, unknown>), [key]: res.value } as
 				& A
-				& { [P in K]: B; };
+				& AssignedField<K, B>;
 			return makeSome(accumulator);
 		},
 
 	/**
 	 * Combines a record of Maybes into a single Maybe of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Evaluates fields in key order and short-circuits on the first None. A field whose value is `undefined` is skipped and typed optional in the output record.
+	 * Evaluates fields in key order and short-circuits on the first None. A field whose value is
+	 * `undefined` is skipped and typed optional in the output record. A key from an index signature
+	 * is also typed optional in the output record.
 	 *
 	 * @see {@link Maybe.assign} to combine values sequentially with inter-field dependencies.
 	 *

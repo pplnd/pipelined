@@ -369,3 +369,7 @@ test("pipe: composes cleanly in pipeline workflows", () => {
 	expectTypeOf(canAccess).toEqualTypeOf<boolean>();
 	expectTypeOf(authToken).toEqualTypeOf<Result<string, string>>();
 });
+
+test("truthy: rejected values include zero, NaN and empty strings", () => {
+	expect([0, NaN, "", null, 1].filter((value) => !Bool.is.truthy(value))).toStrictEqual([0, NaN, "", null]);
+});

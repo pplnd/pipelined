@@ -289,3 +289,103 @@ test("struct: a plain task contributes only its actual variant", () => {
 		Task.Validation<"invalid", { name: string; email: never; }>
 	>();
 });
+
+test("match and getOrElse: async handlers yield resolved payloads", () => {
+	const load = Task.Validation.make.failed("invalid");
+	const handlers = { failed: () => Promise.resolve("cached"), passed: () => Promise.resolve("fresh") };
+
+	expectTypeOf(pipe(load, Task.Validation.match(handlers))).toEqualTypeOf<Task<string>>();
+	expectTypeOf(Task.Validation.matchValue(load, handlers)).toEqualTypeOf<Task<string>>();
+	expectTypeOf(pipe(load, Task.Validation.getOrElse(handlers.failed))).toEqualTypeOf<Task<string>>();
+});
+
+test("match: related handler returns unify to the wider type", () => {
+	const task: Task.Validation<string, number> = constTruthyBool()
+		? Task.Validation.make.passed(1)
+		: Task.Validation.make.failed("warn");
+
+	const out = pipe(task, Task.Validation.match({ passed: (value) => [value], failed: () => [] }));
+
+	expectTypeOf(out).toEqualTypeOf<Task<number[]>>();
+});
+
+test("match: unrelated handler returns widen to their union", () => {
+	const task: Task.Validation<string, number> = constTruthyBool()
+		? Task.Validation.make.passed(1)
+		: Task.Validation.make.failed("warn");
+
+	const sync = pipe(task, Task.Validation.match({ passed: (value) => value * 2, failed: () => "failed" }));
+
+	expectTypeOf(sync).toEqualTypeOf<Task<number | string>>();
+
+	const mixed = pipe(
+		task,
+		Task.Validation.match({ passed: async (value) => await Promise.resolve(value * 2), failed: () => 0 }),
+	);
+
+	expectTypeOf(mixed).toEqualTypeOf<Task<number>>();
+});
+
+test("match: a choice between variant-only tasks reaches the matching handlers", () => {
+	const choice: Task.Validation<never, number> | Task.Validation<string, never> = constTruthyBool()
+		? Task.Validation.make.passed(1)
+		: Task.Validation.make.failed("warn");
+
+	const out = pipe(
+		choice,
+		Task.Validation.match({
+			passed: (value) => {
+				expectTypeOf(value).toEqualTypeOf<number>();
+
+				return value + 1;
+			},
+			failed: (errors) => {
+				expectTypeOf(errors).toEqualTypeOf<readonly [string, ...string[]]>();
+				expectTypeOf(errors[0]).toEqualTypeOf<string>();
+
+				return errors.length;
+			},
+		}),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<Task<number>>();
+});
+
+test("match: a generic handler keeps its inferred payload type", () => {
+	const identity = <T>(value: T): T => value;
+	const task: Task.Validation<string, number> = constTruthyBool()
+		? Task.Validation.make.passed(1)
+		: Task.Validation.make.failed("warn");
+
+	const out = pipe(task, Task.Validation.match({ passed: identity, failed: () => 0 }));
+
+	expectTypeOf(out).toEqualTypeOf<Task<number>>();
+});
+
+test("match: explicit type arguments resolve on the shared-return overload", () => {
+	const mapper = Task.Validation.match<string, number, string>({
+		passed: (value) => `passed: ${value}`,
+		failed: (errors) => `failed: ${errors.length}`,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(task: Task.Validation<string, number>) => Task<string>>();
+});
+
+test("match: a standalone annotated mapper keeps its precise input type", () => {
+	const mapper = Task.Validation.match({
+		passed: (value: number) => `passed: ${value}`,
+		failed: (errors: readonly [string, ...string[]]) => `failed: ${errors.length}`,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(task: Task.Validation<string, number>) => Task<string>>();
+
+	// @ts-expect-error - the mapper accepts only Task.Validation<string, number>
+	mapper(Task.Validation.make.passed("wrong"));
+});
+
+test("match: a cases object missing a handler is rejected", () => {
+	// @ts-expect-error - the 'failed' handler is required
+	Task.Validation.match({ passed: (value: number) => value });
+
+	expectTypeOf(Task.Validation.match({ passed: (value: number) => value, failed: () => 0 })).toBeFunction();
+});

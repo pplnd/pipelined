@@ -4,6 +4,7 @@ import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
 import { Aborted } from "../Aborted.ts";
 import { Deferred } from "../Deferred.ts";
+import { Maybe } from "../Maybe.ts";
 import { Result } from "../Result.ts";
 import { Task } from "../Task.ts";
 import { Transaction } from "../Transaction.ts";
@@ -115,12 +116,12 @@ test("make: supports conditional and absent dependencies without skipping valida
 
 	const optional = Transaction.step(
 		"optional",
-		{ skipped: undefined },
-		({ deps: resolved }) => Task.Result.make.ok(Object.hasOwn(resolved, "skipped")),
+		{ skipped: Maybe.make.none() },
+		({ deps: resolved }) => Task.Result.make.ok(resolved.skipped),
 	);
 	const optionalResult = await Transaction.run()(Transaction.make(optional));
 
-	expect(optionalResult).toStrictEqual(Result.make.ok({ optional: false }));
+	expect(optionalResult).toStrictEqual(Result.make.ok({ optional: Maybe.make.none() }));
 });
 
 test("rollback: compensation receives dependency aliases and the same run input", async () => {
@@ -711,4 +712,28 @@ test("stepFactory: creates reusable steps with per-run input and compensation", 
 	const success = await Transaction.run({ name: "other.pdf" })(uploadOnly);
 
 	expect(success).toStrictEqual(Result.make.ok({ upload: "other.pdf" }));
+});
+
+test("rollback: optional steps pass the same wrapped value to run and undo", async () => {
+	const source = Transaction.step("source", () => Task.Result.make.ok(false));
+	const received: Maybe<boolean>[] = [];
+	const write = Transaction.step("write", { option: Maybe.make.some(source) }, ({ deps }) => {
+		received.push(deps.option);
+		return Task.Result.make.ok(0);
+	}, ({ deps }) => {
+		received.push(deps.option);
+		return Task.Result.make.ok(undefined);
+	});
+	const fail = Transaction.step("fail", () => Task.Result.make.err("offline"));
+	await Transaction.run()(Transaction.make(source, write, fail));
+
+	expect(received).toStrictEqual([Maybe.make.some(false), Maybe.make.some(false)]);
+});
+
+test("step: optional aliases omitted by configuration stay absent", async () => {
+	const source = Transaction.step("source", () => Task.Result.make.ok(false));
+	const options: { source?: typeof source; } = { source: undefined };
+	const consume = Transaction.step("consume", options, ({ deps }) => Task.Result.make.ok(Object.keys(deps)));
+
+	await expect(Transaction.run()(Transaction.make(consume))).resolves.toStrictEqual(Result.make.ok({ consume: [] }));
 });

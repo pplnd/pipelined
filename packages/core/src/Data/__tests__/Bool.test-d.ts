@@ -1,7 +1,8 @@
-import { describe, expectTypeOf, it } from "vitest";
+import { describe, expectTypeOf, it, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import type { Maybe } from "../../Core/Maybe.ts";
 import type { Result } from "../../Core/Result.ts";
+import { Arr } from "../Arr.ts";
 import { Bool } from "../Bool.ts";
 
 describe("Bool type-level tests", () => {
@@ -21,7 +22,7 @@ describe("Bool type-level tests", () => {
 
 		const checkNullable = (maybeStr: string | null) => {
 			if (Bool.is.truthy(maybeStr)) {
-				expectTypeOf(maybeStr).toEqualTypeOf<string>();
+				expectTypeOf(maybeStr).toEqualTypeOf<string | null>();
 			}
 			if (Bool.is.falsy(maybeStr)) {
 				expectTypeOf(maybeStr).toEqualTypeOf<string | null>();
@@ -91,4 +92,10 @@ describe("Bool type-level tests", () => {
 		// @ts-expect-error missing false case in match
 		expectTypeOf(Bool.match({ true: () => 1 })).toBeFunction();
 	});
+});
+
+test("truthy: partition preserves possible empty strings in the rejected group", () => {
+	const partition = (items: readonly (string | null)[]) => pipe(items, Arr.partition(Bool.is.truthy));
+
+	expectTypeOf(partition(["ok", "", null])[1]).toEqualTypeOf<readonly (string | null)[]>();
 });

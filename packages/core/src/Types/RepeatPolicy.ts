@@ -1,3 +1,4 @@
+import type { Maybe } from "../Core/Maybe.ts";
 import { Duration } from "./Duration.ts";
 
 /**
@@ -27,11 +28,11 @@ export type RepeatPolicy = {
 	 * Delay before the next attempt. `tick` counts the successful attempts already completed
 	 * (the first repeat decision is tick 1); `elapsed` is the time since the lifetime started.
 	 *
-	 * Return `null` to schedule no repeat: the lifetime completes as `Stopped("completed")`
+	 * Return `None` to schedule no repeat: the lifetime completes as `Stopped("completed")`
 	 * with the current success. A zero delay is a real immediate repeat, distinct from the
-	 * `null` no-repeat signal.
+	 * `None` no-repeat signal.
 	 */
-	readonly getDelay: (tick: RepeatPolicy.Tick) => Duration | null;
+	readonly getDelay: (tick: RepeatPolicy.Tick) => Maybe<Duration>;
 };
 
 export namespace RepeatPolicy {
@@ -54,7 +55,7 @@ export const RepeatPolicy = {
 	 * The effective interval is at least `every`, and attempts can never overlap because the
 	 * delay starts only once the current attempt has finished. `jitter: true` spreads each delay
 	 * uniformly across `[every × 0.5, every)` so a fleet of identical jobs does not tick in
-	 * lockstep. A non-finite or non-positive `every` returns `null` (no repeat) — the lifetime
+	 * lockstep. A non-finite or non-positive `every` returns `None` (no repeat) — the lifetime
 	 * completes after the first successful attempt.
 	 *
 	 * @example
@@ -67,9 +68,9 @@ export const RepeatPolicy = {
 		const jitter = options.jitter ?? false;
 		return {
 			getDelay: () => {
-				if (everyMs === null) { return null; }
+				if (everyMs === null) { return { kind: "None" }; }
 				const ms = jitter ? everyMs / 2 + Math.random() * (everyMs / 2) : everyMs;
-				return Duration.milliseconds(ms);
+				return { kind: "Some", value: Duration.milliseconds(ms) };
 			},
 		};
 	},
@@ -81,7 +82,7 @@ export const RepeatPolicy = {
 	 * grid boundary instead of catching up in a burst or reusing a consumed boundary.
 	 * `jitter: true` offsets the grid by a fixed random phase within one period for this policy
 	 * instance, desyncing fleets while preserving alignment. A non-finite or non-positive `every`
-	 * returns `null` (no repeat) — the lifetime completes after the first successful attempt.
+	 * returns `None` (no repeat) — the lifetime completes after the first successful attempt.
 	 *
 	 * @example
 	 * ```ts
@@ -93,13 +94,13 @@ export const RepeatPolicy = {
 		const anchorOffsetMs = everyMs !== null && (options.jitter ?? false) ? Math.random() * everyMs : 0;
 		return {
 			getDelay: ({ elapsed }) => {
-				if (everyMs === null) { return null; }
+				if (everyMs === null) { return { kind: "None" }; }
 				const elapsedMs = Duration.to.milliseconds(elapsed);
 				const relative = elapsedMs - anchorOffsetMs;
 				const periods = relative < 0 ? 0 : Math.floor(relative / everyMs) + 1;
 				const target = anchorOffsetMs + periods * everyMs;
 				const delay = target - elapsedMs;
-				return Duration.milliseconds(Math.ceil(delay));
+				return { kind: "Some", value: Duration.milliseconds(Math.ceil(delay)) };
 			},
 		};
 	},

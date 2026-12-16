@@ -182,8 +182,18 @@ test("runWithRetry: retries on Err and returns Err when attempts exhausted", asy
 	expect(result).toStrictEqual(Result.make.err("boom"));
 	expect(calls).toBe(3);
 	expect(retrying).toHaveLength(2); // attempt 1 and 2 produce a Retrying; 3rd attempt returns Err
-	expect(retrying[0]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "boom" });
-	expect(retrying[1]).toStrictEqual({ kind: "Retrying", attempt: 2, lastError: "boom" });
+	expect(retrying[0]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "boom",
+		nextRetryIn: Duration.milliseconds(0),
+	});
+	expect(retrying[1]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 2,
+		lastError: "boom",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 });
 
 test("runWithRetry: stops early on Ok without exhausting all attempts", async () => {
@@ -647,7 +657,12 @@ test("makeThrottled: onRetrying guard suppresses stale Retrying state from first
 
 	// op1's Retrying was suppressed; only op2's first-attempt Retrying was emitted
 	expect(retryingStates).toHaveLength(1);
-	expect(retryingStates[0]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
+	expect(retryingStates[0]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 });
 
 test("makeDebounced: onRetrying guard suppresses stale Retrying state when timer fires mid-execution", async () => {
@@ -702,7 +717,12 @@ test("makeDebounced: onRetrying guard suppresses stale Retrying state when timer
 
 	// op1's Retrying was suppressed; only op2's first-attempt Retrying was emitted
 	expect(retryingStates).toHaveLength(1);
-	expect(retryingStates[0]).toStrictEqual({ kind: "Retrying", attempt: 1, lastError: "fail" });
+	expect(retryingStates[0]).toStrictEqual({
+		kind: "Retrying",
+		attempt: 1,
+		lastError: "fail",
+		nextRetryIn: Duration.milliseconds(0),
+	});
 });
 
 // ---------------------------------------------------------------------------

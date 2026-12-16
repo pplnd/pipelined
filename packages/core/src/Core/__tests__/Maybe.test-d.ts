@@ -421,3 +421,135 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	// @ts-expect-error a union branch that is not a Maybe record must be rejected
 	Maybe.struct(constTruthyBool() ? { email: Maybe.make.some("a") } : { age: 42 } as const);
 });
+
+test("assignTo: one runtime choice produces one field", () => {
+	type Field = { home: number; } | { office: number; };
+	const select = (key: "home" | "office") => pipe(Maybe.make.some(1), Maybe.assignTo(key));
+
+	expectTypeOf(select("office")).toEqualTypeOf<Maybe<Field>>();
+});
+
+test("chain: absent branches cannot contribute a value", () => {
+	expectTypeOf(pipe(Maybe.make.some(1), Maybe.chain(() => Maybe.make.none()))).toEqualTypeOf<Maybe<never>>();
+	expectTypeOf(Maybe.from.Result(Result.make.err("offline"))).toEqualTypeOf<Maybe<never>>();
+	expectTypeOf(Maybe.from.Validation(Validation.make.failed("invalid"))).toEqualTypeOf<Maybe<never>>();
+});
+
+test("assignTo: a key chosen at runtime does not promise every field", () => {
+	const assigned = Maybe.assignTo(String("id"))(Maybe.make.some(123));
+
+	expectTypeOf(assigned).toEqualTypeOf<Maybe<Partial<Record<string, number>>>>();
+
+	// @ts-expect-error — the key chosen at runtime may not exist
+	Maybe.map((record) => record.missing.toFixed())(assigned);
+});
+
+test("assign: a key that can collide with the piped accumulator is rejected", () => {
+	const base: Maybe<{ name: string; }> = Maybe.make.some({ name: "Joe" });
+	const choiceKey = constTruthyBool() ? "name" : "visits";
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(base, Maybe.assign(String("name"), () => Maybe.make.some(1)));
+	// @ts-expect-error — one alternative of the choice already exists
+	pipe(base, Maybe.assign(choiceKey, () => Maybe.make.some(1)));
+	// @ts-expect-error — a stringified numeric key matches the numeric field
+	pipe(Maybe.make.some({ 1: "one" }), Maybe.assign("1", () => Maybe.make.some(1)));
+
+	const allowed = pipe(base, Maybe.assign("visits", () => Maybe.make.some(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<Maybe<{ name: string; } & { visits: number; }>>();
+});
+
+test("match: mixed sync and async handlers widen to the union of their returns", () => {
+	const maybe: Maybe<number> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+	const mixed = pipe(
+		maybe,
+		Maybe.match({ some: async (value: number) => await Promise.resolve(value * 2), none: () => 0 }),
+	);
+
+	expectTypeOf(mixed).toEqualTypeOf<Promise<number> | number>();
+});
+
+test("match: a choice between a Some-only and a None-only input reaches the handler", () => {
+	const choice: Maybe<number> | Maybe<never> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+	const matched = pipe(choice, Maybe.match({ some: (value) => value + 1, none: () => 0 }));
+
+	expectTypeOf(matched).toEqualTypeOf<number>();
+});
+
+test("chain: a callback choosing between unrelated payloads keeps both", () => {
+	const flag = constTruthyBool();
+	const payload = pipe(
+		Maybe.make.some(1),
+		Maybe.chain(() => (flag ? Maybe.make.some({ path: "/a" }) : Maybe.make.some({ href: "/b" }))),
+	);
+
+	expectTypeOf(payload).toEqualTypeOf<Maybe<{ path: string; } | { href: string; }>>();
+});
+
+test("struct: dynamic dictionary keys stay optional", () => {
+	const fields: Record<string, Maybe<number>> = { x: Maybe.make.some(1) };
+	const struct = Maybe.struct(fields);
+
+	if (struct.kind === "Some") {
+		expectTypeOf(struct.value.x).toEqualTypeOf<number | undefined>();
+
+		// @ts-expect-error — an unproven dictionary key is not a number
+		struct.value.missing.toFixed();
+	}
+});
+
+test("map & chain: a choice between variant-only Maybes reaches the present branch", () => {
+	const choice: Maybe<number> | Maybe<never> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+	const mapped = pipe(choice, Maybe.map((value) => value + 1));
+
+	expectTypeOf(mapped).toEqualTypeOf<Maybe<number>>();
+
+	const chained = pipe(choice, Maybe.chain((value) => Maybe.make.some(value + 1)));
+
+	expectTypeOf(chained).toEqualTypeOf<Maybe<number>>();
+
+	const mapMixed = (input: Maybe<number> | Maybe<string>) => pipe(input, Maybe.map((value) => value));
+	const mappedMixed = mapMixed(constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none());
+
+	expectTypeOf(mappedMixed).toEqualTypeOf<Maybe<number | string>>();
+});
+
+test("map & chain: a single-branch input infers the callback input from the piped Maybe", () => {
+	const maybe: Maybe<number> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+	const mapped = pipe(maybe, Maybe.map((value) => value.toString()));
+
+	expectTypeOf(mapped).toEqualTypeOf<Maybe<string>>();
+
+	const chained = pipe(maybe, Maybe.chain((value) => Maybe.make.some(value.toString())));
+
+	expectTypeOf(chained).toEqualTypeOf<Maybe<string>>();
+});
+
+test("map & chain: a standalone annotated mapper keeps its precise input", () => {
+	const double = Maybe.map((value: number) => value + 1);
+	const mapped = double(Maybe.make.some(1));
+
+	expectTypeOf(mapped).toEqualTypeOf<Maybe<number>>();
+
+	// @ts-expect-error — the mapper rejects an unrelated payload
+	double(Maybe.make.some("x"));
+
+	const next = Maybe.chain((value: number) => Maybe.make.some(value + 1));
+	const chained = next(Maybe.make.some(1));
+
+	expectTypeOf(chained).toEqualTypeOf<Maybe<number>>();
+
+	// @ts-expect-error — the mapper rejects an unrelated payload
+	next(Maybe.make.some("x"));
+});
+
+test("map & chain: explicit type arguments still resolve", () => {
+	const mapped = Maybe.map<number, string>((value) => value.toString())(Maybe.make.some(1));
+
+	expectTypeOf(mapped).toEqualTypeOf<Maybe<string>>();
+
+	const chained = Maybe.chain<number, Maybe<string>>((value) => Maybe.make.some(value.toString()))(Maybe.make.some(1));
+
+	expectTypeOf(chained).toEqualTypeOf<Maybe<string>>();
+});

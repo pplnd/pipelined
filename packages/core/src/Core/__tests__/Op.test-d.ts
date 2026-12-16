@@ -350,7 +350,7 @@ test("is guards: narrows manager state and outcome variants", () => {
 		: constTruthyBool()
 		? { kind: "Queued", position: 1 }
 		: constTruthyBool()
-		? { kind: "Retrying", attempt: 1, lastError: "err" }
+		? { kind: "Retrying", attempt: 1, lastError: "err", nextRetryIn: Duration.milliseconds(0) }
 		: constTruthyBool()
 		? Op.Outcome.make.ok(42)
 		: constTruthyBool()
@@ -829,5 +829,16 @@ test("interpret: optional trailing execution may drop or evict", () => {
 
 	expectTypeOf(manager.state).toEqualTypeOf<
 		Op.ThrottledState<never, number> | Op.ThrottledTrailingState<never, number>
+	>();
+});
+
+test("Outcome.recover: a failure-only handler preserves successful payloads", () => {
+	const source = constTruthyBool() ? Op.Outcome.make.ok(1) : Op.Outcome.make.err("bad");
+
+	expectTypeOf(pipe(source, Op.Outcome.recover(() => Op.Outcome.make.err("offline")))).toEqualTypeOf<
+		Op.Outcome<"offline", number>
+	>();
+	expectTypeOf(pipe(source, Op.Outcome.chain(() => Op.Outcome.make.err("offline")))).toEqualTypeOf<
+		Op.Outcome<"bad" | "offline", never>
 	>();
 });

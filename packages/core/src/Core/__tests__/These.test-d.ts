@@ -278,3 +278,101 @@ test("negative: matchValue cases must be exhaustive", () => {
 	// @ts-expect-error Missing 'both' handler in matchValue cases
 	expectTypeOf(These.matchValue(naturalUnion, { first: (v) => v, second: (v) => v.length })).toBeNumber();
 });
+
+test("match: related handler returns unify to the wider type", () => {
+	const value: These<number, string> = constTruthyBool() ? These.make.first(1) : These.make.second("warn");
+
+	const out = pipe(value, These.match({ first: (first) => [first], second: () => [], both: (first) => [first] }));
+
+	expectTypeOf(out).toEqualTypeOf<number[]>();
+});
+
+test("match: unrelated handler returns widen to their union", () => {
+	const value: These<number, string> = constTruthyBool() ? These.make.first(1) : These.make.second("warn");
+
+	const out = pipe(
+		value,
+		These.match({
+			first: async (first) => await Promise.resolve(first * 2),
+			second: () => "warn",
+			both: () => ({ note: "both" }),
+		}),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<Promise<number> | string | { note: string; }>();
+});
+
+test("match: a choice between variant-only inputs reaches both channels", () => {
+	const choice: These<never, number> | These<string, never> = constTruthyBool()
+		? These.make.second(1)
+		: These.make.first("label");
+
+	const out = pipe(
+		choice,
+		These.match({
+			first: (first) => {
+				expectTypeOf(first).toEqualTypeOf<string>();
+
+				return first.length;
+			},
+			second: (second) => {
+				expectTypeOf(second).toEqualTypeOf<number>();
+
+				return second + 1;
+			},
+			both: (first, second) => {
+				expectTypeOf(first).toEqualTypeOf<string>();
+				expectTypeOf(second).toEqualTypeOf<number>();
+
+				return first.length + second;
+			},
+		}),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("match: a generic handler keeps its inferred payload type", () => {
+	const identity = <T>(value: T): T => value;
+	const value: These<number, string> = constTruthyBool() ? These.make.first(1) : These.make.second("warn");
+
+	const out = pipe(value, These.match({ first: identity, second: () => 0, both: identity }));
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("match: explicit type arguments resolve on the shared-return overload", () => {
+	const mapper = These.match<number, string, number>({
+		first: (first) => first,
+		second: (second) => second.length,
+		both: (first, second) => first + second.length,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(these: These<number, string>) => number>();
+});
+
+test("match: a standalone annotated mapper keeps its precise input type", () => {
+	const mapper = These.match({
+		first: (first: number) => `${first}`,
+		second: (second: string) => second,
+		both: (first: number, second: string) => `${first}-${second}`,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(these: These<number, string>) => string>();
+
+	// @ts-expect-error - the mapper accepts only These<number, string>
+	mapper(These.make.first(true));
+});
+
+test("match: a cases object missing a handler is rejected", () => {
+	// @ts-expect-error - the 'both' handler is required
+	These.match({ first: (first: number) => first, second: (second: string) => second.length });
+
+	expectTypeOf(
+		These.match({
+			first: (first: number) => first,
+			second: (second: string) => second.length,
+			both: (first: number, second: string) => first + second.length,
+		}),
+	).toBeFunction();
+});

@@ -1,3 +1,4 @@
+import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Lens } from "../Lens.ts";
@@ -213,4 +214,36 @@ test("negative: disallows invalid properties, indices, missing match handlers, a
 
 	// @ts-expect-error Cannot compose Optional<UserProfile, string> with Lens<AddressLocal, string>
 	expectTypeOf(Optional.andThenLens(cityLens)(bioOpt)).toBeObject();
+});
+
+test("from.property: dynamic writes must be valid for each possible field", () => {
+	const profile = { name: "Ada", email: "ada@example.org", age: 33 };
+	const contact = (key: "name" | "email") => Optional.from.property<typeof profile>()(key);
+
+	expectTypeOf(contact("name").set("Grace")(profile)).toEqualTypeOf<typeof profile>();
+
+	const field = (key: "name" | "age") => Optional.from.property<typeof profile>()(key);
+
+	// @ts-expect-error The selected property may be name, which requires a string.
+	expectTypeOf(field("name").set(42)).toBeFunction();
+	expectTypeOf(field("age").get(profile)).toEqualTypeOf<Maybe<string> | Maybe<number>>();
+});
+
+test("get: an optic over a choice of keys reads through a pipeline", () => {
+	const optional = Optional.from.property<{ name: string; visits: number; }>()(constTruthyBool() ? "name" : "visits");
+	const structure = { name: "a", visits: 1 };
+
+	expectTypeOf(pipe(structure, Optional.get(optional))).toEqualTypeOf<Maybe<string | number>>();
+	expectTypeOf(Optional.get(optional)(structure)).toEqualTypeOf<Maybe<string | number>>();
+	expectTypeOf(pipe(structure, Optional.getOrElse(optional)(() => "none"))).toEqualTypeOf<string | number>();
+	expectTypeOf(pipe(structure, Optional.match(optional)({ none: () => "none", some: (value) => value }))).toEqualTypeOf<
+		string | number
+	>();
+
+	// @ts-expect-error The returned getter only accepts the optic's structure type.
+	Optional.get(optional)({ other: true });
+	// @ts-expect-error Writing through a choice of keys is unsafe.
+	Optional.set(optional)("updated")(structure);
+	// @ts-expect-error Transforming through a choice of keys is unsafe.
+	Optional.modify(optional)((value) => value)(structure);
 });

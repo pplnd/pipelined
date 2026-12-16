@@ -4,6 +4,7 @@ import {
 	type MatchHandlerReturn,
 	type NonEmptyArr,
 	type TaskValue,
+	type WidenedReturn,
 } from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
@@ -27,21 +28,41 @@ type TaskValidationValueOf<T> = ValidationOkOf<TaskValue<T>>;
 type TaskValidationFieldsOf<T> = T extends object ? T[keyof T] : never;
 export type TaskValidationStructOutput<T> = T extends unknown
 	? StructSimplify<
-		& { [K in keyof T as undefined extends T[K] ? never : K]: TaskValidationValueOf<T[K]>; }
-		& { [K in keyof T as undefined extends T[K] ? K : never]?: TaskValidationValueOf<NonNullable<T[K]>>; }
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+			]: TaskValidationValueOf<T[K]>;
+		}
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
+			]?: TaskValidationValueOf<NonNullable<T[K]>>;
+		}
 	>
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 const matchTaskValidationCases =
 	<E, A, B>(cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; }) =>
-	(task: Task.Validation<E, A>): Task<B> => Task.map(CoreValidation.match<E, A, B>(cases))(task);
+	(task: Task.Validation<E, A>): Task<Awaited<B>> => Task.map(CoreValidation.match<E, A, B>(cases))(task);
 
 type MatchTaskValidationCases<E, A> = { passed: (value: A) => unknown; failed: (errors: NonEmptyArr<E>) => unknown; };
 
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between a passed-only and a failed-only task — infer each handler on its own
+// and widen to the union of their resolved returns. The channels come from the whole input task,
+// not from one branch.
+// The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchTaskValidation<S extends Task.Validation<unknown, unknown>, B1, B2>(
+	cases: {
+		passed: (value: TaskValidationValueOf<S>) => B1;
+		failed: (errors: NonEmptyArr<TaskValidationErrOf<S>>) => B2;
+	},
+): (task: S) => Task<Awaited<WidenedReturn<B1, B2>>>;
 function matchTaskValidation<E, A, B>(
 	cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; },
-): (task: Task.Validation<E, A>) => Task<B>;
+): (task: Task.Validation<E, A>) => Task<Awaited<B>>;
 function matchTaskValidation(cases: any): any {
 	return matchTaskValidationCases(cases);
 }
@@ -49,7 +70,7 @@ function matchTaskValidation(cases: any): any {
 function matchValueTaskValidation<E, A, const Cases extends MatchTaskValidationCases<E, A>>(
 	task: Task.Validation<E, A>,
 	cases: Cases,
-): Task<MatchHandlerReturn<Cases>>;
+): Task<Awaited<MatchHandlerReturn<Cases>>>;
 function matchValueTaskValidation(task: Task.Validation<any, any>, cases: any): any {
 	return matchTaskValidationCases(cases)(task);
 }
@@ -260,11 +281,11 @@ export const TaskValidation = {
 
 	/**
 	 * Pattern matches on a Task.Validation, returning a Task of the result.
+	 * Promise-returning handlers yield their resolved values.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Handlers that return unrelated types widen to the union of
+	 * their returns, so a sync branch beside an async one needs no annotation.
 	 *
 	 * @see {@link Task.Validation.matchValue} to dispatch on a Task directly and return the union
 	 * of handler returns.
@@ -285,11 +306,11 @@ export const TaskValidation = {
 	/**
 	 * Dispatches on a Task.Validation value directly, returning a Task of the union of handler
 	 * returns.
+	 * Promise-returning handlers yield their resolved values.
 	 *
-	 * Unlike {@link Task.Validation.match}, handlers do not need to agree on one return type —
-	 * unrelated handler returns widen to their union. Prefer this form for direct elimination
-	 * outside pipelines; use {@link Task.Validation.match} inside `pipe`. The returned Task stays
-	 * lazy.
+	 * Dispatches on the value itself, which suits direct elimination outside pipelines
+	 * (render bodies, one-off branches); use {@link Task.Validation.match} inside `pipe`. The
+	 * returned Task stays lazy.
 	 *
 	 * @example
 	 * ```ts
@@ -303,7 +324,7 @@ export const TaskValidation = {
 
 	/**
 	 * Returns the success value or a default value if the Task.Validation is failed.
-	 * The default can be a different type, widening the result to `Task<A | B>`.
+	 * The default can be a different type, widening the result to `Task<Awaited<A | B>>`.
 	 *
 	 * @example
 	 * ```ts
@@ -313,7 +334,7 @@ export const TaskValidation = {
 	 * ); // Task resolving to 0
 	 * ```
 	 */
-	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(task: Task.Validation<E, A>): Task<A | B> =>
+	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(task: Task.Validation<E, A>): Task<Awaited<A | B>> =>
 		Task.map(CoreValidation.getOrElse<B>(fallback))(task),
 
 	/**
@@ -422,6 +443,8 @@ export const TaskValidation = {
 	/**
 	 * Combines a record of Task.Validations into a single Task.Validation of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
 	 * Evaluates fields in parallel and accumulates all validation errors. A field whose value is `undefined` is skipped and typed optional in the output record.
+	 * An input typed with an index signature — `Record<string, Task.Validation<...>>` — types every
+	 * output field optional, because the dictionary does not promise which keys are present.
 	 *
 	 * @example
 	 * ```ts

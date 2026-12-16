@@ -173,7 +173,7 @@ export const runWithRetry = <Args extends readonly unknown[], E, A>(
 			kind: "Retrying",
 			attempt: attemptNumber,
 			lastError: result.error,
-			...(ms > 0 ? { nextRetryIn: ms } : {}),
+			nextRetryIn: ms > 0 ? delayDuration : Duration.milliseconds(0),
 		});
 		// A subscriber observing Retrying can also abort or reset the manager synchronously.
 		if (signal.aborted) { return null; }

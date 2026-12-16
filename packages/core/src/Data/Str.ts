@@ -2,13 +2,27 @@
 // Imports
 // =============================================================================
 import { Maybe } from "../Core/Maybe.ts";
-import { type NonEmpty as InternalNonEmpty } from "../internal/InternalTypes";
+import { type NonEmpty as InternalNonEmpty, type NonEmptyArr } from "../internal/InternalTypes";
 import { toBoundedCount, toFiniteCount } from "../internal/Numbers.ts";
 import type { Brand } from "../Types/Brand.ts";
 
 // =============================================================================
 // Types
 // =============================================================================
+function split(separator: string): (text: string) => readonly string[];
+function split(separator: RegExp): (text: string) => readonly Maybe<string>[];
+function split(separator: string | RegExp): (text: string) => readonly string[] | readonly Maybe<string>[];
+function split(separator: string | RegExp): (text: string) => readonly string[] | readonly Maybe<string>[] {
+	return (text: string) =>
+		typeof separator === "string" ? text.split(separator) : text.split(separator).map(Maybe.from.nullable);
+}
+
+const namedGroups = <A>(groups?: Record<string, A>): ReadonlyMap<string, Maybe<A>> => {
+	const result = new Map<string, Maybe<A>>();
+	for (const [key, value] of Object.entries(groups ?? {})) { result.set(key, Maybe.from.nullable(value)); }
+	return result;
+};
+
 /**
  * A branded type representing a string with at least one character.
  */
@@ -129,14 +143,15 @@ export const Str = {
 	},
 
 	/**
-	 * Splits a string by a separator. Data-last: use in `pipe`.
+	 * Splits a string by a separator. String separators yield strings. Regex separators wrap every
+	 * part and capture in `Maybe`, with `None` for an unmatched capture.
 	 *
 	 * @example
 	 * ```ts
 	 * pipe("a,b,c", Str.split(",")); // ["a", "b", "c"]
 	 * ```
 	 */
-	split: (separator: string | RegExp) => (text: string): readonly string[] => text.split(separator),
+	split,
 
 	/**
 	 * Removes leading and trailing whitespace from a string.
@@ -370,21 +385,32 @@ export const Str = {
 	},
 
 	/**
-	 * Matches a string against a regular expression.
+	 * Returns full matches and Maybe-wrapped captures. Global patterns collect full matches only.
 	 * Clones stateful `/g` and `/y` patterns so the caller's `lastIndex` is never mutated.
 	 *
 	 * @see {@link test} for boolean validation without extracting capture groups.
 	 *
 	 * @example
 	 * ```ts
-	 * pipe("hello 42", Str.match(/\d+/)); // Some(["42"])
+	 * pipe("hello 42", Str.match(/\d+/)); // Some with matches ["42"]
 	 * pipe("hello", Str.match(/\d+/));    // None
 	 * ```
 	 */
-	match: (pattern: RegExp) => (text: string): Maybe<RegExpMatchArray> => {
+	match: (pattern: RegExp) => (text: string): Maybe<Str.Match> => {
 		const matcher = pattern.global || pattern.sticky ? new RegExp(pattern.source, pattern.flags) : pattern;
 		const result = text.match(matcher);
-		return result !== null ? Maybe.make.some(result) : Maybe.make.none();
+		if (result === null) { return Maybe.make.none(); }
+		const { indices } = result;
+		return Maybe.make.some({
+			matches: pattern.global ? [result[0], ...result.slice(1)] : [result[0]],
+			captures: pattern.global ? [] : result.slice(1).map(Maybe.from.nullable),
+			groups: namedGroups(result.groups),
+			index: Maybe.from.nullable(result.index),
+			input: text,
+			indices: indices
+				? Maybe.make.some({ ranges: indices.map(Maybe.from.nullable), groups: namedGroups(indices.groups) })
+				: Maybe.make.none(),
+		});
 	},
 
 	/**
@@ -447,6 +473,21 @@ export const Str = {
 };
 
 export namespace Str {
+	/** Full matches, optional captures and their source locations. Global patterns collect full matches only. */
+	export type Match = {
+		readonly matches: NonEmptyArr<string>;
+		readonly captures: readonly Maybe<string>[];
+		readonly groups: ReadonlyMap<string, Maybe<string>>;
+		readonly index: Maybe<number>;
+		readonly input: string;
+		readonly indices: Maybe<
+			{
+				readonly ranges: readonly Maybe<readonly [number, number]>[];
+				readonly groups: ReadonlyMap<string, Maybe<readonly [number, number]>>;
+			}
+		>;
+	};
+
 	/**
 	 * A branded type representing a string with at least one character.
 	 */

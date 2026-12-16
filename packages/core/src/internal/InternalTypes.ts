@@ -44,10 +44,32 @@ export type WidenConstInput<T> = T extends readonly [infer Head, ...infer Tail]
 /**
  * The accumulator field produced by one `assignTo` call.
  *
- * One assignment writes exactly one key, so a name chosen at runtime yields a union of the
- * possible shapes instead of promising every alternative field at once.
+ * One assignment writes exactly one key, so a union of names yields the union of the possible
+ * shapes instead of promising every alternative field at once. An index-wide key name yields an
+ * optional field because the key may not be present.
  */
-export type AssignedField<K extends string, A> = K extends unknown ? { [P in K]: A; } : never;
+export type AssignedField<K extends string, A> = K extends unknown
+	? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>
+	: never;
+
+/** Reject a key if any possible string or stringified numeric name is already present. */
+export type FreshKey<K extends string, T> =
+	& K
+	& ([K & `${KeysOfUnion<T> & (string | number)}`] extends [never] ? unknown : never);
+
+/** Keep declared fields intact, but an index signature cannot guarantee membership. */
+export type OptionalIndexes<T> = T extends unknown
+	?
+		& { [K in keyof T as {} extends Record<K, unknown> ? never : K]: T[K]; }
+		& { [K in keyof T as {} extends Record<K, unknown> ? K : never]?: T[K]; }
+	: never;
+
+/**
+ * Combines two handler return types: related returns unify to the wider one, unrelated returns
+ * widen to their union.
+ */
+export type WidenedReturn<First, Second> = [First] extends [Second] ? Second
+	: [Second] extends [First] ? First : First | Second;
 
 /**
  * Extracts the union of handler return types from a match cases object.

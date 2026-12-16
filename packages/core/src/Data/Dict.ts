@@ -5,6 +5,7 @@ import { Maybe } from "../Core/Maybe.ts";
 import type { Predicate } from "../Core/Predicate.ts";
 import { type NonEmpty as InternalNonEmpty, type NonEmptyArr } from "../internal/InternalTypes";
 import type { Brand } from "../Types/Brand.ts";
+import type { Rec } from "./Rec.ts";
 
 // =============================================================================
 // Types
@@ -114,16 +115,17 @@ const DictFrom = {
 
 const DictTo = {
 	/**
-	 * Converts a dictionary to a plain record.
-	 * Prevents this record from gaining an inherited value when a Map key is `"__proto__"` (Map keys
-	 * are externally sourced data); ordinary keys pass through unchanged.
+	 * Converts a dictionary to a `Rec.Sparse` record. Only keys present in the map are written, so a
+	 * direct read yields `V | undefined` and `Rec.lookup` separates an absent key from a stored
+	 * `undefined`. Prevents this record from gaining an inherited value when a Map key is `"__proto__"`
+	 * (Map keys are externally sourced data); ordinary keys pass through unchanged.
 	 *
 	 * @example
 	 * ```ts
 	 * Dict.to.record(Dict.from.entries([["a", 1], ["b", 2]])); // { a: 1, b: 2 }
 	 * ```
 	 */
-	record: <K extends string, V>(dict: ReadonlyMap<K, V>): Readonly<Record<K, V>> => {
+	record: <K extends string, V>(dict: ReadonlyMap<K, V>): Rec.Sparse<V, K> => {
 		const result = {} as Record<K, V>;
 		for (const [k, v] of dict) {
 			if (k === "__proto__") {
@@ -132,7 +134,7 @@ const DictTo = {
 				result[k] = v;
 			}
 		}
-		return result;
+		return result as Rec.Sparse<V, K>;
 	},
 };
 
@@ -513,7 +515,8 @@ const mapEntries =
 	};
 
 /**
- * Transforms dictionary keys while preserving values.
+ * Transforms dictionary keys while preserving values. The returned transform accepts dictionaries
+ * of any value type.
  *
  * @example
  * ```ts
@@ -523,7 +526,7 @@ const mapEntries =
  * ); // ReadonlyMap { "A" => 1 }
  * ```
  */
-const mapKeys = <K1, K2, V>(transform: (key: K1) => K2) => (dict: ReadonlyMap<K1, V>): ReadonlyMap<K2, V> => {
+const mapKeys = <K1, K2>(transform: (key: K1) => K2) => <V>(dict: ReadonlyMap<K1, V>): ReadonlyMap<K2, V> => {
 	const res = new globalThis.Map<K2, V>();
 	for (const [k, v] of dict) {
 		res.set(transform(k), v);

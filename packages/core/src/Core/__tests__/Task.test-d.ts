@@ -215,3 +215,25 @@ test("assignTo: one call writes one key, so a runtime choice yields a union", ()
 	// A promise inside an Ok payload is not assimilated by native promise resolution.
 	expectTypeOf(Task.Result.make.ok(Promise.resolve(42))).toEqualTypeOf<Task.Result<never, Promise<number>>>();
 });
+
+test("tryCatch: fallback promises resolve before mapping", () => {
+	const load = Task.tryCatch(() => Promise.resolve(1), { onError: () => Promise.resolve("cached") });
+
+	expectTypeOf(load).toEqualTypeOf<Task<number | string>>();
+});
+
+test("assign: a key that can collide with the piped accumulator is rejected", () => {
+	const base: Task<{ name: string; }> = Task.make({ name: "Joe" });
+	const choiceKey = constTruthyBool() ? "name" : "visits";
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(base, Task.assign(String("name"), () => Task.make(1)));
+	// @ts-expect-error — one alternative of the choice already exists
+	pipe(base, Task.assign(choiceKey, () => Task.make(1)));
+	// @ts-expect-error — a stringified numeric key matches the numeric field
+	pipe(Task.make({ 1: "one" }), Task.assign("1", () => Task.make(1)));
+
+	const allowed = pipe(base, Task.assign("visits", () => Task.make(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<Task<{ name: string; } & { visits: number; }>>();
+});

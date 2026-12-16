@@ -140,9 +140,9 @@ export const Num = {
 
 	/**
 	 * Generates an array of numbers from `from` to `to` (both inclusive),
-	 * stepping by `step` (default `1`). If `step` is negative or zero, or `from > to`,
-	 * returns an empty array. When `step` does not land exactly on `to`, the last value
-	 * is the largest reachable value that does not exceed `to`.
+	 * stepping by `step` (default `1`). If any bound or `step` is non-finite, `step` is negative or
+	 * zero, or `from > to`, returns an empty array. When `step` does not land exactly on `to`, the
+	 * last value is the largest reachable value that does not exceed `to`.
 	 *
 	 * @example
 	 * ```ts
@@ -271,7 +271,8 @@ export const Num = {
 	multiply: (factor: number) => (value: number): number => value * factor,
 
 	/**
-	 * Divides a number by `divisor`. Returns `None` when `divisor` is zero. Data-last: `divide(divisor)(dividend)` = `dividend / divisor`.
+	 * Divides a number by `divisor`. Returns `None` when `divisor` is zero or the result is `NaN`.
+	 * Data-last: `divide(divisor)(dividend)` = `dividend / divisor`.
 	 *
 	 * @see {@link Num.multiply} to multiply a number by a factor.
 	 * @see {@link Num.remainder} to compute the division remainder.
@@ -354,8 +355,8 @@ export const Num = {
 	ceil: (value: number): number => Math.ceil(value),
 
 	/**
-	 * Returns the remainder of dividing a number by `divisor`. Returns `None` when `divisor` is zero.
-	 * Data-last: `remainder(divisor)(dividend)` = `dividend % divisor`.
+	 * Returns the remainder of dividing a number by `divisor`. Returns `None` when `divisor` is zero
+	 * or the result is `NaN`. Data-last: `remainder(divisor)(dividend)` = `dividend % divisor`.
 	 *
 	 * @see {@link Num.divide} for full division.
 	 *

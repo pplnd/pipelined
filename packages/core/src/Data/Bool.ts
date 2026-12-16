@@ -10,11 +10,9 @@ import { Result } from "../Core/Result.ts";
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 const isTrue = (value: unknown): value is true => value === true;
 const isFalse = (value: unknown): value is false => value === false;
-type Falsy = false | 0 | 0n | "" | null | undefined;
-const isTruthy = <T>(value: T): value is Exclude<T, Falsy> => Boolean(value);
-// A plain boolean rather than a `value is` predicate: a branded number holding NaN made the old
-// narrowing claim `0 & Brand` while the guard returned true. Falsy narrowing that is sound lives
-// on the negative branch of `isTruthy`.
+// A false result can still be a string ("") or number (0 or NaN).
+// A type predicate excluding those entire types on the false branch would be unsound.
+const isTruthy = <T>(value: T): boolean => Boolean(value);
 const isFalsy = <A>(value: A): boolean => !value;
 
 const not = (condition: boolean): boolean => !condition;
@@ -132,7 +130,7 @@ export const Bool = {
 		false: isFalse,
 
 		/**
-		 * Type guard — checks if a value is truthy (not `false`, `0`, `0n`, `""`, `null`, `undefined`, or `NaN`).
+		 * Checks if a value is truthy (not `false`, `0`, `0n`, `""`, `null`, `undefined`, or `NaN`).
 		 *
 		 * @see {@link Bool.is.falsy} to check if a value is falsy.
 		 *
@@ -147,7 +145,7 @@ export const Bool = {
 		truthy: isTruthy,
 
 		/**
-		 * Type guard — checks if a value is falsy (`false`, `0`, `0n`, `""`, `null`, `undefined`, or `NaN`).
+		 * Checks if a value is falsy (`false`, `0`, `0n`, `""`, `null`, `undefined`, or `NaN`).
 		 *
 		 * @see {@link Bool.is.truthy} to check if a value is truthy.
 		 *

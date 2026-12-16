@@ -336,3 +336,16 @@ test("run: disjoint dependency maps retain both possible failures", () => {
 		Deferred<Result<Aborted | "db-error" | "api-error", number>>
 	>();
 });
+
+test("node: an open dependency dictionary does not promise aliases", () => {
+	const source = Graph.node("source", () => Task.Result.make.ok(1));
+	const parents: Record<string, typeof source> = { x: source };
+
+	const child = Graph.node("child", parents, ({ deps }) => {
+		// @ts-expect-error — an unproven alias is not a number
+		deps.missing.toFixed();
+		return Task.Result.make.ok(1);
+	});
+
+	expectTypeOf(child).toBeObject();
+});

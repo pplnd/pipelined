@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { AssignedField, Awaitable, KeysOfUnion, TaskValue, Thenable } from "../internal/InternalTypes";
+import type { AssignedField, Awaitable, FreshKey, TaskValue, Thenable } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { scheduleTimer } from "../internal/timers.ts";
 import { waitForDelay } from "../internal/waitForDelay.ts";
@@ -178,10 +178,10 @@ export const Task = {
 
 	/**
 	 * Wraps a thunk returning a value or a Promise that may throw or reject,
-	 * trapping errors with a fallback function and returning a guaranteed `Task<A>`.
+	 * trapping errors with a fallback function and returning a guaranteed `Task<Awaited<A | B>>`.
 	 *
-	 * The thunk's result is assimilated by native promise resolution, so an async thunk reports
-	 * the value the consumer receives.
+	 * Both the thunk and fallback results are assimilated by native promise resolution, so an async thunk
+	 * or fallback reports the value the consumer receives.
 	 *
 	 * @example
 	 * ```ts
@@ -194,7 +194,7 @@ export const Task = {
 	tryCatch: <A, B = A>(
 		fn: (signal?: AbortSignal) => Awaitable<A>,
 		options: { onError: (error: unknown) => B; },
-	): Task<Awaited<A> | B> =>
+	): Task<Awaited<A | B>> =>
 		fromPromise((signal) =>
 			// Native promise resolution unwraps the thunk's thenable before the fallback runs.
 			globalThis.Promise.resolve().then(() => fn(signal) as Awaited<A>).catch((err) => options.onError(err))
@@ -620,8 +620,9 @@ export const Task = {
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
 	 * The accumulator is expected to be a plain object (own enumerable properties).
 	 *
-	 * A key chosen at runtime is checked against the accumulator as a whole: if any alternative
-	 * already exists, the call is rejected rather than silently dropping that branch.
+	 * The key is checked at compile time against the accumulator as a whole: a key chosen at
+	 * runtime, a widened `string`, or the string form of a numeric field is rejected when it can
+	 * match an existing field, rather than silently dropping a branch.
 	 *
 	 * @example
 	 * ```ts
@@ -632,17 +633,12 @@ export const Task = {
 	 * ```
 	 */
 	assign:
-		<K extends string, A extends object, B>(
-			key: [K] extends [KeysOfUnion<A>] ? never : K,
-			transform: (value: A) => Task<B>,
-		) =>
-		(task: Task<A>): Task<K extends unknown ? A & { [P in K]: B; } : never> =>
-			fromPassThrough((signal): Thenable<K extends unknown ? A & { [P in K]: B; } : never> =>
+		<K extends string, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Task<B>) =>
+		(task: Task<A>): Task<A & AssignedField<K, B>> =>
+			fromPassThrough((signal): Thenable<A & AssignedField<K, B>> =>
 				toPromise(task, signal).then((a) =>
 					toPromise(transform(a), signal).then((b) => {
-						const accumulator = { ...(a as unknown as Record<string, unknown>), [key]: b } as K extends unknown
-							? A & { [P in K]: B; }
-							: never;
+						const accumulator = { ...(a as unknown as Record<string, unknown>), [key]: b } as A & AssignedField<K, B>;
 						return accumulator;
 					})
 				)

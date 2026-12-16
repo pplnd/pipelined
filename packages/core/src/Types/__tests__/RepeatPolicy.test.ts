@@ -1,8 +1,11 @@
 import { expect, test, vi } from "vitest";
+import { Maybe } from "../../Core/Maybe.ts";
 import { Duration } from "../Duration.ts";
 import { RepeatPolicy } from "../RepeatPolicy.ts";
 
-const delayMs = (delay: Duration | null): number => (delay === null ? -1 : Duration.to.milliseconds(delay));
+const delayMs = (
+	delay: Maybe<Duration>,
+): number => (delay.kind === "None" ? -1 : Duration.to.milliseconds(delay.value));
 
 test("spacing: repeats exactly `every` after each settled attempt", () => {
 	const policy = RepeatPolicy.spacing({ every: Duration.milliseconds(100) });
@@ -64,45 +67,45 @@ test("cadence: jitter phase ahead of elapsed waits for the first offset boundary
 	}
 });
 
-test("spacing: a non-positive every returns null, scheduling no repeat", () => {
+test("spacing: a non-positive every returns None, scheduling no repeat", () => {
 	const zero = RepeatPolicy.spacing({ every: Duration.milliseconds(0) });
 
-	expect(zero.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) })).toBeNull();
+	expect(zero.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) })).toStrictEqual(Maybe.make.none());
 
 	const negative = RepeatPolicy.spacing({ every: Duration.milliseconds(-50) });
 
-	expect(negative.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) })).toBeNull();
+	expect(negative.getDelay({ tick: 1, elapsed: Duration.milliseconds(0) })).toStrictEqual(Maybe.make.none());
 });
 
-test("cadence: a non-positive every returns null, scheduling no repeat", () => {
+test("cadence: a non-positive every returns None, scheduling no repeat", () => {
 	const zero = RepeatPolicy.cadence({ every: Duration.milliseconds(0) });
 
-	expect(zero.getDelay({ tick: 1, elapsed: Duration.milliseconds(25) })).toBeNull();
+	expect(zero.getDelay({ tick: 1, elapsed: Duration.milliseconds(25) })).toStrictEqual(Maybe.make.none());
 
 	const negative = RepeatPolicy.cadence({ every: Duration.milliseconds(-10) });
 
-	expect(negative.getDelay({ tick: 1, elapsed: Duration.milliseconds(25) })).toBeNull();
+	expect(negative.getDelay({ tick: 1, elapsed: Duration.milliseconds(25) })).toStrictEqual(Maybe.make.none());
 });
 
-test("spacing: NaN and infinite periods return null instead of looping", () => {
+test("spacing: NaN and infinite periods return None instead of looping", () => {
 	for (const every of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
 		expect(
 			RepeatPolicy.spacing({ every: Duration.milliseconds(every) }).getDelay({
 				tick: 1,
 				elapsed: Duration.milliseconds(0),
 			}),
-		).toBeNull();
+		).toStrictEqual(Maybe.make.none());
 	}
 });
 
-test("cadence: NaN and infinite periods return null instead of looping", () => {
+test("cadence: NaN and infinite periods return None instead of looping", () => {
 	for (const every of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
 		expect(
 			RepeatPolicy.cadence({ every: Duration.milliseconds(every) }).getDelay({
 				tick: 1,
 				elapsed: Duration.milliseconds(0),
 			}),
-		).toBeNull();
+		).toStrictEqual(Maybe.make.none());
 	}
 });
 

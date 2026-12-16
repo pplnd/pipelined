@@ -3,6 +3,7 @@ import { Duration } from "../../Types/Duration.ts";
 import { RepeatPolicy } from "../../Types/RepeatPolicy.ts";
 import { type RetryPolicy, RetryPolicy as CoreRetryPolicy } from "../../Types/RetryPolicy.ts";
 import { Deferred } from "../Deferred.ts";
+import { Maybe } from "../Maybe.ts";
 import { Result } from "../Result.ts";
 import { Supervisor } from "../Supervisor.ts";
 import { Task } from "../Task.ts";
@@ -600,7 +601,7 @@ test("run: cadence skips a tick missed during an overrun and resumes on the grid
 	});
 });
 
-test("run: repeat policy returning null ends the lifetime after the first success", async () => {
+test("run: repeat policy returning None ends the lifetime after the first success", async () => {
 	await withFakeTimers(async () => {
 		let calls = 0;
 		const supervisor = Supervisor.make(
@@ -817,7 +818,7 @@ test.each(["repeat", "when", "stop", "delay", "retry", "running"])(
 				repeat: {
 					getDelay: () => {
 						callbacks.replace?.();
-						return Duration.seconds(1);
+						return Maybe.make.some(Duration.seconds(1));
 					},
 				},
 			});
@@ -850,3 +851,22 @@ test.each(["repeat", "when", "stop", "delay", "retry", "running"])(
 		});
 	},
 );
+
+test("run: a zero repeat delay schedules the next attempt before None completes it", async () => {
+	let calls = 0;
+	const supervisor = Supervisor.make(
+		Task.from.sync(() => {
+			calls++;
+			return Result.make.ok(undefined);
+		}),
+		{
+			restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(1) }),
+			repeat: { getDelay: ({ tick }) => tick === 1 ? Maybe.make.some(Duration.milliseconds(0)) : Maybe.make.none() },
+		},
+	);
+
+	await expect(supervisor.run()).resolves.toStrictEqual(
+		Result.make.ok({ kind: "SupervisorStopped", reason: "completed" }),
+	);
+	expect(calls).toBe(2);
+});

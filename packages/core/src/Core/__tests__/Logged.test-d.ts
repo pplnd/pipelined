@@ -115,3 +115,21 @@ test("focus: negative compilation assertions", () => {
 	// @ts-expect-error focus callback must return a Logged container matching the focused property type
 	expectTypeOf(pipe(stateLogged, Logged.focus(countLens)((c) => c + 1))).toBeObject();
 });
+
+test("assignTo: one runtime choice produces one field", () => {
+	type Field = { home: number; } | { office: number; };
+	const select = (key: "home" | "office") => pipe(Logged.make(1), Logged.assignTo(key));
+
+	expectTypeOf(select("office")).toEqualTypeOf<Logged<never, Field>>();
+});
+
+test("assign: a key that can collide with the piped accumulator is rejected", () => {
+	const logged: Logged<never, { name: string; }> = Logged.make({ name: "Joe" });
+
+	// @ts-expect-error — a key chosen at runtime may equal an existing field
+	pipe(logged, Logged.assign(String("name"), () => Logged.make(1)));
+
+	const allowed = pipe(logged, Logged.assign("visits", () => Logged.make(1)));
+
+	expectTypeOf(allowed).toEqualTypeOf<Logged<never, { name: string; } & { visits: number; }>>();
+});

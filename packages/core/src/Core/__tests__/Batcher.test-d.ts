@@ -263,3 +263,112 @@ test("Outcome.make: exposes the chosen payload without a guard", () => {
 	expectTypeOf(Batcher.Outcome.make.err("offline").error).toEqualTypeOf<"offline">();
 	expectTypeOf(Batcher.Outcome.make.missing("id").key).toEqualTypeOf<string>();
 });
+
+test("Outcome.match: related handler returns unify to the wider type", () => {
+	const outcome = constTruthyBool()
+		? Batcher.Outcome.make.ok(1)
+		: constTruthyBool()
+		? Batcher.Outcome.make.missing("k")
+		: Batcher.Outcome.make.err("warn");
+
+	const out = pipe(outcome, Batcher.Outcome.match({ ok: (value) => [value], missing: () => [], err: () => [] }));
+
+	expectTypeOf(out).toEqualTypeOf<number[]>();
+});
+
+test("Outcome.match: unrelated handler returns widen to their union", () => {
+	const outcome = constTruthyBool()
+		? Batcher.Outcome.make.ok(1)
+		: constTruthyBool()
+		? Batcher.Outcome.make.missing("k")
+		: Batcher.Outcome.make.err("warn");
+
+	const out = pipe(
+		outcome,
+		Batcher.Outcome.match({
+			ok: async (value) => await Promise.resolve(value * 2),
+			missing: (key) => key.length,
+			err: () => "failed",
+		}),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<Promise<number> | number | string>();
+});
+
+test("Outcome.match: a choice between variant-only inputs reaches the matching handlers", () => {
+	const choice: Batcher.Outcome<never, number, never> | Batcher.Outcome<string, never, never> = constTruthyBool()
+		? Batcher.Outcome.make.ok(1)
+		: Batcher.Outcome.make.err("warn");
+
+	const out = pipe(
+		choice,
+		Batcher.Outcome.match({
+			ok: (value) => {
+				expectTypeOf(value).toEqualTypeOf<number>();
+
+				return value + 1;
+			},
+			missing: (key) => {
+				expectTypeOf(key).toEqualTypeOf<never>();
+
+				return 0;
+			},
+			err: (error) => {
+				expectTypeOf(error).toEqualTypeOf<string>();
+
+				return error.length;
+			},
+		}),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("Outcome.match: a generic handler keeps its inferred payload type", () => {
+	const identity = <T>(value: T): T => value;
+	const outcome = constTruthyBool()
+		? Batcher.Outcome.make.ok(1)
+		: constTruthyBool()
+		? Batcher.Outcome.make.missing("k")
+		: Batcher.Outcome.make.err("warn");
+
+	const out = pipe(outcome, Batcher.Outcome.match({ ok: identity, missing: () => 0, err: () => 0 }));
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("Outcome.match: explicit type arguments resolve on the shared-return overload", () => {
+	const mapper = Batcher.Outcome.match<string, number, boolean, string>({
+		ok: (value) => `ok: ${value}`,
+		missing: (key) => `missing: ${key}`,
+		err: (error) => `err: ${error}`,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(outcome: Batcher.Outcome<string, number, boolean>) => string>();
+});
+
+test("Outcome.match: a standalone annotated mapper keeps its precise input type", () => {
+	const mapper = Batcher.Outcome.match({
+		ok: (value: number) => `ok: ${value}`,
+		missing: (key: boolean) => `missing: ${key}`,
+		err: (error: string) => `err: ${error}`,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(outcome: Batcher.Outcome<string, number, boolean>) => string>();
+
+	// @ts-expect-error - the mapper accepts only Batcher.Outcome<string, number, boolean>
+	mapper(Batcher.Outcome.make.ok("wrong"));
+});
+
+test("Outcome.match: a cases object missing a handler is rejected", () => {
+	// @ts-expect-error - the 'err' handler is required
+	Batcher.Outcome.match({ ok: (value: number) => value, missing: (key: string) => key.length });
+
+	expectTypeOf(
+		Batcher.Outcome.match({
+			ok: (value: number) => value,
+			missing: (key: string) => key.length,
+			err: (error: string) => error.length,
+		}),
+	).toBeFunction();
+});

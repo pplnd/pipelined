@@ -13,8 +13,8 @@ import type { Task } from "./Task.ts";
  * Keeps a fallible task running for the life of a process, restarting it under a retry policy.
  *
  * One `run` of the task is one attempt. A successful attempt ends the lifetime as
- * `Stopped("completed")` — unless a `repeat` policy is configured, in which case the lifetime
- * stays open and the next attempt is scheduled after the policy's delay, with the restart
+ * `Stopped("completed")` — unless a `repeat` policy returns `Some(delay)` for it, in which case
+ * the lifetime stays open and the next attempt is scheduled after that delay, with the restart
  * counter reset. A failed attempt is restarted after `restart.getDelay` while the policy's
  * `when` accepts the error and attempts remain; otherwise the lifetime settles with that error
  * and state `Failed`.
@@ -98,8 +98,9 @@ export namespace Supervisor {
 	};
 
 	/**
-	 * The lifetime ended without an error, either because the caller aborted or — without a
-	 * repeat policy — because the task completed.
+	 * The lifetime ended without an error, either because the caller aborted or because a
+	 * successful attempt completed without a repeat policy scheduling another one (no repeat
+	 * policy, or a policy that returned `None`).
 	 */
 	export type Stopped = WithKind<"SupervisorStopped"> & { readonly reason: "aborted" | "completed"; };
 
@@ -224,15 +225,15 @@ const makeSupervisor = <E = never>(
 					elapsed: Duration.milliseconds(Date.now() - current.startedAt),
 				});
 				if (!active(current)) { return; }
-				// A null delay schedules no repeat: the lifetime completes with the current success.
+				// None schedules no repeat: the lifetime completes with the current success.
 				// A zero delay is a real immediate repeat. The repeat timer is armed only after the
 				// attempt settled, so attempts can never overlap; clearTimers removes it on abort
 				// and on terminal failure.
-				if (delay === null) {
+				if (delay.kind === "None") {
 					stop(current, "completed");
 					return;
 				}
-				const repeatMs = Duration.to.milliseconds(delay);
+				const repeatMs = Duration.to.milliseconds(delay.value);
 				current.repeat = scheduleTimer(repeatMs, () => {
 					current.repeat = undefined;
 					startAttempt(current, 1);

@@ -631,3 +631,9 @@ test("from.nullable: handles nullable maps", () => {
 	expect(Dict.from.nullable(null)).toStrictEqual(Maybe.make.none());
 	expect(Dict.from.nullable(undefined)).toStrictEqual(Maybe.make.none());
 });
+
+test("to.record: absent members of a finite key union stay absent", () => {
+	const contacts = new Map<"office" | "home", string>([["office", "work"]]);
+
+	expect(Dict.to.record(contacts)).toStrictEqual({ office: "work" });
+});

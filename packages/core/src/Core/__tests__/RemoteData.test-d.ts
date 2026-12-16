@@ -420,3 +420,118 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	// @ts-expect-error a union branch that is not a RemoteData record must be rejected
 	RemoteData.struct(constTruthyBool() ? { email: RemoteData.make.success("a") } : { age: 42 } as const);
 });
+
+test("chain: failure-only handlers have no success payload", () => {
+	expectTypeOf(pipe(RemoteData.make.success(1), RemoteData.chain(() => RemoteData.make.failure("offline"))))
+		.toEqualTypeOf<RemoteData<"offline", never>>();
+});
+
+test("match: related handler returns unify to the wider type", () => {
+	const state: RemoteData<string, number> = constTruthyBool()
+		? RemoteData.make.success(1)
+		: RemoteData.make.failure("warn");
+
+	const out = pipe(
+		state,
+		RemoteData.match({ notAsked: () => [], loading: () => [], failure: () => [], success: (value) => [value] }),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<number[]>();
+});
+
+test("match: unrelated handler returns widen to their union", () => {
+	const state: RemoteData<string, number> = constTruthyBool()
+		? RemoteData.make.success(1)
+		: RemoteData.make.failure("warn");
+
+	const out = pipe(
+		state,
+		RemoteData.match({
+			notAsked: () => "not asked",
+			loading: () => 0,
+			failure: async (error) => await Promise.resolve(error.length),
+			success: (value) => value * 2,
+		}),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<string | number | Promise<number>>();
+});
+
+test("match: a choice between variant-only states reaches the matching handlers", () => {
+	const choice: RemoteData.Success<number> | RemoteData.Failure<string> = constTruthyBool()
+		? RemoteData.make.success(1)
+		: RemoteData.make.failure("warn");
+
+	const out = pipe(
+		choice,
+		RemoteData.match({
+			notAsked: () => 0,
+			loading: () => 0,
+			failure: (error) => {
+				expectTypeOf(error).toEqualTypeOf<string>();
+
+				return error.length;
+			},
+			success: (value) => {
+				expectTypeOf(value).toEqualTypeOf<number>();
+
+				return value + 1;
+			},
+		}),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("match: a generic handler keeps its inferred payload type", () => {
+	const identity = <T>(value: T): T => value;
+	const state: RemoteData<string, number> = constTruthyBool()
+		? RemoteData.make.success(1)
+		: RemoteData.make.failure("warn");
+
+	const out = pipe(
+		state,
+		RemoteData.match({ notAsked: () => 0, loading: () => 0, failure: () => 0, success: identity }),
+	);
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("match: explicit type arguments resolve on the shared-return overload", () => {
+	const mapper = RemoteData.match<string, number, string>({
+		notAsked: () => "not asked",
+		loading: () => "loading",
+		failure: (error) => `failure: ${error}`,
+		success: (value) => `success: ${value}`,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(remoteData: RemoteData<string, number>) => string>();
+});
+
+test("match: a standalone annotated mapper keeps its precise input type", () => {
+	const mapper = RemoteData.match({
+		notAsked: () => "not asked",
+		loading: () => "loading",
+		failure: (error: string) => `failure: ${error}`,
+		success: (value: number) => `success: ${value}`,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(remoteData: RemoteData<string, number>) => string>();
+
+	// @ts-expect-error - the mapper accepts only RemoteData<string, number>
+	mapper(RemoteData.make.success("wrong"));
+});
+
+test("match: a cases object missing a handler is rejected", () => {
+	// @ts-expect-error - the 'success' handler is required
+	RemoteData.match({ notAsked: () => "not asked", loading: () => "loading", failure: (error: string) => error });
+
+	expectTypeOf(
+		RemoteData.match({
+			notAsked: () => 0,
+			loading: () => 0,
+			failure: (error: string) => error.length,
+			success: (value: number) => value,
+		}),
+	).toBeFunction();
+});

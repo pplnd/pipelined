@@ -367,6 +367,9 @@ test("inspect: handles circular objects with fallback formatting", () => {
 	circular.self = circular;
 
 	tapInspect()(circular);
+	tapInspect()(undefined);
+
+	expect(spy).toHaveBeenCalledWith("[unserializable]");
 
 	expect(spy).toHaveBeenCalledWith("[object Object]");
 
@@ -492,4 +495,12 @@ test("time: logs to console on async rejection when label config is provided", a
 	expect(spy).toHaveBeenCalledWith(expect.any(String));
 
 	spy.mockRestore();
+});
+
+test("tapLog: an object that suppresses its JSON still logs a string", () => {
+	const calls: string[] = [];
+	const redacted = { toJSON: () => undefined };
+
+	expect(tapLog({ logger: (message) => calls.push(message) })(redacted)).toBe(redacted);
+	expect(calls).toStrictEqual(["[unserializable]"]);
 });

@@ -5,6 +5,7 @@ import {
 	isNonEmptyArr,
 	type MatchHandlerReturn,
 	type NonEmptyArr,
+	type WidenedReturn,
 	type WithErrors,
 	type WithKind,
 	type WithValue,
@@ -116,8 +117,16 @@ type StructValueOf<T> = T extends Validation.Passed<infer A> ? A : never;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
-		& { [K in keyof T as undefined extends T[K] ? never : K]: StructValueOf<T[K]>; }
-		& { [K in keyof T as undefined extends T[K] ? K : never]?: StructValueOf<NonNullable<T[K]>>; }
+		& {
+			[
+				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+			]: StructValueOf<T[K]>;
+		}
+		& {
+			[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?: StructValueOf<
+				NonNullable<T[K]>
+			>;
+		}
 	>
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
@@ -148,6 +157,17 @@ const matchValidationCases =
 
 type MatchValidationCases<E, A> = { passed: (value: A) => unknown; failed: (errors: NonEmptyArr<E>) => unknown; };
 
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between a Passed-only and a Failed-only Validation — infer each handler on its
+// own and widen to the union of their returns. The channels come from the whole input.
+// Each handler return is inferred on its own, so a sync branch beside an async one widens to
+// their union. The channels come from the whole input, so a choice between a Passed-only and a
+// Failed-only Validation reaches both handlers instead of handing one of them `never`.
+// The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchValidation<S extends Validation<unknown, unknown>, B1, B2>(
+	cases: { passed: (value: StructValueOf<S>) => B1; failed: (errors: NonEmptyArr<StructErrorOf<S>>) => B2; },
+): (validation: S) => WidenedReturn<B1, B2>;
 function matchValidation<E, A, B>(
 	cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; },
 ): (validation: Validation<E, A>) => B;
@@ -390,9 +410,9 @@ export const Validation = {
 	 * Pattern matches on a Validation, returning the result of the matching case.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Inside `pipe`, handlers that return unrelated types widen to the
+	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
+	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
 	 * @see {@link Validation.matchValue} to dispatch on a value directly and return the union of
 	 * handler returns.
@@ -414,9 +434,8 @@ export const Validation = {
 	/**
 	 * Dispatches on a Validation value directly, returning the union of handler returns.
 	 *
-	 * Unlike {@link Validation.match}, handlers do not need to agree on one return type — unrelated
-	 * handler returns widen to their union. Prefer this form for direct elimination outside
-	 * pipelines (render bodies, one-off branches); use {@link Validation.match} inside `pipe`.
+	 * The matching handler runs immediately, which suits direct elimination outside pipelines
+	 * (render bodies, one-off branches); use {@link Validation.match} inside `pipe`.
 	 *
 	 * @example
 	 * ```ts
@@ -492,7 +511,7 @@ export const Validation = {
 	 * @see {@link Validation.recoverUnless} to conditionally recover based on accumulated errors.
 	 */
 	recover:
-		<E1, B, E2 = never>(fallback: (errors: NonEmptyArr<E1>) => Validation<E2, B>) =>
+		<E1, B = never, E2 = never>(fallback: (errors: NonEmptyArr<E1>) => Validation<E2, B>) =>
 		<A = never>(validation: Validation<E1, A>): Validation<E2, A | B> =>
 			isPassed(validation) ? validation : fallback(validation.errors),
 
@@ -513,7 +532,7 @@ export const Validation = {
 	 * ```
 	 */
 	recoverUnless:
-		<E1, B, E2 = never>(isBlocked: Predicate<E1>, fallback: (errors: NonEmptyArr<E1>) => Validation<E2, B>) =>
+		<E1, B = never, E2 = never>(isBlocked: Predicate<E1>, fallback: (errors: NonEmptyArr<E1>) => Validation<E2, B>) =>
 		<A = never>(validation: Validation<E1, A>): Validation<E1 | E2, A | B> => {
 			if (isFailed(validation)) {
 				const { errors } = validation;
@@ -559,13 +578,15 @@ export const Validation = {
 		 * Validation.to.Maybe(Validation.make.failed("bad"));  // None
 		 * ```
 		 */
-		Maybe: <E, A>(validation: Validation<E, A>): Maybe<A> =>
+		Maybe: <E = never, A = never>(validation: Validation<E, A>): Maybe<A> =>
 			isPassed(validation) ? CoreMaybe.make.some(validation.value) : CoreMaybe.make.none(),
 	},
 
 	/**
 	 * Combines a record of Validations into a single Validation of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Accumulates all failed branches' errors. A field whose value is `undefined` is skipped and typed optional in the output record.
+	 * Accumulates all failed branches' errors. A field whose value is `undefined` is skipped and
+	 * typed optional in the output record. A key from an index signature is also typed optional in
+	 * the output record.
 	 *
 	 * @example
 	 * ```ts

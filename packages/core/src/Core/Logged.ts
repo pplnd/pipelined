@@ -1,4 +1,4 @@
-import type { KeysOfUnion, WithLog, WithValue } from "../internal/InternalTypes";
+import type { AssignedField, FreshKey, WithLog, WithValue } from "../internal/InternalTypes";
 import type { Lens } from "./Lens.ts";
 import type { Pair } from "./Pair.ts";
 
@@ -203,6 +203,8 @@ export const Logged = {
 	/**
 	 * Wraps a Logged value in an accumulator record with a single specified key.
 	 * Initiates the pipeline accumulator object.
+	 * One call writes exactly one key: a key typed as a union of literal names produces a union of
+	 * single-field records, while a general `string` key produces a record with that field optional.
 	 *
 	 * @see {@link Logged.assign} to attach subsequent values to the accumulator object.
 	 * @example
@@ -210,13 +212,16 @@ export const Logged = {
 	 * pipe(Logged.make(42), Logged.assignTo("value")); // { value: { value: 42 }, log: [] }
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <A, L = never>(logged: Logged<L, A>): Logged<L, { [P in K]: A; }> => ({
-		value: { [key]: logged.value } as { [P in K]: A; },
+	assignTo: <K extends string>(key: K) => <A, L = never>(logged: Logged<L, A>): Logged<L, AssignedField<K, A>> => ({
+		value: { [key]: logged.value } as AssignedField<K, A>,
 		log: logged.log,
 	}),
 
 	/**
 	 * Evaluates a new Logged computation using the current accumulator object and attaches the result to a new key.
+	 * The key must not already exist on the accumulator — use `map` to update an existing field.
+	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
+	 * may already exist on the accumulator.
 	 *
 	 * @see {@link Logged.assignTo} to initiate the accumulator object.
 	 * @example
@@ -228,14 +233,11 @@ export const Logged = {
 	 * ```
 	 */
 	assign:
-		<K extends string, L2, A extends object, B>(
-			key: K extends KeysOfUnion<A> ? never : K,
-			transform: (value: A) => Logged<L2, B>,
-		) =>
-		<L1 = never>(logged: Logged<L1, A>): Logged<L1 | L2, A & { [P in K]: B; }> => {
+		<K extends string, L2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Logged<L2, B>) =>
+		<L1 = never>(logged: Logged<L1, A>): Logged<L1 | L2, A & AssignedField<K, B>> => {
 			const next = transform(logged.value);
 			return {
-				value: { ...(logged.value as Record<string, unknown>), [key]: next.value } as A & { [P in K]: B; },
+				value: { ...(logged.value as Record<string, unknown>), [key]: next.value } as A & AssignedField<K, B>,
 				log: [...logged.log, ...next.log],
 			};
 		},

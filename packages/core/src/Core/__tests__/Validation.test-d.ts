@@ -474,3 +474,37 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	// @ts-expect-error a union branch that is not a Validation record must be rejected
 	Validation.struct(constTruthyBool() ? { email: Validation.make.passed("a") } : { age: 42 } as const);
 });
+
+test("recover: translating errors retains the passed type", () => {
+	const source = constTruthyBool() ? Validation.make.passed(1) : Validation.make.failed("bad");
+
+	expectTypeOf(pipe(source, Validation.recover(() => Validation.make.failed("invalid")))).toEqualTypeOf<
+		Validation<"invalid", number>
+	>();
+	expectTypeOf(pipe(source, Validation.recoverUnless(() => false, () => Validation.make.failed("invalid"))))
+		.toEqualTypeOf<Validation<"bad" | "invalid", number>>();
+});
+
+test("match: mixed sync and async handlers widen to the union of their returns", () => {
+	const validation: Validation<string, number> = constTruthyBool()
+		? Validation.make.passed(1)
+		: Validation.make.failed("e");
+	const mixed = pipe(
+		validation,
+		Validation.match({ passed: async (value: number) => await Promise.resolve(value * 2), failed: () => 0 }),
+	);
+
+	expectTypeOf(mixed).toEqualTypeOf<Promise<number> | number>();
+});
+
+test("struct: dynamic dictionary keys stay optional", () => {
+	const fields: Record<string, Validation<string, number>> = { x: Validation.make.passed(1) };
+	const struct = Validation.struct(fields);
+
+	if (struct.kind === "Passed") {
+		expectTypeOf(struct.value.x).toEqualTypeOf<number | undefined>();
+
+		// @ts-expect-error — an unproven dictionary key is not a number
+		struct.value.missing.toFixed();
+	}
+});

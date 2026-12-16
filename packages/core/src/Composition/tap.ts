@@ -58,6 +58,7 @@ export function tap<A>(f: (a: A) => void) {
 
 /**
  * Logs the piped value to the console or a custom logger, returning the value unchanged.
+ * If JSON serialization yields no text, the default logger receives `[unserializable]`.
  *
  * @example
  * ```ts
@@ -72,7 +73,7 @@ export const tapLog = <A>(options?: tapLog.Options<A>) => (a: A): A => {
 	const logger = options?.logger ?? console.log;
 	const formatter = options?.formatter ?? ((val: A) => {
 		try {
-			return typeof val === "object" && val !== null ? JSON.stringify(val) : String(val);
+			return typeof val === "object" && val !== null ? (JSON.stringify(val) ?? "[unserializable]") : String(val);
 		} catch {
 			return String(val);
 		}
@@ -110,7 +111,7 @@ export const tapInspect = <A>(options?: tapInspect.Options) => (a: A): A => {
 		formatted = inspectFn(a, { depth, colors });
 	} else {
 		try {
-			formatted = JSON.stringify(a, null, 2);
+			formatted = JSON.stringify(a, null, 2) ?? "[unserializable]";
 		} catch {
 			formatted = String(a);
 		}

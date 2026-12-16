@@ -624,3 +624,12 @@ test("from.Maybe: invokes onNone only when the returned task runs", async () => 
 	await expect(task()).resolves.toStrictEqual(Validation.make.failed("empty"));
 	expect(calls).toBe(1);
 });
+
+test("getOrElse: downstream transforms receive the resolved fallback", async () => {
+	const load = Task.Validation.make.failed("invalid");
+	const handlers = { failed: () => Promise.resolve("cached"), passed: () => Promise.resolve("fresh") };
+	const label = pipe(load, Task.Validation.getOrElse(handlers.failed), Task.map((value) => value.toUpperCase()));
+
+	await expect(label()).resolves.toBe("CACHED");
+	await expect(Task.Validation.matchValue(load, handlers)()).resolves.toBe("cached");
+});

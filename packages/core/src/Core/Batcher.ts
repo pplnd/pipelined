@@ -1,4 +1,4 @@
-import type { MatchHandlerReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
+import type { MatchHandlerReturn, WidenedReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
 import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Aborted } from "./Aborted.ts";
@@ -444,6 +444,22 @@ type MatchOutcomeCases<E, V, K> = {
 	readonly err: (error: E) => unknown;
 };
 
+type OutcomeErrorOf<S> = S extends Batcher.Err<infer E> ? E : never;
+type OutcomeValueOf<S> = S extends Batcher.Ok<infer V> ? V : never;
+type OutcomeKeyOf<S> = S extends Batcher.Missing<infer K> ? K : never;
+
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between variant-only outcomes — infer each handler on its own and widen to the
+// union of their returns. The channels come from the whole input, not from one branch.
+// The input type leads the parameter list, so an explicit `<E, V, K, B>` call fails this
+// overload's constraint and resolves on the shared-return overload below.
+function matchOutcome<S extends Batcher.Outcome<unknown, unknown, unknown>, B1, B2, B3>(
+	cases: {
+		readonly ok: (value: OutcomeValueOf<S>) => B1;
+		readonly missing: (key: OutcomeKeyOf<S>) => B2;
+		readonly err: (error: OutcomeErrorOf<S>) => B3;
+	},
+): (outcome: S) => WidenedReturn<B1, WidenedReturn<B2, B3>>;
 function matchOutcome<E, V, K, B>(
 	cases: { readonly ok: (value: V) => B; readonly missing: (key: K) => B; readonly err: (error: E) => B; },
 ): (outcome: Batcher.Outcome<E, V, K>) => B;
@@ -577,9 +593,10 @@ export const Batcher = {
 		 * Handles all three outcomes (`ok`, `missing`, `err`) and returns the selected result.
 		 *
 		 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-		 * annotated handler parameters. All handlers share one return type: when handlers return
-		 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-		 * the shared return on it.
+		 * annotated handler parameters. Inside `pipe`, handlers that return unrelated types widen to
+		 * the union of their returns, so a sync branch beside an async one needs no annotation. A
+		 * standalone mapper still needs a shared return type, unless one handler declares the union
+		 * return.
 		 *
 		 * @see {@link Batcher.Outcome.matchValue} to dispatch on a value directly and return the
 		 * union of handler returns.
@@ -602,10 +619,8 @@ export const Batcher = {
 		/**
 		 * Dispatches on a Batcher outcome directly, returning the union of handler returns.
 		 *
-		 * Unlike {@link Batcher.Outcome.match}, handlers do not need to agree on one return type —
-		 * unrelated handler returns widen to their union. Prefer this form for direct elimination
-		 * outside pipelines (render bodies, one-off branches); use {@link Batcher.Outcome.match}
-		 * inside `pipe`.
+		 * The matching handler runs immediately, which suits direct elimination outside pipelines
+		 * (render bodies, one-off branches); use {@link Batcher.Outcome.match} inside `pipe`.
 		 *
 		 * @example
 		 * ```ts
