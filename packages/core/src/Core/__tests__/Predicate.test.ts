@@ -270,6 +270,27 @@ test("match: widens return type when fallback returns different type", () => {
 	expect(classify(-5)).toBeNull();
 });
 
+test("match: widens handler returns across heterogeneous branches and fallback", () => {
+	const classify = Predicate.match(
+		[[(n: number) => n < 0, () => "negative"], [(n: number) => n === 0, () => 0]],
+		() => true,
+	);
+
+	expect(classify(-5)).toBe("negative");
+	expect(classify(0)).toBe(0);
+	expect(classify(5)).toBe(true);
+});
+
+test("match: narrows refinement branch handlers to their refined type", () => {
+	const isString = (value: unknown): value is string => typeof value === "string";
+	const isNumber = (value: unknown): value is number => typeof value === "number";
+	const describe = Predicate.match([[isString, (value) => value.length], [isNumber, (value) => value]], () => -1);
+
+	expect(describe("hello")).toBe(5);
+	expect(describe(42)).toBe(42);
+	expect(describe(null)).toBe(-1);
+});
+
 // --- side-effect isolation ---
 
 test("and: executes side effect in second predicate when first passes", () => {

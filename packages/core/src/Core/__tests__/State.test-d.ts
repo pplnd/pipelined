@@ -198,3 +198,23 @@ test("assign: colliding keys are rejected in both piped and direct calls", () =>
 
 	expectTypeOf(allowed).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
 });
+
+test("assign: a direct call with an annotated accumulator reads existing fields", () => {
+	const state: State<number, { name: string; }> = State.make({ name: "Joe" });
+	const step = State.assign("visits", (accumulator: { name: string; }) => State.make(accumulator.name.length));
+	const direct = step(state);
+
+	expectTypeOf(direct).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
+
+	const piped = pipe(state, step);
+
+	expectTypeOf(piped).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
+
+	const fullerState: State<number, { name: string; age: number; }> = State.make({ name: "Joe", age: 42 });
+	const colliding = State.assign("age", (accumulator: { name: string; }) => State.make(accumulator.name.length));
+
+	// @ts-expect-error — the called state already has an age field
+	colliding(fullerState);
+	// @ts-expect-error — the piped state already has an age field
+	pipe(fullerState, colliding);
+});

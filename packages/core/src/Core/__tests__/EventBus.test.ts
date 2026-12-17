@@ -38,6 +38,21 @@ test("emit: dispatches messages to subscribers", () => {
 	expect(received).toStrictEqual({ kind: "A", value: { value: 42 } });
 });
 
+test("emit: delivers void and optional payload events with value omitted", () => {
+	type VoidSchema = { readonly PING: void; readonly OPTIONAL: { readonly reason?: string; } | undefined; };
+	const bus = EventBus.make<VoidSchema>();
+	const received: Array<EventBus.Message<VoidSchema>> = [];
+
+	EventBus.subscribe(bus, "PING").tap((msg) => received.push(msg));
+	EventBus.subscribe(bus, "OPTIONAL").tap((msg) => received.push(msg));
+
+	EventBus.emit(bus, { kind: "PING" });
+	EventBus.emit(bus, { kind: "OPTIONAL" });
+
+	expect(received).toStrictEqual([{ kind: "PING" }, { kind: "OPTIONAL" }]);
+	expect(received[0].value).toBeUndefined();
+});
+
 test("emit: broadcasts to multiple target event buses", () => {
 	const s1 = EventBus.make<TestSchema>();
 	const s2 = EventBus.make<TestSchema>();

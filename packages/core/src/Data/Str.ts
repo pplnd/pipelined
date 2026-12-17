@@ -9,12 +9,19 @@ import type { Brand } from "../Types/Brand.ts";
 // =============================================================================
 // Types
 // =============================================================================
+const toMaybeArray = <A>(values: readonly (A | undefined)[], offset = 0): readonly Maybe<A>[] => {
+	const fromNullable = Maybe.from.nullable;
+	const count = values.length - offset;
+	const result = new Array<Maybe<A>>(count);
+	for (let i = 0; i < count; i++) { result[i] = fromNullable(values[offset + i]); }
+	return result;
+};
+
 function split(separator: string): (text: string) => readonly string[];
 function split(separator: RegExp): (text: string) => readonly Maybe<string>[];
 function split(separator: string | RegExp): (text: string) => readonly string[] | readonly Maybe<string>[];
 function split(separator: string | RegExp): (text: string) => readonly string[] | readonly Maybe<string>[] {
-	return (text: string) =>
-		typeof separator === "string" ? text.split(separator) : text.split(separator).map(Maybe.from.nullable);
+	return (text: string) => typeof separator === "string" ? text.split(separator) : toMaybeArray(text.split(separator));
 }
 
 const namedGroups = <A>(groups?: Record<string, A>): ReadonlyMap<string, Maybe<A>> => {
@@ -403,12 +410,12 @@ export const Str = {
 		const { indices } = result;
 		return Maybe.make.some({
 			matches: pattern.global ? [result[0], ...result.slice(1)] : [result[0]],
-			captures: pattern.global ? [] : result.slice(1).map(Maybe.from.nullable),
+			captures: pattern.global ? [] : toMaybeArray(result, 1),
 			groups: namedGroups(result.groups),
 			index: Maybe.from.nullable(result.index),
 			input: text,
 			indices: indices
-				? Maybe.make.some({ ranges: indices.map(Maybe.from.nullable), groups: namedGroups(indices.groups) })
+				? Maybe.make.some({ ranges: toMaybeArray(indices), groups: namedGroups(indices.groups) })
 				: Maybe.make.none(),
 		});
 	},

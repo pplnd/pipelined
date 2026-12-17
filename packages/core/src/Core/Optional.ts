@@ -1,3 +1,4 @@
+import type { MatchReturn } from "../internal/InternalTypes";
 import type { Lens } from "./Lens.ts";
 import { Maybe } from "./Maybe.ts";
 
@@ -63,6 +64,23 @@ const makeIndex = <A>(index: number): Optional<readonly A[], A> =>
 			return copy;
 		},
 	);
+
+function matchOptional<L extends ReadOnlyOptional>(
+	opt: L,
+): <const B1, const B2>(
+	cases: { none: () => B1; some: (value: OptionalValue<L>) => B2; },
+) => (structure: OptionalStructure<L>) => MatchReturn<[B1, B2]>;
+function matchOptional<L extends ReadOnlyOptional>(
+	opt: L,
+): <B>(cases: { none: () => B; some: (value: OptionalValue<L>) => B; }) => (structure: OptionalStructure<L>) => B;
+function matchOptional<L extends ReadOnlyOptional>(opt: L) {
+	return (cases: { none: () => unknown; some: (value: OptionalValue<L>) => unknown; }) =>
+	(structure: OptionalStructure<L>): unknown => {
+		const target = (opt as unknown as { readonly get: (structure: OptionalStructure<L>) => Maybe<OptionalValue<L>>; })
+			.get(structure);
+		return target.kind === "Some" ? cases.some(target.value) : cases.none();
+	};
+}
 
 /**
  * Utilities for reading, overwriting, and transforming values along nullable
@@ -217,6 +235,8 @@ export const Optional = {
 
 	/**
 	 * Pattern matches on an Optional focus using a named-case object.
+	 * Handlers returning unrelated types widen the result to the union of their returns.
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
 	 *
 	 * @see {@link Optional.get} to extract the value as a Maybe.
 	 * @see {@link Optional.getOrElse} to extract the value with a default fallback.
@@ -236,17 +256,12 @@ export const Optional = {
 	 * ); // "Bio: Staff engineer"
 	 * ```
 	 */
-	match:
-		<L extends ReadOnlyOptional>(opt: L) =>
-		<B>(cases: { none: () => B; some: (value: OptionalValue<L>) => B; }) =>
-		(structure: OptionalStructure<L>): B => {
-			const target = (opt as unknown as { readonly get: (structure: OptionalStructure<L>) => Maybe<OptionalValue<L>>; })
-				.get(structure);
-			return target.kind === "Some" ? cases.some(target.value) : cases.none();
-		},
+	match: matchOptional,
 
 	/**
 	 * Composes two optionals sequentially, yielding None if either segment is absent.
+	 * A write returns the original structure when an intermediate focus is absent or the inner
+	 * write is a no-op, such as an indexed write to an empty or out-of-bounds slot.
 	 *
 	 * @see {@link Optional.andThenLens} to compose an Optional with a Lens.
 	 *
@@ -267,7 +282,9 @@ export const Optional = {
 			return mid.kind === "None" ? Maybe.make.none() : inner.get(mid.value);
 		}, (value) => (structure) => {
 			const mid = outer.get(structure);
-			return mid.kind === "None" ? structure : outer.set(inner.set(value)(mid.value))(structure);
+			if (mid.kind === "None") { return structure; }
+			const next = inner.set(value)(mid.value);
+			return Object.is(next, mid.value) ? structure : outer.set(next)(structure);
 		}),
 
 	/**

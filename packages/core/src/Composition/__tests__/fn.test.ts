@@ -150,6 +150,19 @@ test("once: caches falsy results correctly", () => {
 	expect(callCount3).toBe(1);
 });
 
+test("once: caches a thrown error and does not execute the callback again", () => {
+	let calls = 0;
+	const error = new Error("boom");
+	const init = once(() => {
+		calls++;
+		throw error;
+	});
+
+	expect(() => init()).toThrow(error);
+	expect(() => init()).toThrow(error);
+	expect(calls).toBe(1);
+});
+
 // --- tuple & untuple ---
 
 test("tuple: converts multi-argument function into tuple function", () => {

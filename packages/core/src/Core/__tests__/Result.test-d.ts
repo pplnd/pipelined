@@ -1,6 +1,8 @@
 import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
+import { Brand } from "../../Types/Brand.ts";
+import { Duration } from "../../Types/Duration.ts";
 import { Maybe } from "../Maybe.ts";
 import type { Predicate } from "../Predicate.ts";
 import type { Refinement } from "../Refinement.ts";
@@ -407,6 +409,61 @@ test("matchValue: widens unrelated handler returns to their union", () => {
 	expectTypeOf(out).toEqualTypeOf<FetchError | User>();
 });
 
+test("matchValue: unifies array results as a mutable array", () => {
+	const tag = String("staff");
+	const result: Result<"bad", { name: string; }> = constTruthyBool()
+		? Result.make.ok({ name: tag })
+		: Result.make.err("bad");
+
+	const tags = Result.matchValue(result, { ok: (value) => [value.name], err: () => [] });
+	tags.push("admin");
+	const sendToApi = (_items: string[]): void => {};
+	sendToApi(tags);
+
+	expectTypeOf(tags).toEqualTypeOf<string[]>();
+});
+
+test("matchValue: widens nested handler arrays while preserving discriminants, brands, and functions", () => {
+	type UserId = Brand<"UserId", string>;
+	const toUserId = Brand.wrap<"UserId", string>();
+	const result: Result<"bad", { id: UserId; }> = constTruthyBool()
+		? Result.make.ok({ id: toUserId("u1") })
+		: Result.make.err("bad");
+
+	const view = Result.matchValue(result, {
+		ok: (user) => ({
+			kind: "user",
+			id: user.id,
+			tags: ["active"],
+			meta: { state: "ready", tags: [user.id] },
+			since: new Date(),
+			timeout: Duration.seconds(1),
+			label: () => user.id,
+		}),
+		err: () => ({ kind: "failed", tags: ["error"] }),
+	});
+
+	expectTypeOf(view).toEqualTypeOf<
+		{
+			readonly kind: "user";
+			readonly id: UserId;
+			readonly tags: ["active"];
+			readonly meta: { readonly state: "ready"; readonly tags: [UserId]; };
+			readonly since: Date;
+			readonly timeout: Duration;
+			readonly label: () => UserId;
+		} | { readonly kind: "failed"; readonly tags: ["error"]; }
+	>();
+
+	if (view.kind === "user") {
+		view.tags.push("active");
+		view.meta.tags.push(toUserId("u2"));
+
+		expectTypeOf(view.meta.state).toEqualTypeOf<"ready">();
+		expectTypeOf(view.label()).toEqualTypeOf<UserId>();
+	}
+});
+
 test("match: curried pipe form infers payload channels from the piped data", () => {
 	const user = { name: "Alice" };
 	const fetchError = { code: 404, message: "Not Found" };
@@ -485,8 +542,8 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	expectTypeOf(numeric).toEqualTypeOf<Result<never, { name: string; 42: number; }>>();
 
 	type Disjoint = { readonly email: Result<"bad-email", string>; } | { readonly age: Result<"bad-age", number>; };
-	const disjoint = constTruthyBool() ? { email: Result.make.ok("a@b.c") } : { age: Result.make.ok(42) };
-	const disjointResult = Result.struct(disjoint as Disjoint);
+	const disjoint: Disjoint = constTruthyBool() ? { email: Result.make.ok("a@b.c") } : { age: Result.make.ok(42) };
+	const disjointResult = Result.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<
 		Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
@@ -681,4 +738,113 @@ test("map & chain: explicit type arguments still resolve", () => {
 	);
 
 	expectTypeOf(chained).toEqualTypeOf<Result<"bad", string>>();
+});
+
+test("map & chain: reject a contradicting callback annotation in a pipeline", () => {
+	const result: Result<string, number> = constTruthyBool() ? Result.make.ok(42) : Result.make.err("err");
+
+	// @ts-expect-error — the callback must accept the piped value channel
+	pipe(result, Result.map((value: string) => value.toUpperCase()));
+	// @ts-expect-error — a freshly constructed Ok still carries the value channel
+	pipe(Result.make.ok(5), Result.map((value: string) => value.toUpperCase()));
+	// @ts-expect-error — the chain callback must accept the piped value channel
+	pipe(result, Result.chain((value: string) => Result.make.ok(value.toUpperCase())));
+
+	expectTypeOf(Result.map((value: number) => value + 1)(Result.make.ok(1))).toEqualTypeOf<Result<never, number>>();
+});
+
+test("matchValue & match: preserve handler object-literal discriminants", () => {
+	const result: Result<string, number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("bad");
+
+	const direct = Result.matchValue(result, {
+		ok: (value) => ({ kind: "ready", value }),
+		err: (error) => ({ kind: "failed", error }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		{ readonly kind: "ready"; readonly value: number; } | { readonly kind: "failed"; readonly error: string; }
+	>();
+
+	const piped = pipe(
+		result,
+		Result.match({ ok: (value) => ({ kind: "ready", value }), err: (error) => ({ kind: "failed", error }) }),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<
+		{ readonly kind: "ready"; readonly value: number; } | { readonly kind: "failed"; readonly error: string; }
+	>();
+});
+
+test("matchValue: ignores metadata fields on a pre-declared handler bundle", () => {
+	const result: Result<string, number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("bad");
+	const handlers = { ok: (value: number) => value, err: (error: string) => error, label: "result" };
+
+	const out = Result.matchValue(result, handlers);
+
+	expectTypeOf(out).toEqualTypeOf<number | string>();
+});
+
+test("matchValue: a single-variant input types the absent handler channel as never", () => {
+	const out = Result.matchValue(Result.make.ok<{ name: string; }>({ name: "Ada" }), {
+		ok: (user) => user.name,
+		err: (error) => {
+			expectTypeOf(error).toBeNever();
+
+			return "missing";
+		},
+	});
+
+	expectTypeOf(out).toEqualTypeOf<string>();
+});
+
+test("sequence, apply, tap and tapError default absent channels to never", () => {
+	expectTypeOf(Result.sequence.Maybe(Result.make.ok(Maybe.make.some(42)))).toEqualTypeOf<Maybe<Result<never, number>>>();
+	expectTypeOf(Result.sequence.Maybe(Result.make.err("boom"))).toEqualTypeOf<Maybe<Result<"boom", never>>>();
+	expectTypeOf(Result.apply(Result.make.ok(5))(Result.make.err("boom"))).toEqualTypeOf<Result<"boom", never>>();
+
+	const tapped = pipe(
+		Result.make.err("boom"),
+		Result.tap((value) => {
+			expectTypeOf(value).toBeNever();
+		}),
+	);
+
+	expectTypeOf(tapped).toEqualTypeOf<Result<"boom", never>>();
+
+	const tappedError = pipe(
+		Result.make.ok(5),
+		Result.tapError((error) => {
+			expectTypeOf(error).toBeNever();
+		}),
+	);
+
+	expectTypeOf(tappedError).toEqualTypeOf<Result<never, number>>();
+});
+
+test("map, chain, tap and tapError: a hoisted zero-argument callback keeps the source error channel", () => {
+	const source: Result<"offline", number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("offline");
+
+	const redacted = Result.map(() => "redacted");
+
+	expectTypeOf(redacted(source)).toEqualTypeOf<Result<"offline", string>>();
+
+	const accepted = Result.chain(() => Result.make.ok(true));
+
+	expectTypeOf(accepted(source)).toEqualTypeOf<Result<"offline", boolean>>();
+
+	const tapHoisted = Result.tap(() => {});
+
+	expectTypeOf(tapHoisted(source)).toEqualTypeOf<Result<"offline", number>>();
+
+	const tapErrorHoisted = Result.tapError(() => {});
+
+	expectTypeOf(tapErrorHoisted(source)).toEqualTypeOf<Result<"offline", number>>();
+});
+
+test("matchValue: a frozen readonly tuple handler return is widened to a mutable array", () => {
+	const frozen = Object.freeze(["draft"] as const);
+	const source: Result<"offline", number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("offline");
+	const out = Result.matchValue(source, { ok: () => frozen, err: () => frozen });
+
+	expectTypeOf(out).toEqualTypeOf<string[]>();
 });

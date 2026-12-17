@@ -900,6 +900,48 @@ test("make: normalizes NaN resetTimeout to 0ms (evaluates immediately to HalfOpe
 	expect(CircuitBreaker.is.halfOpen(breaker.state())).toBe(true);
 });
 
+test("make: normalizes non-finite and negative resetTimeout values to zero", async () => {
+	for (const timeout of [Number.NaN, Number.NEGATIVE_INFINITY, -10, 0]) {
+		const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.milliseconds(timeout) });
+
+		await breaker.run(makeErrTask("err"));
+
+		expect(CircuitBreaker.is.halfOpen(breaker.state())).toBe(true);
+	}
+});
+
+test("make: keeps sliding-window accounting for Infinity failureWindow and clamps malformed windows to zero", async () => {
+	const infinite = CircuitBreaker.make<string>({
+		failureThreshold: 2,
+		resetTimeout: Duration.seconds(1),
+		failureWindow: Duration.milliseconds(Number.POSITIVE_INFINITY),
+	});
+
+	await infinite.run(makeErrTask("err_1"));
+	await infinite.run(makeOkTask("ok"));
+
+	expect(infinite.state()).toStrictEqual({ kind: "Closed", failures: 1 });
+
+	await infinite.run(makeErrTask("err_2"));
+
+	expect(CircuitBreaker.is.open(infinite.state())).toBe(true);
+
+	for (const window of [Number.NaN, Number.NEGATIVE_INFINITY, -5, 0]) {
+		const zeroWindow = CircuitBreaker.make<string>({
+			failureThreshold: 2,
+			resetTimeout: Duration.seconds(1),
+			failureWindow: Duration.milliseconds(window),
+		});
+
+		await zeroWindow.run(makeErrTask("err_1"));
+		await sleep(5);
+		await zeroWindow.run(makeErrTask("err_2"));
+
+		// Sliding-window mode stays active; the zero-width window ages the first failure out.
+		expect(CircuitBreaker.is.closed(zeroWindow.state())).toBe(true);
+	}
+});
+
 test("make: keeps an infinite resetTimeout open", async () => {
 	const breaker = CircuitBreaker.make<string>({
 		failureThreshold: 1,

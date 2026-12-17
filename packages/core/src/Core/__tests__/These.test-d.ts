@@ -261,6 +261,47 @@ test("matchValue: widens unrelated handler returns to their union", () => {
 	expectTypeOf(out).toEqualTypeOf<number | string>();
 });
 
+test("matchValue: unifies array results as a mutable array", () => {
+	const tag = String("staff");
+	const naturalUnion: These<{ name: string; }, string> = constTruthyBool()
+		? These.make.first({ name: tag })
+		: These.make.second("warn");
+
+	const tags = These.matchValue(naturalUnion, {
+		first: (value) => [value.name],
+		second: () => [],
+		both: (first) => [first.name],
+	});
+	tags.push("admin");
+	const sendToApi = (_items: string[]): void => {};
+	sendToApi(tags);
+
+	expectTypeOf(tags).toEqualTypeOf<string[]>();
+});
+
+test("matchValue: widens nested handler arrays while preserving discriminants", () => {
+	const user = { name: "Alice" };
+	const naturalUnion = constTruthyBool() ? These.make.first(user) : These.make.second("warn");
+
+	const view = These.matchValue(naturalUnion, {
+		first: (value) => ({ kind: "first", tags: [value.name], meta: { state: "ready" } }),
+		second: () => ({ kind: "second" }),
+		both: (value) => ({ kind: "both", tags: [value.name] }),
+	});
+
+	expectTypeOf(view).toEqualTypeOf<
+		{ readonly kind: "first"; readonly tags: [string]; readonly meta: { readonly state: "ready"; }; } | {
+			readonly kind: "second";
+		} | { readonly kind: "both"; readonly tags: [string]; }
+	>();
+
+	if (view.kind === "first") {
+		view.tags.push("admin");
+
+		expectTypeOf(view.meta.state).toEqualTypeOf<"ready">();
+	}
+});
+
 test("match: curried pipe form infers both channels from the piped data", () => {
 	const naturalUnion: These<number, string> = constTruthyBool() ? These.make.first(42) : These.make.second("warn");
 
@@ -299,7 +340,7 @@ test("match: unrelated handler returns widen to their union", () => {
 		}),
 	);
 
-	expectTypeOf(out).toEqualTypeOf<Promise<number> | string | { note: string; }>();
+	expectTypeOf(out).toEqualTypeOf<Promise<number> | string | { readonly note: "both"; }>();
 });
 
 test("match: a choice between variant-only inputs reaches both channels", () => {
@@ -375,4 +416,74 @@ test("match: a cases object missing a handler is rejected", () => {
 			both: (first: number, second: string) => first + second.length,
 		}),
 	).toBeFunction();
+});
+
+test("matchValue & match: preserve handler object-literal discriminants", () => {
+	const these: These<number, string> = constTruthyBool() ? These.make.first(1) : These.make.second("warn");
+
+	const direct = These.matchValue(these, {
+		first: (first) => ({ kind: "first", first }),
+		second: (second) => ({ kind: "second", second }),
+		both: (first, second) => ({ kind: "both", first, second }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		{ readonly kind: "first"; readonly first: number; } | { readonly kind: "second"; readonly second: string; } | {
+			readonly kind: "both";
+			readonly first: number;
+			readonly second: string;
+		}
+	>();
+
+	const piped = pipe(
+		these,
+		These.match({
+			first: (first) => ({ kind: "first", first }),
+			second: (second) => ({ kind: "second", second }),
+			both: (first, second) => ({ kind: "both", first, second }),
+		}),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<
+		{ readonly kind: "first"; readonly first: number; } | { readonly kind: "second"; readonly second: string; } | {
+			readonly kind: "both";
+			readonly first: number;
+			readonly second: string;
+		}
+	>();
+});
+
+test("matchValue: ignores metadata fields on a pre-declared handler bundle", () => {
+	const these: These<number, string> = constTruthyBool() ? These.make.first(1) : These.make.second("warn");
+	const handlers = {
+		first: (first: number) => first,
+		second: (second: string) => second.length,
+		both: (first: number, second: string) => first + second.length,
+		label: "these",
+	};
+
+	const out = These.matchValue(these, handlers);
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("matchValue: a single-variant input types absent handler channels as never", () => {
+	const firstOnly = These.make.first<number>(1);
+
+	const out = These.matchValue(firstOnly, {
+		first: (first) => first + 1,
+		second: (second) => {
+			expectTypeOf(second).toBeNever();
+
+			return 0;
+		},
+		both: (first, second) => {
+			expectTypeOf(first).toEqualTypeOf<number>();
+			expectTypeOf(second).toBeNever();
+
+			return first;
+		},
+	});
+
+	expectTypeOf(out).toEqualTypeOf<number>();
 });

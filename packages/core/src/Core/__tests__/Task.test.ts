@@ -1,6 +1,7 @@
 import { getEventListeners } from "node:events";
 import { expect, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
+import { Arr } from "../../Data/Arr.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
 import { Deferred } from "../Deferred.ts";
@@ -390,15 +391,15 @@ test("race: starts all Tasks immediately in parallel", async () => {
 	expect(elapsed).toBeLessThan(45); // would be ~50ms if sequential
 });
 
-test("race: returns Task that never resolves for empty array", () => {
-	const task = Task.race<number>([]);
+test("race: settles a dynamic list once narrowed to non-empty", async () => {
+	const candidates: Task<number>[] = [Task.make(7)];
 
-	expect(task).toBeTypeOf("function");
+	if (!Arr.is.nonEmpty(candidates)) {
+		throw new Error("expected a non-empty task list");
+	}
+	const result = await Task.race(candidates)();
 
-	// Invoke to cover the never-resolving branch; it is intentionally not awaited.
-	const deferred = task();
-
-	expect(deferred).toBeDefined();
+	expect(result).toBe(7);
 });
 
 test("race: aborts all subtasks when already-aborted outer signal is passed", async () => {

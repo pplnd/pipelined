@@ -1,5 +1,6 @@
 import fc from "fast-check";
 import { expect, test } from "vitest";
+import { Arr } from "../../Data/Arr.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { Deferred } from "../Deferred.ts";
@@ -150,6 +151,10 @@ test("Deferred.race: pre-resolved deferred wins regardless of position", async (
 					{ length: total },
 					(_, i) => i === pos ? settled(winner) : Deferred.from.Promise(new Promise<Op.Outcome<string, number>>(() => {})),
 				);
+				// `Deferred.race` requires a non-empty list; the generator always produces at least one.
+				if (!Arr.is.nonEmpty(deferreds)) {
+					throw new Error("expected at least one deferred");
+				}
 				const result = await Deferred.race(deferreds);
 
 				expect(result).toStrictEqual(winner);

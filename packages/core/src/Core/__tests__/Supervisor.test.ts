@@ -143,6 +143,46 @@ test("run: repeats after success when a repeat policy is set", async () => {
 	});
 });
 
+test("run: the restart budget resets for each repeat cycle", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		const task = Task.from.sync(() => {
+			calls++;
+			return calls === 1 ? Result.make.ok(undefined) : Result.make.err(`fail-${calls}`);
+		});
+		const supervisor = Supervisor.make(task, {
+			restart: CoreRetryPolicy.constant({
+				attempts: 3,
+				delay: Duration.milliseconds(1),
+				budget: Duration.milliseconds(20),
+			}),
+			repeat: RepeatPolicy.spacing({ every: Duration.milliseconds(50) }),
+		});
+		const lifetime = supervisor.run();
+
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(calls).toBe(1);
+		expect(supervisor.state()).toStrictEqual({ kind: "SupervisorRunning", restarts: 0, completed: 1 });
+
+		// The repeat delay exceeds the budget; the failure after it still starts a fresh sequence.
+		await vi.advanceTimersByTimeAsync(50);
+
+		expect(calls).toBe(2);
+		expect(supervisor.state().kind).toBe("SupervisorBackingOff");
+
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(calls).toBe(3);
+
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(calls).toBe(4);
+		expect(supervisor.state()).toStrictEqual({ kind: "SupervisorFailed", attempts: 3, error: "fail-4" });
+		await expect(lifetime).resolves.toStrictEqual(Result.make.err("fail-4"));
+	});
+});
+
 test("run: resets the restart counter after a successful attempt under repeat", async () => {
 	await withFakeTimers(async () => {
 		let calls = 0;
@@ -501,6 +541,23 @@ test("run: aborting inside onRetry never publishes BackingOff after Stopped", as
 		expect(calls).toBe(1);
 		expect(vi.getTimerCount()).toBe(0);
 	});
+});
+
+test("subscribe: a listener unsubscribed during a notification is skipped", async () => {
+	const supervisor = Supervisor.make(Task.from.sync(() => Result.make.ok(undefined)), {
+		restart: CoreRetryPolicy.constant({ attempts: 1, delay: Duration.milliseconds(10) }),
+	});
+	const second: string[] = [];
+	const secondSub: { unsubscribe?: () => void; } = {};
+	supervisor.subscribe((state) => {
+		if (state.kind === "SupervisorRunning") { secondSub.unsubscribe?.(); }
+	});
+	secondSub.unsubscribe = supervisor.subscribe((state) => second.push(state.kind));
+	const lifetime = supervisor.run();
+
+	await lifetime;
+
+	expect(second).toStrictEqual([]);
 });
 
 test("subscribe: a listener never receives a stale state after a newer one was delivered", async () => {

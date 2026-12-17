@@ -260,7 +260,8 @@ export const State = {
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
 	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
 	 * may already exist on the accumulator. The returned function infers the state type from the
-	 * State computation it receives, so it can be applied to a concrete state outside a pipeline.
+	 * State computation it receives, so it can be applied to a concrete state outside a pipeline;
+	 * annotate the transform's accumulator parameter when it reads existing fields outside `pipe`.
 	 *
 	 * @see {@link assignTo} to initialize the accumulator record.
 	 *

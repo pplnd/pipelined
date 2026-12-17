@@ -897,8 +897,8 @@ test("keyed.is.passed: narrows and returns true when all fields passed", () => {
 	const success = validateUser({ name: "Alice", age: 30 });
 
 	expect(Validation.keyed.is.passed(success)).toBe(true);
-	expect((success as Record<string, Validation<unknown, unknown>>).name.kind).toBe("Passed");
-	expect((success as Record<string, Validation<unknown, unknown>>).age.kind).toBe("Passed");
+	expect(success.name).toStrictEqual(Validation.make.passed("Alice"));
+	expect(success.age).toStrictEqual(Validation.make.passed(30));
 
 	const failure = validateUser({ name: "Alice", age: 16 });
 
@@ -979,25 +979,6 @@ test("keyed: handles empty objects", () => {
 	expect(Validation.keyed.is.failed(res)).toBe(false);
 	expect(Validation.keyed.getPassed(res)).toStrictEqual(Maybe.make.some({}));
 	expect(Validation.keyed.getErrors(res)).toStrictEqual(Maybe.make.none());
-});
-
-test("keyed: ignores inherited prototype properties across all helpers", () => {
-	const protoValidators = { b: (n: number) => Validation.make.passed(n * 2) };
-	const validators = Object.create(protoValidators);
-	validators.a = (s: string) => Validation.make.passed(s.toUpperCase());
-	const validate = Validation.keyed.make(validators);
-	const res = validate({ a: "hello" } as any);
-
-	expect(res).toStrictEqual({ a: Validation.make.passed("HELLO") });
-
-	const protoKeyed = { b: Validation.make.failed("fail") };
-	const keyedObj = Object.create(protoKeyed);
-	keyedObj.a = Validation.make.passed("ok");
-
-	expect(Validation.keyed.is.passed(keyedObj)).toBe(true);
-	expect(Validation.keyed.is.failed(keyedObj)).toBe(false);
-	expect(Validation.keyed.getPassed(keyedObj)).toStrictEqual(Maybe.make.some({ a: "ok" }));
-	expect(Validation.keyed.getErrors(keyedObj)).toStrictEqual(Maybe.make.none());
 });
 
 test("keyed: processes symbol-keyed validators and results", () => {

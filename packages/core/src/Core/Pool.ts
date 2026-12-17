@@ -1,5 +1,5 @@
 import type { WithKind } from "../internal/InternalTypes";
-import { toPositiveInteger } from "../internal/Numbers";
+import { toOptionalTimerMs, toPositiveInteger } from "../internal/Numbers";
 import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Aborted } from "./Aborted.ts";
@@ -90,11 +90,21 @@ export namespace Pool {
 		readonly destroy: (item: A) => Task<unknown>;
 		/** How many items may exist at once. A positive integer; other values clamp to one. */
 		readonly maxSize: number;
-		/** Destroys items idle beyond this duration. */
+		/**
+		 * Destroys items idle beyond this duration. Negative values, `NaN`, and `-Infinity` clamp
+		 * to zero and evict immediately; `Infinity` disables idle eviction.
+		 */
 		readonly idleTimeout?: Duration;
-		/** Destroys items returned after this lifetime, even when healthy. */
+		/**
+		 * Destroys items returned after this lifetime, even when healthy. Negative values, `NaN`,
+		 * and `-Infinity` clamp to zero and expire items immediately; `Infinity` disables expiry.
+		 */
 		readonly maxLifetime?: Duration;
-		/** How long a queued caller waits before settling with `Pool.Timeout`. */
+		/**
+		 * How long a queued caller waits before settling with `Pool.Timeout`. Negative values,
+		 * `NaN`, and `-Infinity` clamp to zero and time out queued callers immediately;
+		 * `Infinity` disables the timeout.
+		 */
 		readonly acquireTimeout?: Duration;
 	};
 
@@ -157,15 +167,15 @@ const poolTimeout = (): Pool.Timeout => (_poolTimeout ??= Object.freeze({ kind: 
 const makePool = <E = never, A = never>(options: Pool.Options<E, A>): Pool<E, A> => {
 	const maxSize = toPositiveInteger(options.maxSize) ?? 1;
 	const destroyTask = options.destroy;
-	const idleTimeoutMs = options.idleTimeout === undefined
-		? undefined
-		: Math.max(0, Duration.to.milliseconds(options.idleTimeout));
-	const maxLifetimeMs = options.maxLifetime === undefined
-		? undefined
-		: Math.max(0, Duration.to.milliseconds(options.maxLifetime));
-	const acquireTimeoutMs = options.acquireTimeout === undefined
-		? undefined
-		: Math.max(0, Duration.to.milliseconds(options.acquireTimeout));
+	const idleTimeoutMs = toOptionalTimerMs(
+		options.idleTimeout === undefined ? undefined : Duration.to.milliseconds(options.idleTimeout),
+	);
+	const maxLifetimeMs = toOptionalTimerMs(
+		options.maxLifetime === undefined ? undefined : Duration.to.milliseconds(options.maxLifetime),
+	);
+	const acquireTimeoutMs = toOptionalTimerMs(
+		options.acquireTimeout === undefined ? undefined : Duration.to.milliseconds(options.acquireTimeout),
+	);
 
 	let isClosed = false;
 	let inUse = 0;

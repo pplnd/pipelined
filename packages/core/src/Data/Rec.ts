@@ -17,15 +17,38 @@ type NonEmptyRecord<A, K extends string = string> = Brand<
 	InternalNonEmpty<"Rec">,
 	string extends K ? Readonly<Partial<Record<string, A>>> : Readonly<Record<K, A>>
 >;
-// A non-empty record with an open key type enumerates its own keys, so a value is never absent.
-type NonEmptyValue<T> = string extends RecKey<T> ? NonNullable<RecordValue<T>> : RecordValue<T>;
+// A present key may hold an explicit undefined, so values and entries preserve the possibility
+// whenever the record's value type allows it.
+type NonEmptyValue<T> = RecordValue<T>;
+type NonEmptyBrand = Brand<InternalNonEmpty<"Rec">, object>;
+type NonEmptyPayload<T> = T extends NonEmptyRecord<infer A, any> ? A : never;
+type NonEmptyMapped<T, B> = T extends NonEmptyRecord<any, infer K> ? NonEmptyRecord<B, K> : never;
+// The payload union collects the value type of every branch, so the check requires all branches
+// to fit the callback's input instead of letting one conforming branch hide the others.
+type NonEmptyGuard<T, A> = unknown extends NonEmptyPayload<T> ? unknown
+	: [NonEmptyPayload<T>] extends [A] ? unknown : never;
+// A stored operation with no record in hand stays generic over the record; a record supplied by
+// the pipeline supplies R and the value type A through the contextual overload.
+type NonEmptyGenericMapOperation<A, B> = <T extends NonEmptyBrand>(
+	record: T & NonEmptyGuard<T, A>,
+) => NonEmptyMapped<T, B>;
+type NonEmptyMapOperation<R extends NonEmptyBrand, A, B> = [R] extends [never] ? NonEmptyGenericMapOperation<A, B>
+	: {
+		<T extends NonEmptyBrand>(record: T & NonEmptyGuard<T, A>): NonEmptyMapped<T, B>;
+		(record: R & NonEmptyGuard<R, A>): NonEmptyMapped<R, B>;
+	};
 
-// Generated dictionaries distinguish a missing key from an entry containing undefined.
-// A symbol index is erased by object spread with additional fields and can be named in .d.ts output.
+// Generated dictionaries carry a present-entry marker on a symbol index so a value stored with
+// `undefined` stays distinguishable from an absent key. The symbol index also admits values of the
+// record's value type so an ordinary record with a symbol property satisfies the type, and it is
+// optional because an arbitrary symbol lookup is absent on every record.
 type Entry<A> = { readonly present: A; };
+type IsSparse<T> = T extends unknown
+	? symbol extends keyof T ? [Extract<T[symbol], Entry<unknown>>] extends [never] ? false : true : false
+	: never;
 type EntriesOf<T extends object, A> = T & (RecordValue<T> extends A ? unknown : never);
 type MappedRecord<T, B> = T extends unknown
-	? symbol extends keyof T ? Rec.Sparse<B, RecKey<T> & string>
+	? IsSparse<T> extends true ? Rec.Sparse<B, RecKey<T> & string>
 	: string extends keyof T ? Rec.Sparse<B>
 	: { readonly [K in keyof T as K extends string | number ? `${K}` : never]: B; }
 	: never;
@@ -44,32 +67,56 @@ type RecKey<T> = T extends unknown ? keyof T & (string | number) : never;
 type KnownFields<T> = { [P in keyof T as {} extends Record<P, unknown> ? never : P]: T[P]; };
 type StringFields<T> = { [P in keyof T as P extends string | number ? `${P}` : never]: T[P]; };
 type Named<T> = StringFields<KnownFields<T>>;
-type Present<T> = symbol extends keyof T ? T[symbol] extends Entry<infer V> ? V : T[RecKey<T>] : T[RecKey<T>];
+type Present<T> = symbol extends keyof T
+	? [Extract<T[symbol], Entry<unknown>>] extends [never] ? T[RecKey<T>]
+	: Extract<T[symbol], Entry<unknown>> extends Entry<infer V> ? V
+	: T[RecKey<T>]
+	: T[RecKey<T>];
 type RecordValue<T> = T extends unknown ? Present<T> : never;
 type Lookup<T, K extends string> = T extends unknown
 	? symbol extends keyof T ? Present<T> : K extends keyof StringFields<T> ? StringFields<T>[K] : never
 	: never;
-type LookupValue<T, K extends string> = K extends `${RecKey<T>}` ? Lookup<T, K> : RecordValue<T>;
+// A literal key absent from a closed record can only miss; an arbitrary string key keeps the value
+// union because the record cannot prove membership.
+type LookupValue<T, K extends string> = string extends K ? RecordValue<T>
+	: K extends `${RecKey<T>}` ? Lookup<T, K> : never;
 
 type Selection<T, K extends string> = T extends unknown
-	? symbol extends keyof T ? Rec.Sparse<RecordValue<T>, K>
+	? IsSparse<T> extends true ? Rec.Sparse<RecordValue<T>, K>
 	: Simplify<
 		& Pick<Named<T>, K & keyof Named<T>>
 		& Partial<Pick<StringFields<T>, Exclude<K, keyof Named<T>> & keyof StringFields<T>>>
 	>
 	: never;
-type Omitted<T, K extends string> = T extends unknown
-	? symbol extends keyof T ? Rec.Sparse<RecordValue<T>, Exclude<RecKey<T> & string, K>>
+type IsUnion<T, All = T> = T extends unknown ? [All] extends [T] ? false : true : never;
+type IsSingleKey<K extends string> = string extends K ? false : true extends IsUnion<K> ? false : true;
+// A key named by a literal argument position is always omitted; a union argument chooses one of
+// its members at runtime and a dynamic key list can name any key, so those keys stay possible
+// instead of being deleted.
+type DefiniteOmitted<Keys extends readonly string[]> = Keys extends
+	readonly [infer Head extends string, ...infer Rest extends readonly string[]]
+	? (IsSingleKey<Head> extends true ? Head | DefiniteOmitted<Rest> : DefiniteOmitted<Rest>)
+	: Keys extends readonly [] ? never
+	: never;
+type Omitted<T, Keys extends readonly string[]> = T extends unknown
+	? IsSparse<T> extends true ? Rec.Sparse<RecordValue<T>, Exclude<RecKey<T> & string, DefiniteOmitted<Keys>>>
 	: Simplify<
 		& {
 			[
-				P in keyof T as P extends string | number ? {} extends Record<P, unknown> ? never : `${P}` extends K ? never : P
+				P in keyof T as P extends string | number ? string extends Keys[number] ? never
+					: {} extends Record<P, unknown> ? never
+					: `${P}` extends `${Keys[number]}` ? never
+					: P
 					: never
 			]: T[P];
 		}
 		& {
 			[
-				P in keyof T as P extends string | number ? {} extends Record<P, unknown> ? P : never : never
+				P in keyof T as P extends string | number
+					? `${P}` extends DefiniteOmitted<Keys> ? never
+					: {} extends Record<P, unknown> ? P : `${P}` extends `${Keys[number]}` ? P
+					: never
+					: never
 			]?: T[P];
 		}
 	>
@@ -80,7 +127,13 @@ type Picked<T, Keys extends readonly string[], Selected extends string = never> 
 	: number extends Keys["length"] ? Partial<Selection<T, Keys[number]>>
 	: Selection<T, Selected>;
 type Singleton<A, K extends string> = K extends unknown ? NonEmptyRecord<A, K> : never;
-type FieldAt<T, Key extends string> = T extends object ? string extends Key ? RecordValue<T> : Lookup<T, Key> : never;
+// A path key names a string key or a numeric property such as `2026`, whose JS property name is
+// the string `"2026"`. The candidate union normalizes both while distributing over record union
+// branches, so a branch that lacks the key contributes nothing.
+type NumericName<K extends string> = K extends `${infer N extends number}` ? `${N}` extends K ? N : K : K;
+type FieldAt<T, Key extends string> = string extends Key ? (T extends object ? RecordValue<T> : never)
+	: T extends object ? T[(Key | NumericName<Key>) & keyof T]
+	: never;
 // The changed path is rebuilt from the callback's return type; every other field keeps its type.
 // A parent that does not exist in the input is created, so its subtree starts from an empty record.
 type Updated<T, Path extends readonly string[], Out> = [T] extends [never]
@@ -101,6 +154,33 @@ type PathValue<T, Path extends readonly string[]> = Path extends
 	readonly [infer Head extends string, ...infer Rest extends string[]] ? PathValue<FieldAt<T, Head>, Rest>
 	: Path extends readonly [] ? T
 	: unknown;
+// The leaf type a record can deliver to the callback: a union branch that lacks the key (or holds
+// only undefined for it) creates the path instead of delivering a value, so it contributes nothing.
+type GuardLeaf<T, Path extends readonly string[]> = T extends unknown
+	? [NonNullable<PathValue<T, Path>>] extends [never] ? never : PathValue<T, Path>
+	: never;
+// A leaf that can hold a value the callback's annotation does not admit is rejected with a marker
+// naming the record's leaf type and the callback's type, instead of collapsing to `never`.
+type UpdateGuard<T, Path extends readonly string[], Leaf> = [Leaf] extends [never] ? unknown
+	: [GuardLeaf<T, Path>] extends [Leaf] ? unknown
+	: { readonly __updateInLeafMismatch: { readonly recordLeaf: GuardLeaf<T, Path>; readonly callbackLeaf: Leaf; }; };
+type UpdateContext<R extends object, Path extends readonly [string, ...string[]], Leaf> =
+	& R
+	& UpdateGuard<R, Path, Leaf>;
+// A record is admissible when its leaf at the path fits the transform's input. The shape half
+// checks that through assignability for a generic record constrained by the path, and the context
+// half checks it for a record supplied by the pipeline, so a stored operation stays assignable to
+// a pipeline step while a generic wrapper keeps the input record's own fields on the result.
+type ShapeLeaf<Leaf> = [unknown] extends [Leaf] ? unknown : [Leaf] extends [never] ? unknown : Leaf;
+type UpdateShape<T, Path extends readonly string[], Leaf> = Path extends
+	readonly [infer Head extends string, ...infer Rest extends string[]]
+	? {} extends Pick<T, Head & keyof T>
+		? { [K in Head & keyof T]?: Rest extends readonly [] ? ShapeLeaf<Leaf> : UpdateShape<FieldAt<T, Head>, Rest, Leaf>; }
+	: { [K in Head & keyof T]: Rest extends readonly [] ? ShapeLeaf<Leaf> : UpdateShape<FieldAt<T, Head>, Rest, Leaf>; }
+	: unknown;
+type UpdateOperation<R extends object, Path extends readonly [string, ...string[]], Leaf, Out> = <T extends object>(
+	record: T & (UpdateShape<T, Path, Leaf> | UpdateContext<R, Path, Leaf>) & UpdateGuard<T, Path, Leaf>,
+) => Updated<T, Path, Out>;
 type MaybeValue<T> = T extends CoreMaybe.Some<infer A> ? A : never;
 type ResultValue<T> = T extends CoreResult.Ok<infer A> ? A : never;
 type ResultError<T> = T extends CoreResult.Err<infer E> ? E : never;
@@ -587,7 +667,9 @@ const pick =
 
 /**
  * Omits matching string and numeric keys. Only enumerable string properties are copied. A key from
- * an index signature stays optional because the key is not guaranteed to be present.
+ * an index signature stays optional because the key is not guaranteed to be present. A key chosen
+ * at runtime from a union of names, or a dynamic key list, stays optional on the result rather than
+ * being removed, because another call may keep it.
  *
  * @see {@link pick} for retaining only specific keys from a record.
  *
@@ -596,18 +678,19 @@ const pick =
  * pipe({ a: 1, b: 2, c: 3 }, Rec.omit("b")); // { a: 1, c: 3 }
  * ```
  */
-const omit = <K extends string>(...omittedKeys: readonly K[]) => <A extends object>(record: A): Omitted<A, K> => {
-	const omitSet = new Set<string>(omittedKeys);
-	const result = {} as Record<string, unknown>;
-	const recKeys = Object.keys(record);
-	for (let i = 0; i < recKeys.length; i++) {
-		const key = recKeys[i];
-		if (!omitSet.has(key)) {
-			_setKey(result, key, (record as Record<string, unknown>)[key]);
+const omit =
+	<const Keys extends readonly string[]>(...omittedKeys: Keys) => <A extends object>(record: A): Omitted<A, Keys> => {
+		const omitSet = new Set<string>(omittedKeys);
+		const result = {} as Record<string, unknown>;
+		const recKeys = Object.keys(record);
+		for (let i = 0; i < recKeys.length; i++) {
+			const key = recKeys[i];
+			if (!omitSet.has(key)) {
+				_setKey(result, key, (record as Record<string, unknown>)[key]);
+			}
 		}
-	}
-	return result as Omitted<A, K>;
-};
+		return result as Omitted<A, Keys>;
+	};
 
 /**
  * Merges two records. Values from the second record take precedence. A dynamic overlay keeps base
@@ -800,37 +883,41 @@ const mapEntries =
 /**
  * Immutably updates a nested value. The callback receives None for a missing path and Some for an
  * own leaf, even if its value is undefined. Missing intermediate objects are created. The result
- * keeps every unaffected field and types the changed path from the callback's return value.
+ * keeps every unaffected field and types the changed path from the callback's return value. An
+ * inline call inside `pipe` infers the callback's `Maybe` payload from the record's leaf, and a
+ * reusable operation (`const trim = Rec.updateIn(["contact", "name"], ...)`) works both called
+ * directly and passed to `pipe`. A callback that ignores its argument (`() => "anon"`) infers the
+ * leaf type from the record itself. An optional leaf includes undefined because a present
+ * `undefined` value arrives as `Some(undefined)`.
  *
  * @example
  * ```ts
  * pipe(
  *   { user: { profile: { age: 30 } } },
- *   Rec.updateIn(["user", "profile", "age"], (age: Maybe<number>) => Maybe.getOrElse(() => 0)(age) + 1)
+ *   Rec.updateIn(["user", "profile", "age"], (age) => Maybe.getOrElse(() => 0)(age) + 1)
  * ); // { user: { profile: { age: 31 } } }
  * ```
  */
-const updateIn =
-	<T, const Path extends readonly [string, ...string[]], Out>(path: Path, transform: (value: CoreMaybe<T>) => Out) =>
-	<R extends object>(
-		record:
-			& R
-			& ([PathValue<R, Path>] extends [T] ? unknown : never),
-	): Updated<R, Path, Out> => {
-		const updateNode = (obj: unknown, pathKeys: readonly string[]): unknown => {
-			const [head, ...tail] = pathKeys;
-			const current = (obj && typeof obj === "object" ? obj : {}) as Record<string, unknown>;
-			const result = (Array.isArray(current) ? current.slice() : { ...current }) as Record<string, unknown>;
-			const present = Object.hasOwn(current, head);
-			if (tail.length === 0) {
-				_setKey(result, head, transform(present ? CoreMaybe.make.some(current[head] as T) : CoreMaybe.make.none()));
-				return result;
-			}
-			_setKey(result, head, updateNode(present ? current[head] : undefined, tail));
+const updateIn = <
+	const Path extends readonly [string, ...string[]],
+	Out,
+	R extends object = never,
+	Leaf = PathValue<R, Path>,
+>(path: Path, transform: (value: CoreMaybe<Leaf>) => Out): UpdateOperation<R, Path, Leaf, Out> => {
+	const updateNode = (obj: unknown, pathKeys: readonly string[]): unknown => {
+		const [head, ...tail] = pathKeys;
+		const current = (obj && typeof obj === "object" ? obj : {}) as Record<string, unknown>;
+		const result = (Array.isArray(current) ? current.slice() : { ...current }) as Record<string, unknown>;
+		const present = Object.hasOwn(current, head);
+		if (tail.length === 0) {
+			_setKey(result, head, transform(present ? CoreMaybe.make.some(current[head] as Leaf) : CoreMaybe.make.none()));
 			return result;
-		};
-		return updateNode(record, path) as Updated<R, Path, Out>;
+		}
+		_setKey(result, head, updateNode(present ? current[head] : undefined, tail));
+		return result;
 	};
+	return ((record: object) => updateNode(record, path)) as unknown as UpdateOperation<R, Path, Leaf, Out>;
+};
 
 const RecTo = {
 	/**
@@ -842,7 +929,7 @@ const RecTo = {
 	 * ```
 	 */
 	Dict: <T extends object>(record: T): ReadonlyMap<`${RecKey<T>}`, RecordValue<T>> =>
-		Dict.from.record<`${RecKey<T>}`, RecordValue<T>>(record as Record<`${RecKey<T>}`, RecordValue<T>>),
+		Dict.from.record(record) as unknown as ReadonlyMap<`${RecKey<T>}`, RecordValue<T>>,
 };
 
 const RecNonEmpty = {
@@ -925,18 +1012,24 @@ const RecNonEmpty = {
 
 	/**
 	 * Transforms each value of a non-empty record, preserving non-emptiness. A literal key stays
-	 * required on the result.
+	 * required on the result, and a choice of keys keeps each possible shape. A reusable operation
+	 * works both called directly and passed to `pipe`, and a callback that ignores its argument
+	 * infers the record's value type from the record.
 	 *
 	 * @example
 	 * ```ts
 	 * pipe(Rec.NonEmpty.singleton("a", 1), Rec.NonEmpty.map(n => n * 2)); // { a: 2 }
 	 * ```
 	 */
-	map: <A, B>(transform: (value: A) => B) => <K extends string>(record: NonEmptyRecord<A, K>): NonEmptyRecord<B, K> =>
-		mapValues(transform)(record) as unknown as NonEmptyRecord<B, K>,
+	map: <B, R extends NonEmptyBrand = never, A = [R] extends [never] ? unknown : NonEmptyPayload<R>>(
+		transform: (value: A) => B,
+	): NonEmptyMapOperation<R, A, B> =>
+		((record: object) => mapValues(transform)(record)) as unknown as NonEmptyMapOperation<R, A, B>,
 
 	/**
-	 * Transforms each value of a non-empty record with key access, preserving non-emptiness.
+	 * Transforms each value of a non-empty record with key access, preserving non-emptiness. A
+	 * literal key stays required on the result, and a choice of keys keeps each possible shape. A
+	 * reusable operation works both called directly and passed to `pipe`.
 	 *
 	 * @example
 	 * ```ts
@@ -944,10 +1037,10 @@ const RecNonEmpty = {
 	 * // { a: "a:1" }
 	 * ```
 	 */
-	mapWithKey:
-		<A, B>(transform: (key: string, value: A) => B) =>
-		<K extends string>(record: NonEmptyRecord<A, K>): NonEmptyRecord<B, K> =>
-			mapKeyValues(transform)(record) as unknown as NonEmptyRecord<B, K>,
+	mapWithKey: <B, R extends NonEmptyBrand = never, A = [R] extends [never] ? unknown : NonEmptyPayload<R>>(
+		transform: (key: string, value: A) => B,
+	): NonEmptyMapOperation<R, A, B> =>
+		((record: object) => mapKeyValues(transform)(record)) as unknown as NonEmptyMapOperation<R, A, B>,
 };
 
 // =============================================================================
@@ -994,9 +1087,11 @@ export namespace Rec {
 	/**
 	 * A native record with dynamic keys. Only entries that exist have a value of type A: a direct
 	 * read yields `A | undefined`, and `Rec.lookup` separates an absent key from a present `undefined`.
+	 * A symbol read yields the present-entry carrier, a value of type A, or `undefined`; it never
+	 * promises a present entry.
 	 */
 	export type Sparse<A, K extends string = string> = Readonly<Partial<Record<K, A>>> & {
-		readonly [key: symbol]: Entry<A>;
+		readonly [key: symbol]: Entry<A> | A | undefined;
 	};
 	/** A non-empty record: at least one key is present. */
 	export type NonEmpty<A, K extends string = string> = NonEmptyRecord<A, K>;

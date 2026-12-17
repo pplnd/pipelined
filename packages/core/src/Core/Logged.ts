@@ -28,6 +28,8 @@ import type { Pair } from "./Pair.ts";
  */
 export type Logged<L, A> = WithValue<A> & WithLog<L>;
 
+type FreshKeyGuard<K extends string, A> = [FreshKey<K, A>] extends [never] ? never : unknown;
+
 const makeEntry = <L>(logEntry: L): Logged<L, undefined> => ({ value: undefined, log: [logEntry] });
 
 const mapLogged = <A, B>(transform: (value: A) => B) => <L = never>(logged: Logged<L, A>): Logged<L, B> => ({
@@ -222,6 +224,9 @@ export const Logged = {
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
 	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
 	 * may already exist on the accumulator.
+	 * The returned function infers the log channel and accumulator types from the Logged value it
+	 * receives, so a step defined once can be reused across pipelines and applied directly;
+	 * annotate the transform's accumulator parameter when it reads existing fields outside `pipe`.
 	 *
 	 * @see {@link Logged.assignTo} to initiate the accumulator object.
 	 * @example
@@ -234,10 +239,12 @@ export const Logged = {
 	 */
 	assign:
 		<K extends string, L2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Logged<L2, B>) =>
-		<L1 = never>(logged: Logged<L1, A>): Logged<L1 | L2, A & AssignedField<K, B>> => {
+		<L1 = never, A2 extends object = A>(
+			logged: Logged<L1, A> & Logged<L1, A2> & FreshKeyGuard<K, A2>,
+		): Logged<L1 | L2, A2 & AssignedField<K, B>> => {
 			const next = transform(logged.value);
 			return {
-				value: { ...(logged.value as Record<string, unknown>), [key]: next.value } as A & AssignedField<K, B>,
+				value: { ...(logged.value as Record<string, unknown>), [key]: next.value } as A2 & AssignedField<K, B>,
 				log: [...logged.log, ...next.log],
 			};
 		},

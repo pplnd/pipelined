@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { AssignedField, Awaitable, FreshKey, TaskValue, Thenable } from "../internal/InternalTypes";
+import type { AssignedField, Awaitable, FreshKey, NonEmptyArr, TaskValue, Thenable } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { scheduleTimer } from "../internal/timers.ts";
 import { waitForDelay } from "../internal/waitForDelay.ts";
@@ -101,11 +101,10 @@ const getMs = (duration: Duration): number => Duration.to.milliseconds(duration)
 const makeTask = <A>(value: A): Task<Awaited<A>> => () => Deferred.from.Promise(globalThis.Promise.resolve(value));
 const syncTask = <A>(fn: () => A): Task<Awaited<A>> => () => Deferred.from.Promise(globalThis.Promise.resolve(fn()));
 
-const raceTask = (<T extends readonly Task<unknown>[]>(tasks: readonly [...T]): Task<unknown> => {
+type NonEmptyTasks = readonly [Task<unknown>, ...Task<unknown>[]];
+
+const raceTask = (<T extends NonEmptyTasks>(tasks: readonly [...T]): Task<unknown> => {
 	const len = tasks.length;
-	if (len === 0) {
-		return () => Deferred.from.Promise(new Promise(() => {}));
-	}
 	return fromPromise((outerSignal) => {
 		const controllers = new Array<AbortController>(len);
 		for (let i = 0; i < len; i++) {
@@ -146,8 +145,8 @@ const raceTask = (<T extends readonly Task<unknown>[]>(tasks: readonly [...T]): 
 		return Promise.race(promises);
 	});
 }) as
-	& (<T extends readonly Task<unknown>[]>(tasks: readonly [...T]) => Task<TaskValue<T[number]>>)
-	& (<A = never>(tasks: readonly Task<A>[]) => Task<A>);
+	& (<T extends NonEmptyTasks>(tasks: readonly [...T]) => Task<TaskValue<T[number]>>)
+	& (<A = never>(tasks: NonEmptyArr<Task<A>>) => Task<A>);
 
 export const Task = {
 	/**
@@ -216,8 +215,10 @@ export const Task = {
 	 * )(); // Deferred<10>
 	 * ```
 	 */
-	map: <A, B>(transform: (value: A) => B) => (task: Task<A>): Task<Awaited<B>> =>
-		fromPromise((signal) => toPromise(task, signal).then(transform)),
+	map:
+		<A, B, S extends Task<unknown> = Task<unknown>>(transform: (value: A & TaskValue<S>) => B) =>
+		(task: S & Task<NoInfer<A & TaskValue<S>>>): Task<Awaited<B>> =>
+			fromPromise((signal) => toPromise(task as Task<A & TaskValue<S>>, signal).then(transform)),
 
 	/**
 	 * Chains Task computations. Passes the resolved value of the first Task to transform.
@@ -236,10 +237,12 @@ export const Task = {
 	 * )(); // Deferred<Preferences>
 	 * ```
 	 */
-	chain: <A, T extends Task<unknown>>(transform: (value: A) => T) => (task: Task<A>): Task<TaskValue<T>> =>
-		fromPromise<TaskValue<T>>((signal) =>
-			toPromise(task, signal).then((a) => toPromise(transform(a) as Task<TaskValue<T>>, signal))
-		),
+	chain:
+		<A, T extends Task<unknown>, S extends Task<unknown> = Task<unknown>>(transform: (value: A & TaskValue<S>) => T) =>
+		(task: S & Task<NoInfer<A & TaskValue<S>>>): Task<TaskValue<T>> =>
+			fromPromise<TaskValue<T>>((signal) =>
+				toPromise(task as Task<A & TaskValue<S>>, signal).then((a) => toPromise(transform(a) as Task<TaskValue<T>>, signal))
+			),
 
 	/**
 	 * Applies a function wrapped in a Task to a value wrapped in a Task.
@@ -275,13 +278,15 @@ export const Task = {
 	 * );
 	 * ```
 	 */
-	tap: <A>(sideEffect: (value: A) => void) => (task: Task<A>): Task<A> =>
-		fromPassThrough((signal) =>
-			toPromise(task, signal).then((a) => {
-				sideEffect(a);
-				return a;
-			})
-		),
+	tap:
+		<A, S extends Task<unknown> = Task<unknown>>(sideEffect: (value: A & TaskValue<S>) => void) =>
+		(task: S & Task<NoInfer<A & TaskValue<S>>>): Task<A & TaskValue<S>> =>
+			fromPassThrough((signal) =>
+				toPromise(task as Task<A & TaskValue<S>>, signal).then((a) => {
+					sideEffect(a);
+					return a;
+				})
+			),
 
 	/**
 	 * Runs multiple Tasks in parallel and collects their results.
@@ -446,6 +451,9 @@ export const Task = {
 	 * Resolves with the value of the first Task to complete. All Tasks start
 	 * immediately. When one resolves, the other tasks are cancelled (aborted)
 	 * downstream.
+	 *
+	 * Requires at least one task: an empty race has no value to settle with. Narrow a dynamic
+	 * list with a non-empty guard before passing it.
 	 *
 	 * @example
 	 * ```ts

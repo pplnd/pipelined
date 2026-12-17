@@ -181,16 +181,51 @@ test("constant: forwards an optional budget onto the policy", () => {
 	expect(policy.budget).toStrictEqual(Duration.seconds(2));
 });
 
-test("exponential: normalizes NaN durations instead of leaking zero or MAX_TIMER", () => {
-	const withNaNMax = RetryPolicy.exponential({
-		attempts: 2,
-		initial: Duration.milliseconds(100),
-		maxDelay: Duration.milliseconds(Number.NaN),
-	});
+test("constant: normalizes non-finite and negative delays consistently", () => {
+	const delayOf = (delay: Duration): number =>
+		Duration.to.milliseconds(RetryPolicy.constant({ attempts: 2, delay }).getDelay(1));
 
-	expect(Duration.to.milliseconds(withNaNMax.getDelay(1))).toBe(100);
+	expect(delayOf(Duration.milliseconds(Number.NaN))).toBe(0);
+	expect(delayOf(Duration.milliseconds(Number.NEGATIVE_INFINITY))).toBe(0);
+	expect(delayOf(Duration.milliseconds(-5))).toBe(0);
+	expect(delayOf(Duration.milliseconds(0))).toBe(0);
+	expect(delayOf(Duration.milliseconds(Number.POSITIVE_INFINITY))).toBe(Number.POSITIVE_INFINITY);
+});
 
-	const withNaNInitial = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(Number.NaN) });
+test("exponential: normalizes non-finite initial and maxDelay values", () => {
+	const initialOf = (initial: Duration): number =>
+		Duration.to.milliseconds(RetryPolicy.exponential({ attempts: 2, initial }).getDelay(1));
 
-	expect(Duration.to.milliseconds(withNaNInitial.getDelay(1))).toBe(0);
+	expect(initialOf(Duration.milliseconds(Number.NaN))).toBe(0);
+	expect(initialOf(Duration.milliseconds(Number.NEGATIVE_INFINITY))).toBe(0);
+	expect(initialOf(Duration.milliseconds(-5))).toBe(0);
+	expect(initialOf(Duration.milliseconds(0))).toBe(0);
+	expect(initialOf(Duration.milliseconds(Number.POSITIVE_INFINITY))).toBe(Number.POSITIVE_INFINITY);
+
+	const maxDelayOf = (maxDelay: Duration, attempt = 10): number =>
+		Duration.to.milliseconds(
+			RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), factor: 2, maxDelay }).getDelay(attempt),
+		);
+
+	expect(maxDelayOf(Duration.milliseconds(Number.NaN))).toBe(0);
+	expect(maxDelayOf(Duration.milliseconds(Number.NEGATIVE_INFINITY))).toBe(0);
+	expect(maxDelayOf(Duration.milliseconds(-5))).toBe(0);
+	expect(maxDelayOf(Duration.milliseconds(0))).toBe(0);
+	expect(maxDelayOf(Duration.milliseconds(Number.POSITIVE_INFINITY))).toBe(51_200);
+});
+
+test("exponential: normalizes non-finite factor values to the default and clamps negative factors to zero", () => {
+	for (const factor of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+		const policy = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), factor });
+
+		expect(Duration.to.milliseconds(policy.getDelay(2))).toBe(200);
+	}
+
+	const negative = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), factor: -3 });
+
+	expect(Duration.to.milliseconds(negative.getDelay(2))).toBe(0);
+
+	const zero = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), factor: 0 });
+
+	expect(Duration.to.milliseconds(zero.getDelay(2))).toBe(0);
 });

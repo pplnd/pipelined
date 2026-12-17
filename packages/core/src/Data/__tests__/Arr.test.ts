@@ -319,6 +319,24 @@ test("uniq: preserves order of first occurrences", () => {
 	expect(result).toStrictEqual([3, 1, 2]);
 });
 
+test("uniq: collapses NaN duplicates and treats 0 and -0 as equal", () => {
+	const result = Arr.uniq([NaN, NaN, 0, -0]);
+	const negativeZero = Arr.uniq([-0, 0]);
+
+	expect(result).toHaveLength(2);
+	expect(Number.isNaN(result[0])).toBe(true);
+	expect(Object.is(result[1], 0)).toBe(true);
+	expect(negativeZero).toHaveLength(1);
+	expect(Object.is(negativeZero[0], 0)).toBe(true);
+});
+
+test("uniqBy: compares keys with SameValueZero", () => {
+	const items = [{ key: NaN, id: 1 }, { key: NaN, id: 2 }, { key: 0, id: 3 }, { key: -0, id: 4 }];
+	const result = pipe(items, Arr.uniqBy((item) => item.key));
+
+	expect(result.map((item) => item.id)).toStrictEqual([1, 3]);
+});
+
 test("uniqBy: removes duplicates by key function", () => {
 	const items = [{ id: 1, name: "a" }, { id: 1, name: "b" }, { id: 2, name: "c" }];
 	const result = pipe(items, Arr.uniqBy((x) => x.id));
@@ -1620,6 +1638,19 @@ test("unfold: generates array from seed until None", () => {
 test("size: returns size of array", () => {
 	expect(Arr.size([1, 2])).toBe(2);
 	expect(Arr.size([])).toBe(0);
+});
+
+test("is: sparse arrays with a missing endpoint fail both guards", () => {
+	const holeFirst = new Array<number>(2);
+	holeFirst[1] = 9;
+	const holeLast = new Array<number>(2);
+	holeLast[0] = 1;
+	const allHoles = new Array<number>(2);
+
+	for (const sparse of [holeFirst, holeLast, allHoles]) {
+		expect(Arr.is.empty(sparse)).toBe(false);
+		expect(Arr.is.nonEmpty(sparse)).toBe(false);
+	}
 });
 
 test("is: distinguishes empty and non-empty arrays", () => {

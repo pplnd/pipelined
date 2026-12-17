@@ -31,13 +31,18 @@ export type KeysOfUnion<T> = T extends unknown ? keyof T : never;
  * Re-widens the readonly tuple shape that `const` inference synthesizes from an inline array
  * literal, so a caller can still pass a mutable list to a consumer that requires one.
  *
- * A caller-supplied readonly array keeps its type: only the synthesized tuple is widened, so a
- * genuinely readonly value still cannot reach a consumer that mutates it. Object literals keep
- * their discriminant literals.
+ * Every tuple type is widened, including a caller-supplied readonly tuple, because the type
+ * system cannot distinguish a synthesized literal tuple from a declared readonly one. A
+ * non-tuple readonly array keeps its type, and object literals keep their discriminant literals.
+ * Callers who need tuple immutability must pass a non-tuple readonly array or an explicit type
+ * argument.
  */
 export type WidenConstInput<T> = T extends readonly [infer Head, ...infer Tail]
 	? [WidenConstInput<Head>, ...WidenConstInput<Tail>]
 	: T extends readonly (infer _Element)[] ? T
+	: T extends string | number | boolean | bigint | symbol | null | undefined ? T
+	: T extends (...args: any[]) => any ? T
+	: T extends Date | Map<any, any> | Set<any> | RegExp | Promise<unknown> | WeakMap<any, any> | WeakSet<any> ? T
 	: T extends object ? { readonly [K in keyof T]: WidenConstInput<T[K]>; }
 	: T;
 
@@ -72,12 +77,63 @@ export type WidenedReturn<First, Second> = [First] extends [Second] ? Second
 	: [Second] extends [First] ? First : First | Second;
 
 /**
- * Extracts the union of handler return types from a match cases object.
- *
- * Shared-`B` match signatures reconcile related handler returns into one type; the mapped-union
- * fallback overloads use this extractor to widen unrelated handler returns to their union.
+ * Widens a primitive literal to its base type while keeping a branded primitive intact: a branded
+ * value carries a property the base primitive does not, so it is an existing value shape rather
+ * than a synthesized literal.
  */
-export type MatchHandlerReturn<Cases> = Cases[keyof Cases] extends (...args: any[]) => infer R ? R : never;
+type WidenPrimitive<T, Base> = Exclude<keyof T, keyof Base> extends never ? Base : T;
+
+/**
+ * Normalizes the properties of an object-literal handler return: nested fixed-length readonly
+ * tuples become mutable tuples, nested objects are normalized recursively, and property literals
+ * (including discriminants), branded primitives, functions, and built-ins are preserved.
+ */
+type WidenHandlerPropertyDeep<T> = T extends string | number | boolean | bigint | symbol ? T
+	: T extends (...args: any[]) => any ? T
+	: T extends Date | Map<any, any> | Set<any> | RegExp | Promise<unknown> | WeakMap<any, any> | WeakSet<any> ? T
+	: T extends readonly (infer Element)[]
+		? number extends T["length"] ? T : { -readonly [I in keyof T]: WidenHandlerElement<Element>; }
+	: T extends object ? { [K in keyof T]: WidenHandlerProperty<T[K]>; }
+	: T;
+
+/**
+ * A widened tuple element is kept only when it stays assignable to the original, so a literal
+ * element keeps its literal — the same literal-preservation rule nested discriminants follow —
+ * while an element inferred from a value widens to its base type.
+ */
+type WidenHandlerElement<T> = [WidenHandlerReturn<T>] extends [T] ? WidenHandlerReturn<T> : T;
+
+/**
+ * A conditional over an unresolved generic defers and is assignable to nothing, so an unguarded
+ * property mapping breaks module-typed handler returns such as `RemoteData.make.success(value)`
+ * (the property becomes a deferred conditional instead of the generic). The guard falls back to
+ * an intersection with the original property exactly when the widened shape is not assignable to
+ * it: every concrete shape widens cleanly, and only a deferred generic keeps its assignability.
+ */
+type WidenHandlerProperty<T> = [WidenHandlerPropertyDeep<T>] extends [T] ? WidenHandlerPropertyDeep<T>
+	: WidenHandlerPropertyDeep<T> & T;
+
+/**
+ * Normalizes a handler return inferred through a `const` type parameter: a fixed-length readonly
+ * tuple becomes a mutable array of normalized elements and a top-level primitive literal widens
+ * to its base type, while object literals keep their property literals, including discriminants,
+ * their nested arrays widen, and a branded primitive keeps its brand. A variadic readonly tuple
+ * is an existing value shape, such as `NonEmptyArr`, and stays as-is.
+ */
+export type WidenHandlerReturn<T> = T extends string ? WidenPrimitive<T, string>
+	: T extends number ? WidenPrimitive<T, number>
+	: T extends boolean ? WidenPrimitive<T, boolean>
+	: T extends readonly (infer Element)[] ? number extends T["length"] ? T : WidenHandlerReturn<Element>[]
+	: T extends (...args: any[]) => any ? T
+	: T extends Date | Map<any, any> | Set<any> | RegExp | Promise<unknown> | WeakMap<any, any> | WeakSet<any> ? T
+	// Reconstructing the public surface of an existing nominal instance (a class with a private
+	// field) drops its private members, so the mapped shape is no longer assignable back to `T`;
+	// falling back to the original type preserves the declared instance type. The mapped type is
+	// written inline in both branches so no internal alias name surfaces in hovers or diagnostics.
+	: T extends object
+		? ([{ [K in keyof T]: WidenHandlerProperty<T[K]>; }] extends [T] ? { [K in keyof T]: WidenHandlerProperty<T[K]>; }
+			: T)
+	: T;
 
 export type WithKind<K extends string> = { readonly kind: K; };
 
@@ -116,3 +172,40 @@ export type WithCooldown = { readonly cooldown?: Duration; };
 export type WithMinInterval = { readonly minInterval?: Duration; };
 
 export type NonEmpty<T extends string> = `NonEmpty${T}`;
+
+// ---------------------------------------------------------------------------
+// Shared type-level utilities: channel extraction, handler returns, source params
+// ---------------------------------------------------------------------------
+
+/**
+ * Extracts the value payload from a container variant carrying `value` and the given `kind`.
+ */
+export type KindValueOf<T, Kind extends string> = T extends WithKind<Kind> & WithValue<infer V> ? V : never;
+
+/** Extracts the error payload from a container variant carrying `error` and the given `kind`. */
+export type KindErrorOf<T, Kind extends string> = T extends WithKind<Kind> & WithError<infer E> ? E : never;
+
+/** Extracts the error payload from a variant that stores its errors in a non-empty array. */
+export type KindErrorsOf<T, Kind extends string> = T extends WithKind<Kind> & WithErrors<infer E> ? E : never;
+
+/** Extracts an arbitrary field payload from a variant with the given `kind`. */
+export type KindFieldOf<T, Kind extends string, Field extends string> = T extends
+	WithKind<Kind> & Record<Field, infer V> ? V : never;
+
+/**
+ * Combines the handler returns of a match cases object: each handler return is normalized via
+ * `WidenHandlerReturn`, then related returns unify and unrelated returns widen to their union.
+ */
+export type MatchReturn<Handlers extends readonly unknown[]> = Handlers extends readonly [infer First, ...infer Rest]
+	? Rest extends readonly [] ? WidenHandlerReturn<First> : WidenedReturn<WidenHandlerReturn<First>, MatchReturn<Rest>>
+	: never;
+
+/** True when `S` is the unconstrained default source type. */
+export type SourceDefault<S, Source> = [Source] extends [S] ? true : false;
+
+/** Uses the source channel when the source is known, otherwise the fallback. */
+export type SourceValue<S, Source, Channel, Fallback> = SourceDefault<S, Source> extends true ? Fallback : Channel;
+
+/** Uses the source channel when known, otherwise the fallback; never infers from the source channel. */
+export type SourceParam<S, Source, Channel, Fallback> = SourceDefault<S, Source> extends true ? Fallback
+	: NoInfer<Channel>;

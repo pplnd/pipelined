@@ -372,3 +372,46 @@ test("Outcome.match: a cases object missing a handler is rejected", () => {
 		}),
 	).toBeFunction();
 });
+
+test("Outcome.match and matchValue: preserve handler object-literal discriminants and branch fields", () => {
+	const outcome: Batcher.Outcome<string, number, string> = constTruthyBool()
+		? Batcher.Outcome.make.ok(1)
+		: constTruthyBool()
+		? Batcher.Outcome.make.missing("k1")
+		: Batcher.Outcome.make.err("bad");
+
+	const matched = pipe(
+		outcome,
+		Batcher.Outcome.match({
+			ok: (value) => ({ kind: "ready", v: value }),
+			missing: () => ({ kind: "missing" }),
+			err: () => ({ kind: "failed" }),
+		}),
+	);
+
+	expectTypeOf(matched).toEqualTypeOf<
+		{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "missing"; } | { readonly kind: "failed"; }
+	>();
+
+	const direct = Batcher.Outcome.matchValue(outcome, {
+		ok: (value) => ({ kind: "ready", v: value }),
+		missing: () => ({ kind: "missing" }),
+		err: () => ({ kind: "failed" }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "missing"; } | { readonly kind: "failed"; }
+	>();
+
+	if (matched.kind === "ready") {
+		expectTypeOf(matched.v).toEqualTypeOf<number>();
+	} else if (matched.kind === "missing") {
+		expectTypeOf(matched.kind).toEqualTypeOf<"missing">();
+	}
+
+	if (direct.kind === "ready") {
+		expectTypeOf(direct.v).toEqualTypeOf<number>();
+	} else if (direct.kind === "failed") {
+		expectTypeOf(direct.kind).toEqualTypeOf<"failed">();
+	}
+});

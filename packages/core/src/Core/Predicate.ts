@@ -1,4 +1,5 @@
-import { Refinement } from "./Refinement.ts";
+import type { WidenedReturn } from "../internal/InternalTypes";
+import type { Refinement } from "./Refinement.ts";
 
 /**
  * A boolean-valued function over a type `A`.
@@ -33,6 +34,8 @@ const fromRefinement = <A, B extends A>(refinement: Refinement<A, B>): Predicate
 /**
  * Performs declarative conditional branching over `[predicate, handler]` pairs,
  * returning the handler result of the first matching predicate or evaluating the fallback.
+ * Handlers returning unrelated types widen the result to the union of their returns, and a
+ * branch pairing a `Refinement` with its handler narrows the handler's argument to the refined type.
  *
  * @example
  * ```ts
@@ -46,6 +49,45 @@ const fromRefinement = <A, B extends A>(refinement: Refinement<A, B>): Predicate
  * classifyNumber(-5); // "negative"
  * ```
  */
+type MatchInput<P, A> = P extends Refinement<any, infer B> ? B : A;
+type MatchBranch<A, P extends Predicate<A>, R> = readonly [P & Predicate<A>, (value: MatchInput<P, A>) => R];
+
+function match<A, const P1 extends Predicate<A>, R1, R2>(
+	branches: readonly [MatchBranch<A, P1, R1>],
+	fallback: (value: A) => R2,
+): (value: A) => WidenedReturn<R1, R2>;
+function match<A, const P1 extends Predicate<A>, R1, const P2 extends Predicate<A>, R2, R3>(
+	branches: readonly [MatchBranch<A, P1, R1>, MatchBranch<A, P2, R2>],
+	fallback: (value: A) => R3,
+): (value: A) => WidenedReturn<R1, WidenedReturn<R2, R3>>;
+function match<
+	A,
+	const P1 extends Predicate<A>,
+	R1,
+	const P2 extends Predicate<A>,
+	R2,
+	const P3 extends Predicate<A>,
+	R3,
+	R4,
+>(
+	branches: readonly [MatchBranch<A, P1, R1>, MatchBranch<A, P2, R2>, MatchBranch<A, P3, R3>],
+	fallback: (value: A) => R4,
+): (value: A) => WidenedReturn<R1, WidenedReturn<R2, WidenedReturn<R3, R4>>>;
+function match<
+	A,
+	const P1 extends Predicate<A>,
+	R1,
+	const P2 extends Predicate<A>,
+	R2,
+	const P3 extends Predicate<A>,
+	R3,
+	const P4 extends Predicate<A>,
+	R4,
+	R5,
+>(
+	branches: readonly [MatchBranch<A, P1, R1>, MatchBranch<A, P2, R2>, MatchBranch<A, P3, R3>, MatchBranch<A, P4, R4>],
+	fallback: (value: A) => R5,
+): (value: A) => WidenedReturn<R1, WidenedReturn<R2, WidenedReturn<R3, WidenedReturn<R4, R5>>>>;
 function match<A, B>(
 	branches: ReadonlyArray<readonly [Predicate<A>, (value: A) => B]>,
 	fallback: (value: A) => B,

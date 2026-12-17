@@ -162,7 +162,7 @@ test("match: pipe form unifies disjoint handler returns when one handler annotat
 		Task.Validation.match({ passed: (value) => value, failed: (errors): number | "ERR_A" => errors[0] }),
 	);
 
-	expectTypeOf(payload).toEqualTypeOf<Task<number | "ERR_A">>();
+	expectTypeOf(payload).toEqualTypeOf<Task<number | string>>();
 });
 
 test("match: curried pipe form unifies handler returns into one type", () => {
@@ -190,7 +190,7 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 
 	const out = Task.Validation.matchValue(task, { passed: (v) => v, failed: (errs) => errs[0] });
 
-	expectTypeOf(out).toEqualTypeOf<Task<number | "ERR_A">>();
+	expectTypeOf(out).toEqualTypeOf<Task<number | string>>();
 });
 
 test("struct: accepts an interface-typed record of tasks", () => {
@@ -263,16 +263,19 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 
 	expectTypeOf(numeric).toEqualTypeOf<Task.Validation<never, { name: string; 42: number; }>>();
 
-	type Disjoint = { readonly email: Task.Validation<string, string>; } | {
-		readonly age: Task.Validation<string, number>;
-	};
-	const disjoint = constTruthyBool()
-		? { email: Task.Validation.make.passed("a") }
-		: { age: Task.Validation.make.passed(42) };
-	const disjointResult = Task.Validation.struct(disjoint as Disjoint);
+	const emailTask: Task.Validation<"bad-email", string> = constTruthyBool()
+		? Task.Validation.make.passed("a")
+		: Task.Validation.make.failed("bad-email");
+	const ageTask: Task.Validation<"bad-age", number> = constTruthyBool()
+		? Task.Validation.make.passed(42)
+		: Task.Validation.make.failed("bad-age");
+	const emailRecord: { readonly email: Task.Validation<"bad-email", string>; } = { email: emailTask };
+	const ageRecord: { readonly age: Task.Validation<"bad-age", number>; } = { age: ageTask };
+	const disjoint = constTruthyBool() ? emailRecord : ageRecord;
+	const disjointResult = Task.Validation.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<
-		Task.Validation<string, { readonly email: string; } | { readonly age: number; }>
+		Task.Validation<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
 	>();
 
 	// @ts-expect-error numeric key must hold a Task.Validation
@@ -388,4 +391,177 @@ test("match: a cases object missing a handler is rejected", () => {
 	Task.Validation.match({ passed: (value: number) => value });
 
 	expectTypeOf(Task.Validation.match({ passed: (value: number) => value, failed: () => 0 })).toBeFunction();
+});
+
+test("map and getOrElse: accept a union of differently-typed tasks", () => {
+	const passedTask: Task.Validation<"e1", number> = Task.Validation.make.passed(1);
+	const failedTask: Task.Validation<"e2", string> = Task.Validation.make.failed("e2");
+	const union: Task.Validation<"e1", number> | Task.Validation<"e2", string> = constTruthyBool()
+		? passedTask
+		: failedTask;
+
+	const mapped = pipe(union, Task.Validation.map((value) => String(value)));
+
+	expectTypeOf(mapped).toEqualTypeOf<Task.Validation<"e1" | "e2", string>>();
+
+	const withDefault = pipe(union, Task.Validation.getOrElse(() => true));
+
+	expectTypeOf(withDefault).toEqualTypeOf<Task<number | string | boolean>>();
+});
+
+test("mapError, tapError, and recoverUnless: accept a union of differently-typed tasks", () => {
+	const passedTask: Task.Validation<"e1", number> = Task.Validation.make.passed(1);
+	const failedTask: Task.Validation<"e2", string> = Task.Validation.make.failed("e2");
+	const union: Task.Validation<"e1", number> | Task.Validation<"e2", string> = constTruthyBool()
+		? passedTask
+		: failedTask;
+
+	const mappedErr = pipe(
+		union,
+		Task.Validation.mapError((error) => {
+			expectTypeOf(error).toEqualTypeOf<"e1" | "e2">();
+
+			return error.length;
+		}),
+	);
+
+	expectTypeOf(mappedErr).toEqualTypeOf<Task.Validation<number, number | string>>();
+
+	const tappedErr = pipe(
+		union,
+		Task.Validation.tapError((errors) => {
+			expectTypeOf(errors[0]).toEqualTypeOf<"e1" | "e2">();
+		}),
+	);
+
+	expectTypeOf(tappedErr).toEqualTypeOf<Task.Validation<"e1" | "e2", number | string>>();
+
+	const recovered = pipe(
+		union,
+		Task.Validation.recoverUnless((error) => error.length > 1, (errors) => Task.Validation.make.passed(errors.length)),
+	);
+
+	expectTypeOf(recovered).toEqualTypeOf<Task.Validation<"e1" | "e2", number | string>>();
+});
+
+test("tap, tapError, and recoverUnless: annotated wider callbacks preserve the task's channels", () => {
+	const source: Task.Validation<"e1", number> = Task.Validation.make.passed(1);
+
+	const tapped = pipe(source, Task.Validation.tap((_value: unknown) => {}));
+
+	expectTypeOf(tapped).toEqualTypeOf<Task.Validation<"e1", number>>();
+
+	const tappedErr = pipe(source, Task.Validation.tapError((_errors: readonly string[]) => {}));
+
+	expectTypeOf(tappedErr).toEqualTypeOf<Task.Validation<"e1", number>>();
+
+	const mappedErr = pipe(source, Task.Validation.mapError((error: string) => error.length));
+
+	expectTypeOf(mappedErr).toEqualTypeOf<Task.Validation<number, number>>();
+
+	const recovered = pipe(
+		source,
+		Task.Validation.recoverUnless((error: string) => error === "x", () => Task.Validation.make.passed(true)),
+	);
+
+	expectTypeOf(recovered).toEqualTypeOf<Task.Validation<"e1", number | boolean>>();
+});
+
+test("match: standalone annotated mapper widens unrelated handler returns to their union", () => {
+	const mapper = Task.Validation.match({
+		passed: (value: number) => `${value}`,
+		failed: (errors: readonly [string, ...string[]]) => errors.length,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(task: Task.Validation<string, number>) => Task<string | number>>();
+
+	// @ts-expect-error — the mapper accepts only Task.Validation<string, number>
+	mapper(Task.Validation.make.passed("wrong"));
+});
+
+test("mapError, tapError, and recoverUnless: standalone calls accept exact single-type annotations", () => {
+	const source: Task.Validation<"e1", number> = Task.Validation.make.passed(1);
+
+	expectTypeOf(Task.Validation.mapError((error: "e1") => error.length)(source)).toEqualTypeOf<
+		Task.Validation<number, number>
+	>();
+	expectTypeOf(Task.Validation.tapError((_errors: readonly "e1"[]) => {})(source)).toEqualTypeOf<
+		Task.Validation<"e1", number>
+	>();
+	expectTypeOf(
+		Task.Validation.recoverUnless((error: "e1") => error === "e1", () => Task.Validation.make.passed(0))(source),
+	).toEqualTypeOf<Task.Validation<"e1", number>>();
+
+	function wrapMapError<E, A, F>(task: Task.Validation<E, A>, transform: (error: E) => F) {
+		return pipe(task, Task.Validation.mapError(transform));
+	}
+
+	expectTypeOf(wrapMapError(source, (error) => error.length)).toEqualTypeOf<Task.Validation<number, number>>();
+});
+
+test("tap: rejects a callback narrower than the task's value channel", () => {
+	type Card = { readonly kind: "card"; readonly last4: string; };
+	type Cash = { readonly kind: "cash"; };
+	type Payment = Card | Cash;
+	const payment: Task.Validation<string, Payment> = Task.Validation.make.passed({ kind: "cash" });
+
+	// @ts-expect-error — the callback must accept the task's whole value channel
+	pipe(payment, Task.Validation.tap((p: Card) => p.last4.toUpperCase()));
+	// @ts-expect-error — the standalone form rejects the narrower callback too
+	Task.Validation.tap((p: Card) => p.last4.toUpperCase())(payment);
+
+	expectTypeOf(pipe(payment, Task.Validation.tap((_p: Payment) => {}))).toEqualTypeOf<
+		Task.Validation<string, Payment>
+	>();
+});
+
+test("match and matchValue: preserve handler object-literal discriminants and branch fields", () => {
+	const source: Task.Validation<string, number> = constTruthyBool()
+		? Task.Validation.make.passed(1)
+		: Task.Validation.make.failed("bad");
+
+	const matched = pipe(
+		source,
+		Task.Validation.match({ passed: (value) => ({ kind: "ready", v: value }), failed: () => ({ kind: "failed" }) }),
+	);
+
+	expectTypeOf(matched).toEqualTypeOf<
+		Task<{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "failed"; }>
+	>();
+
+	const direct = Task.Validation.matchValue(source, {
+		passed: (value) => ({ kind: "ready", v: value }),
+		failed: () => ({ kind: "failed" }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		Task<{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "failed"; }>
+	>();
+
+	const narrowed = pipe(
+		matched,
+		Task.map((view) => {
+			if (view.kind === "ready") {
+				expectTypeOf(view.v).toEqualTypeOf<number>();
+
+				return view.kind;
+			}
+
+			expectTypeOf(view.kind).toEqualTypeOf<"failed">();
+
+			return view.kind;
+		}),
+	);
+
+	expectTypeOf(narrowed).toEqualTypeOf<Task<"ready" | "failed">>();
+});
+
+test("match: top-level arrays returned from handlers stay mutable", () => {
+	const source: Task.Validation<string, number> = constTruthyBool()
+		? Task.Validation.make.passed(1)
+		: Task.Validation.make.failed("bad");
+
+	const tags = pipe(source, Task.Validation.match({ passed: (value) => [String(value)], failed: () => [] }));
+
+	expectTypeOf(tags).toEqualTypeOf<Task<string[]>>();
 });

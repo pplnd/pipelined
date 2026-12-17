@@ -52,10 +52,11 @@ export namespace EventBus {
 	 * A discriminated union of all message types defined in an event schema `S`,
 	 * optionally restricted to specific message keys `K`.
 	 *
-	 * Each variant conforms to `{ kind: Key, value: S[Key] }`.
+	 * Each variant conforms to `{ kind: Key, value: S[Key] }`. When `S[Key]` accepts
+	 * `undefined` or is `void`, `value` may be omitted.
 	 */
 	export type Message<S extends Record<string, unknown>, K extends keyof S & string = keyof S & string> = {
-		[Key in K]: { kind: Key; value: S[Key]; };
+		[Key in K]: undefined extends S[Key] ? { kind: Key; value?: S[Key]; } : { kind: Key; value: S[Key]; };
 	}[K];
 
 	/**
@@ -427,7 +428,7 @@ const emitSingleBus = (
  *
  * @internal
  */
-function emitEventBus<const M extends { kind: string; value: unknown; }, const B extends readonly EventBus<any>[]>(
+function emitEventBus<const M extends { kind: string; }, const B extends readonly EventBus<any>[]>(
 	target:
 		& B
 		& { [I in keyof B]: B[I] extends EventBus<infer S> ? [M] extends [EventBus.Message<S>] ? B[I] : never : never; },
@@ -441,7 +442,7 @@ function emitEventBus<S extends Record<string, unknown>, K extends keyof S & str
 ): void;
 function emitEventBus(
 	target: EventBus<any> | ReadonlyArray<EventBus<any>>,
-	message: { kind: string; value: unknown; },
+	message: { kind: string; value?: unknown; },
 	ancestry?: ReadonlySet<EventBusForwardLink>,
 ): void {
 	const msg = message as unknown as EventBus.Message<Record<string, unknown>>;

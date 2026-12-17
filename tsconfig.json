@@ -4,11 +4,12 @@
 		"module": "ESNext",
 		"moduleResolution": "bundler",
 		"allowImportingTsExtensions": true,
+		"jsx": "react-jsx",
 		"paths": { "@pplnd/core": ["./packages/core/src/index.ts"] },
 		"noEmit": true,
 		"strict": true,
 		"lib": ["ESNext", "DOM"],
 		"types": ["node"]
 	},
-	"include": ["scripts"]
+	"include": ["scripts", "packages/core/src", "packages/react/src"]
 }

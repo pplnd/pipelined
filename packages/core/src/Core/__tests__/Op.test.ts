@@ -4308,3 +4308,56 @@ test.each(["abort", "reset"])("queue: %s preserves recovery runs and detaches pr
 		expect(signals.every((signal) => signal.aborted)).toBe(true);
 	}
 });
+
+test.each([
+	["exclusive", { strategy: "exclusive" } as const],
+	["once", { strategy: "once" } as const],
+	["debounced", { strategy: "debounced", duration: Duration.milliseconds(50), leading: true } as const],
+])("abort: a re-entrant reset from an abort listener leaves %s idle", async (_name, options) => {
+	const managerRef: { reset?: () => void; } = {};
+	const op = Op.make((input: number): Task.Result<string, number> => (signal) => {
+		if (input === 1 && signal !== undefined) {
+			signal.addEventListener("abort", () => managerRef.reset?.(), { once: true });
+		}
+		return Deferred.from.Promise(new Promise<Result<string, number>>(() => {}));
+	});
+	const manager = Op.interpret(op, options);
+	managerRef.reset = () => manager.reset();
+	const states: string[] = [];
+	manager.subscribe((state) => states.push(state.kind));
+	const first = manager.run(1);
+
+	manager.abort();
+
+	await expect(first).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+	expect(manager.state).toStrictEqual({ kind: "Idle" });
+	expect(states.at(-1)).toBe("Idle");
+});
+
+test.each([
+	["exclusive", { strategy: "exclusive" } as const],
+	["debounced", { strategy: "debounced", duration: Duration.milliseconds(50), leading: true } as const],
+])("abort: a re-entrant run from an abort listener claims the freed slot for %s", async (_name, options) => {
+	const managerRef: { run?: () => void; } = {};
+	const op = Op.make((input: number): Task.Result<string, number> => (signal) => {
+		if (input === 1) {
+			signal?.addEventListener("abort", () => managerRef.run?.(), { once: true });
+			return Deferred.from.Promise(new Promise<Result<string, number>>(() => {}));
+		}
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(20)));
+	});
+	const manager = Op.interpret(op, options);
+	let recovery: Deferred<Op.Outcome<string, number>> | undefined;
+	managerRef.run = () => {
+		recovery = manager.run(2);
+	};
+	const first = manager.run(1);
+
+	manager.abort();
+
+	await expect(first).resolves.toStrictEqual({ kind: "OpNil", reason: "aborted" });
+
+	if (recovery === undefined) { throw new Error("expected a re-entrant run"); }
+
+	await expect(recovery).resolves.toStrictEqual({ kind: "OpOk", value: 20 });
+});

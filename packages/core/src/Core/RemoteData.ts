@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { MatchHandlerReturn, WidenedReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
+import type { KindErrorOf, KindValueOf, MatchReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import type { Op } from "./Op.ts";
 import type { Predicate } from "./Predicate.ts";
@@ -75,8 +75,8 @@ const isSuccess = <E, A>(remoteData: RemoteData<E, A>): remoteData is RemoteData
 	remoteData.kind === "Success";
 
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type StructErrorOf<T> = T extends RemoteData.Failure<infer E> ? E : never;
-type StructValueOf<T> = T extends RemoteData.Success<infer A> ? A : never;
+type StructErrorOf<T> = KindErrorOf<T, "Failure">;
+type StructValueOf<T> = KindValueOf<T, "Success">;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
@@ -116,37 +116,37 @@ const matchRemoteDataCases =
 		}
 	};
 
-type MatchRemoteDataCases<E, A> = {
-	notAsked: () => unknown;
-	loading: () => unknown;
-	failure: (error: E) => unknown;
-	success: (value: A) => unknown;
-};
-
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between variant-only RemoteData values — infer each handler on its own and
 // widen to the union of their returns. The channels come from the whole input, not from one branch.
+// Each handler return is inferred through `const`, so object-literal discriminants survive, then
+// normalized so arrays stay mutable and top-level primitive literals widen.
 // The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
-function matchRemoteData<S extends RemoteData<unknown, unknown>, B1, B2, B3, B4>(
+function matchRemoteData<S extends RemoteData<unknown, unknown>, const B1, const B2, const B3, const B4>(
 	cases: {
 		notAsked: () => B1;
 		loading: () => B2;
 		failure: (error: StructErrorOf<S>) => B3;
 		success: (value: StructValueOf<S>) => B4;
 	},
-): (remoteData: S) => WidenedReturn<B1, WidenedReturn<B2, WidenedReturn<B3, B4>>>;
-function matchRemoteData<E, A, B>(
+): (remoteData: S) => MatchReturn<[B1, B2, B3, B4]>;
+function matchRemoteData<E, A, const B>(
 	cases: { notAsked: () => B; loading: () => B; failure: (error: E) => B; success: (value: A) => B; },
-): (remoteData: RemoteData<E, A>) => B;
+): (remoteData: RemoteData<E, A>) => MatchReturn<[B]>;
 function matchRemoteData(cases: any): any {
 	return matchRemoteDataCases(cases);
 }
 
-function matchValueRemoteData<E, A, const Cases extends MatchRemoteDataCases<E, A>>(
-	remoteData: RemoteData<E, A>,
-	cases: Cases,
-): MatchHandlerReturn<Cases>;
+function matchValueRemoteData<S extends RemoteData<unknown, unknown>, const B1, const B2, const B3, const B4>(
+	remoteData: S,
+	cases: {
+		notAsked: () => B1;
+		loading: () => B2;
+		failure: (error: StructErrorOf<S>) => B3;
+		success: (value: StructValueOf<S>) => B4;
+	},
+): MatchReturn<[B1, B2, B3, B4]>;
 function matchValueRemoteData(remoteData: RemoteData<any, any>, cases: any): any {
 	return matchRemoteDataCases(cases)(remoteData);
 }
@@ -388,6 +388,8 @@ export const RemoteData = {
 	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
 	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
+	 *
 	 * @see {@link RemoteData.matchValue} to dispatch on a value directly and return the union of
 	 * handler returns.
 	 *
@@ -421,6 +423,8 @@ export const RemoteData = {
 	 *   success: user => user,
 	 * }); // Error | User | null
 	 * ```
+	 *
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
 	 */
 	matchValue: matchValueRemoteData,
 

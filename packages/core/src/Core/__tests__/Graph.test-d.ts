@@ -1,5 +1,6 @@
 import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
+import { Brand } from "../../Types/Brand.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
@@ -158,6 +159,29 @@ test("make and run: infer input through dependencies and retain dynamic input co
 	const erasedTarget = Graph.node("erased", erased, () => Task.Result.make.ok("done"));
 	// @ts-expect-error An erased dependency input cannot be validated.
 	Graph.make(erasedTarget);
+});
+
+test("run: preserves branded and built-in input fields while widening tuples", () => {
+	type UserId = Brand<"UserId", string>;
+	const toUserId = Brand.wrap<"UserId", string>();
+	type Input = { readonly userId: UserId; readonly timeout: Duration; readonly since: Date; readonly tags: string[]; };
+	const inspect = Graph.nodeFactory<Input>()("inspect", ({ ctx }) => {
+		expectTypeOf(ctx.input.userId).toEqualTypeOf<UserId>();
+		expectTypeOf(ctx.input.timeout).toEqualTypeOf<Duration>();
+		expectTypeOf(ctx.input.since).toEqualTypeOf<Date>();
+
+		return Task.Result.make.ok(ctx.input.tags.length);
+	});
+	const graph = Graph.make(inspect);
+
+	expectTypeOf(
+		Graph.run({ userId: toUserId("u1"), timeout: Duration.seconds(1), since: new Date(), tags: ["a", "b"] })(graph),
+	).toEqualTypeOf<Deferred<Result<Aborted, number>>>();
+
+	// @ts-expect-error — tags must be strings
+	Graph.run({ userId: toUserId("u1"), timeout: Duration.seconds(1), since: new Date(), tags: [1] })(graph);
+	// @ts-expect-error — timeout must be a Duration, not a plain number
+	Graph.run({ userId: toUserId("u1"), timeout: 5, since: new Date(), tags: ["a"] })(graph);
 });
 
 test("make: combines input requirements from independent nodes", () => {

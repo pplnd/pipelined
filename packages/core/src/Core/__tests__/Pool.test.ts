@@ -245,6 +245,118 @@ test("idleTimeout: evicts an idle item and destroys it", async () => {
 	}
 });
 
+test("idleTimeout: clamps non-finite and negative bounds to zero and disables Infinity", async () => {
+	vi.useFakeTimers();
+	try {
+		for (const bound of [Number.NaN, Number.NEGATIVE_INFINITY, -5, 0]) {
+			const { pool, destroyed } = makePool({ idleTimeout: Duration.milliseconds(bound) });
+			const leasePromise = pool.acquire();
+			await vi.advanceTimersByTimeAsync(5);
+			const lease = await leasePromise;
+			if (Result.is.ok(lease)) {
+				await lease.value.release();
+			}
+			await vi.advanceTimersByTimeAsync(1);
+
+			expect(destroyed).toStrictEqual(["db-1"]);
+
+			await pool.close();
+		}
+
+		const { pool, destroyed } = makePool({ idleTimeout: Duration.milliseconds(Number.POSITIVE_INFINITY) });
+		const leasePromise = pool.acquire();
+		await vi.advanceTimersByTimeAsync(5);
+		const lease = await leasePromise;
+		if (Result.is.ok(lease)) {
+			await lease.value.release();
+		}
+		await vi.advanceTimersByTimeAsync(1_000_000);
+
+		expect(destroyed).toStrictEqual([]);
+
+		await pool.close();
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test("maxLifetime: clamps non-finite and negative bounds to zero and disables Infinity", async () => {
+	for (const bound of [Number.NaN, Number.NEGATIVE_INFINITY, -5, 0]) {
+		const { pool, destroyed } = makePool({ maxLifetime: Duration.milliseconds(bound) });
+		const lease = await pool.acquire();
+		if (Result.is.ok(lease)) {
+			await lease.value.release();
+		}
+
+		expect(destroyed).toStrictEqual(["db-1"]);
+	}
+
+	const { pool, created, destroyed } = makePool({ maxLifetime: Duration.milliseconds(Number.POSITIVE_INFINITY) });
+	const lease = await pool.acquire();
+	await new Promise((resolve) => setTimeout(resolve, 15));
+	if (Result.is.ok(lease)) {
+		await lease.value.release();
+	}
+
+	expect(destroyed).toStrictEqual([]);
+
+	const next = await pool.acquire();
+
+	expect(itemOf(next)).toBe("db-1");
+	expect(created).toStrictEqual(["db-1"]);
+
+	if (Result.is.ok(next)) {
+		await next.value.release();
+	}
+});
+
+test("acquireTimeout: clamps non-finite and negative bounds to zero and disables Infinity", async () => {
+	vi.useFakeTimers();
+	try {
+		for (const bound of [Number.NaN, Number.NEGATIVE_INFINITY, -5, 0]) {
+			const { pool } = makePool({ maxSize: 1, acquireTimeout: Duration.milliseconds(bound) });
+			const leasePromise = pool.acquire();
+			await vi.advanceTimersByTimeAsync(5);
+			const first = await leasePromise;
+			const waiting = pool.acquire();
+			await vi.advanceTimersByTimeAsync(1);
+			const result = await waiting;
+
+			expect(result).toStrictEqual(Result.make.err({ kind: "PoolTimeout" }));
+
+			if (Result.is.ok(first)) {
+				await first.value.release();
+			}
+			await pool.close();
+		}
+	} finally {
+		vi.useRealTimers();
+	}
+
+	const { pool } = makePool({ maxSize: 1, acquireTimeout: Duration.milliseconds(Number.POSITIVE_INFINITY) });
+	const first = await pool.acquire();
+	const waiting = pool.acquire();
+	let settled = false;
+	void waiting.then(() => {
+		settled = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	await Promise.resolve();
+
+	expect(settled).toBe(false);
+
+	if (Result.is.ok(first)) {
+		await first.value.release();
+	}
+	const second = await waiting;
+
+	expect(Result.is.ok(second)).toBe(true);
+
+	if (Result.is.ok(second)) {
+		await second.value.release();
+	}
+});
+
 test("close: settles queued waiters and destroys the held item on release", async () => {
 	const { pool, created, destroyed } = makePool({ maxSize: 1 });
 	const first = await pool.acquire();

@@ -332,6 +332,17 @@ test("omit: returns empty record for empty input", () => {
 	expect(result).toStrictEqual({});
 });
 
+test("omit: keeps the other fields when the omitted key is chosen at runtime", () => {
+	const profile = { id: 1, name: "Ada", email: "ada@example.com" };
+	const [choice] = ["email", "name"];
+
+	expect(pipe(profile, Rec.omit(choice))).toStrictEqual({ id: 1, name: "Ada" });
+
+	const dynamicKeys: string[] = ["email"];
+
+	expect(pipe(profile, Rec.omit(...dynamicKeys))).toStrictEqual({ id: 1, name: "Ada" });
+});
+
 // =============================================================================
 // Combine: merge
 // =============================================================================
@@ -593,6 +604,19 @@ test("updateIn: preserves nested arrays instead of converting them to plain obje
 	);
 
 	expect(res).toStrictEqual({ items: ["A", "b"] });
+});
+
+test("updateIn: an optional leaf keeps Some(undefined) distinct from a missing leaf", () => {
+	const user: { id: number; nickname: string | undefined; } = { id: 1, nickname: undefined };
+	const res = pipe(
+		user,
+		Rec.updateIn(
+			["nickname"],
+			(value: Maybe<string | undefined>) => value.kind === "Some" ? value.value ?? "anon" : "missing",
+		),
+	);
+
+	expect(res).toStrictEqual({ id: 1, nickname: "anon" });
 });
 
 // =============================================================================
@@ -957,6 +981,23 @@ test("lookup: an explicitly stored undefined is a present entry", () => {
 
 	expect(Rec.lookup("b")(counts)).toStrictEqual(Maybe.make.some(undefined));
 	expect(Rec.values(counts)).toStrictEqual([1, undefined]);
+});
+
+test("NonEmpty: an explicit undefined value stays in values and entries", () => {
+	const single = Rec.NonEmpty.singleton("a", undefined);
+
+	expect(Rec.NonEmpty.values(single)).toStrictEqual([undefined]);
+	expect(Rec.NonEmpty.entries(single)).toStrictEqual([["a", undefined]]);
+});
+
+test("sparse: an unrecorded symbol read returns undefined", () => {
+	const meta = Symbol("meta");
+	const sparse: Rec.Sparse<number> = { a: 1 };
+	const tagged: Rec.Sparse<number> = { a: 1, [meta]: 2 };
+
+	expect(sparse.a).toBe(1);
+	expect(sparse[meta]).toBeUndefined();
+	expect(tagged[meta]).toBe(2);
 });
 
 test("to.Dict: a generated dictionary keeps present values", () => {

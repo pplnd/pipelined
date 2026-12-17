@@ -220,13 +220,17 @@ test("converters: absent single-variant channels stay never", () => {
 });
 
 test("from.OpState: carries the manager error and value channels", () => {
-	const state = null as unknown as Op.State<string, number>;
+	const state: Op.State<string, number> = constTruthyBool()
+		? { kind: "OpOk", value: 1 }
+		: { kind: "OpErr", error: "failed" };
 
 	expectTypeOf(RemoteData.from.OpState(state)).toEqualTypeOf<RemoteData<string, number>>();
 });
 
 test("from.OpState: maps a settled outcome to the corresponding UI state", () => {
-	const state = null as unknown as Op.Outcome<string, number>;
+	const state: Op.Outcome<string, number> = constTruthyBool()
+		? { kind: "OpOk", value: 1 }
+		: { kind: "OpErr", error: "failed" };
 
 	expectTypeOf(pipe(state, RemoteData.from.OpState)).toEqualTypeOf<RemoteData<string, number>>();
 });
@@ -354,6 +358,52 @@ test("matchValue: widens unrelated handler returns to their union", () => {
 	expectTypeOf(out).toEqualTypeOf<Profile | ApiError | null>();
 });
 
+test("matchValue: unifies array results as a mutable array", () => {
+	const tag = String("staff");
+	const naturalUnion: RemoteData<string, { name: string; }> = constTruthyBool()
+		? RemoteData.make.success({ name: tag })
+		: RemoteData.make.failure("bad");
+
+	const tags = RemoteData.matchValue(naturalUnion, {
+		notAsked: () => [],
+		loading: () => [],
+		failure: () => [],
+		success: (value) => [value.name],
+	});
+	tags.push("admin");
+	const sendToApi = (_items: string[]): void => {};
+	sendToApi(tags);
+
+	expectTypeOf(tags).toEqualTypeOf<string[]>();
+});
+
+test("matchValue: widens nested handler arrays while preserving discriminants", () => {
+	const profile = { name: "Alice" };
+	const naturalUnion: RemoteData<string, { name: string; }> = constTruthyBool()
+		? RemoteData.make.success(profile)
+		: RemoteData.make.failure("bad");
+
+	const view = RemoteData.matchValue(naturalUnion, {
+		notAsked: () => ({ kind: "notAsked" }),
+		loading: () => ({ kind: "loading" }),
+		failure: (error) => ({ kind: "failure", error }),
+		success: (value) => ({ kind: "success", tags: [value.name], meta: { state: "ready" } }),
+	});
+
+	expectTypeOf(view).toEqualTypeOf<
+		| { readonly kind: "notAsked"; }
+		| { readonly kind: "loading"; }
+		| { readonly kind: "failure"; readonly error: string; }
+		| { readonly kind: "success"; readonly tags: [string]; readonly meta: { readonly state: "ready"; }; }
+	>();
+
+	if (view.kind === "success") {
+		view.tags.push("admin");
+
+		expectTypeOf(view.meta.state).toEqualTypeOf<"ready">();
+	}
+});
+
 test("match: curried pipe form infers payload channels from the piped data", () => {
 	const naturalUnion = constTruthyBool() ? RemoteData.make.success("u_1") : RemoteData.make.failure(503);
 
@@ -408,8 +458,10 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	expectTypeOf(numeric).toEqualTypeOf<RemoteData<never, { name: string; 42: number; }>>();
 
 	type Disjoint = { readonly email: RemoteData<string, string>; } | { readonly age: RemoteData<string, number>; };
-	const disjoint = constTruthyBool() ? { email: RemoteData.make.success("a") } : { age: RemoteData.make.success(42) };
-	const disjointResult = RemoteData.struct(disjoint as Disjoint);
+	const disjoint: Disjoint = constTruthyBool()
+		? { email: RemoteData.make.success("a") }
+		: { age: RemoteData.make.success(42) };
+	const disjointResult = RemoteData.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<
 		RemoteData<string, { readonly email: string; } | { readonly age: number; }>
@@ -534,4 +586,73 @@ test("match: a cases object missing a handler is rejected", () => {
 			success: (value: number) => value,
 		}),
 	).toBeFunction();
+});
+
+test("matchValue & match: preserve handler object-literal discriminants", () => {
+	const state: RemoteData<string, number> = constTruthyBool()
+		? RemoteData.make.success(1)
+		: RemoteData.make.failure("bad");
+
+	const direct = RemoteData.matchValue(state, {
+		notAsked: () => ({ kind: "notAsked" }),
+		loading: () => ({ kind: "loading" }),
+		failure: (error) => ({ kind: "failure", error }),
+		success: (value) => ({ kind: "success", value }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		| { readonly kind: "notAsked"; }
+		| { readonly kind: "loading"; }
+		| { readonly kind: "failure"; readonly error: string; }
+		| { readonly kind: "success"; readonly value: number; }
+	>();
+
+	const piped = pipe(
+		state,
+		RemoteData.match({
+			notAsked: () => ({ kind: "notAsked" }),
+			loading: () => ({ kind: "loading" }),
+			failure: (error) => ({ kind: "failure", error }),
+			success: (value) => ({ kind: "success", value }),
+		}),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<
+		| { readonly kind: "notAsked"; }
+		| { readonly kind: "loading"; }
+		| { readonly kind: "failure"; readonly error: string; }
+		| { readonly kind: "success"; readonly value: number; }
+	>();
+});
+
+test("matchValue: ignores metadata fields on a pre-declared handler bundle", () => {
+	const state: RemoteData<string, number> = constTruthyBool()
+		? RemoteData.make.success(1)
+		: RemoteData.make.failure("bad");
+	const handlers = {
+		notAsked: () => "not asked",
+		loading: () => "loading",
+		failure: (error: string) => error,
+		success: (value: number) => String(value),
+		label: "state",
+	};
+
+	const out = RemoteData.matchValue(state, handlers);
+
+	expectTypeOf(out).toEqualTypeOf<string>();
+});
+
+test("matchValue: a single-variant input types absent handler channels as never", () => {
+	const out = RemoteData.matchValue(RemoteData.make.success(1), {
+		notAsked: () => 0,
+		loading: () => 0,
+		failure: (error) => {
+			expectTypeOf(error).toBeNever();
+
+			return 0;
+		},
+		success: (value) => value + 1,
+	});
+
+	expectTypeOf(out).toEqualTypeOf<number>();
 });

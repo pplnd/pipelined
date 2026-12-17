@@ -708,7 +708,7 @@ test("match: pipe form unifies disjoint handler returns when one handler annotat
 		}),
 	);
 
-	expectTypeOf(payload).toEqualTypeOf<number | "ERR_A" | Op.NilReason>();
+	expectTypeOf(payload).toEqualTypeOf<number | string>();
 });
 
 test("match: curried pipe form unifies handler returns into one type", () => {
@@ -717,6 +717,59 @@ test("match: curried pipe form unifies handler returns into one type", () => {
 	const matched = pipe(outcome, Op.Outcome.match({ ok: (v) => `ok:${v}`, err: (e) => `err:${e}`, nil: () => "nil" }));
 
 	expectTypeOf(matched).toEqualTypeOf<string>();
+});
+
+test("match: curried form accepts an async handler beside sync handlers", () => {
+	const outcome: Op.Outcome<string, number> = constTruthyBool()
+		? Op.Outcome.make.ok(42)
+		: constTruthyBool()
+		? Op.Outcome.make.err("ERR_A")
+		: Op.Outcome.make.nil("aborted");
+
+	const matched = pipe(
+		outcome,
+		Op.Outcome.match({ ok: (value) => Promise.resolve(value), err: (error) => error.length, nil: () => null }),
+	);
+
+	expectTypeOf(matched).toEqualTypeOf<Promise<number> | number | null>();
+});
+
+test("match: curried form widens heterogeneous handler returns into their union", () => {
+	const outcome: Op.Outcome<string, number> = constTruthyBool()
+		? Op.Outcome.make.ok(42)
+		: constTruthyBool()
+		? Op.Outcome.make.err("ERR_A")
+		: Op.Outcome.make.nil("aborted");
+
+	const matched = pipe(
+		outcome,
+		Op.Outcome.match({ ok: (value) => value.toFixed(), err: (error) => error.length, nil: () => true }),
+	);
+
+	expectTypeOf(matched).toEqualTypeOf<string | number | boolean>();
+});
+
+test("match: explicit type arguments resolve on the shared-return overload", () => {
+	const mapper = Op.Outcome.match<string, number, string>({
+		ok: (value) => `ok:${value}`,
+		err: (error) => `err:${error}`,
+		nil: (reason) => `nil:${reason}`,
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(outcome: Op.Outcome<string, number>) => string>();
+});
+
+test("match: a standalone annotated mapper keeps its precise input type", () => {
+	const mapper = Op.Outcome.match({
+		ok: (value: number) => `ok:${value}`,
+		err: (error: string) => `err:${error}`,
+		nil: () => "nil",
+	});
+
+	expectTypeOf(mapper).toEqualTypeOf<(outcome: Op.Outcome<string, number>) => string>();
+
+	// @ts-expect-error — the mapper accepts only Op.Outcome<string, number>
+	mapper(Op.Outcome.make.ok("wrong"));
 });
 
 test("matchValue: negative — requires every handler", () => {
@@ -735,7 +788,7 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 
 	const out = Op.Outcome.matchValue(outcome, { ok: (v) => v, err: (e) => e, nil: (r) => r });
 
-	expectTypeOf(out).toEqualTypeOf<number | "ERR_A" | Op.NilReason>();
+	expectTypeOf(out).toEqualTypeOf<number | string>();
 });
 
 test("keyed states: Retrying uses the operation error when retry and timeout are combined", () => {
@@ -841,4 +894,47 @@ test("Outcome.recover: a failure-only handler preserves successful payloads", ()
 	expectTypeOf(pipe(source, Op.Outcome.chain(() => Op.Outcome.make.err("offline")))).toEqualTypeOf<
 		Op.Outcome<"bad" | "offline", never>
 	>();
+});
+
+test("match and matchValue: preserve handler object-literal discriminants and branch fields", () => {
+	const outcome: Op.Outcome<string, number> = constTruthyBool()
+		? Op.Outcome.make.ok(1)
+		: constTruthyBool()
+		? Op.Outcome.make.err("bad")
+		: Op.Outcome.make.nil("aborted");
+
+	const matched = pipe(
+		outcome,
+		Op.Outcome.match({
+			ok: (value) => ({ kind: "ready", v: value }),
+			err: () => ({ kind: "failed" }),
+			nil: () => ({ kind: "empty" }),
+		}),
+	);
+
+	expectTypeOf(matched).toEqualTypeOf<
+		{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "failed"; } | { readonly kind: "empty"; }
+	>();
+
+	const direct = Op.Outcome.matchValue(outcome, {
+		ok: (value) => ({ kind: "ready", v: value }),
+		err: () => ({ kind: "failed" }),
+		nil: () => ({ kind: "empty" }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "failed"; } | { readonly kind: "empty"; }
+	>();
+
+	if (matched.kind === "ready") {
+		expectTypeOf(matched.v).toEqualTypeOf<number>();
+	} else if (matched.kind === "empty") {
+		expectTypeOf(matched.kind).toEqualTypeOf<"empty">();
+	}
+
+	if (direct.kind === "ready") {
+		expectTypeOf(direct.v).toEqualTypeOf<number>();
+	} else if (direct.kind === "failed") {
+		expectTypeOf(direct.kind).toEqualTypeOf<"failed">();
+	}
 });

@@ -1,4 +1,4 @@
-import type { Thenable } from "../internal/InternalTypes";
+import type { NonEmptyArr, Thenable } from "../internal/InternalTypes";
 
 declare const _deferred: unique symbol;
 
@@ -162,12 +162,14 @@ export const Deferred = {
 
 	/**
 	 * Races multiple `Deferred` values and resolves with the first one to settle.
+	 * Requires at least one input: an empty race has no value to settle with, so narrow a
+	 * dynamic list with a non-empty guard before passing it.
 	 *
 	 * @example
 	 * ```ts
 	 * const winner = await Deferred.race([d1, d2]);
 	 * ```
 	 */
-	race: <A>(deferreds: ReadonlyArray<Deferred<A>>): Deferred<Awaited<A>> =>
+	race: <A>(deferreds: NonEmptyArr<Deferred<A>>): Deferred<Awaited<A>> =>
 		fromPromise(globalThis.Promise.race(deferreds.map((d) => toPromise(d)))),
 };

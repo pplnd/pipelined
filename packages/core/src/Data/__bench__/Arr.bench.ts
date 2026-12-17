@@ -482,8 +482,9 @@ test("partition-approaches-10k", async ({ bench }) => {
 	assertEquivalent("partition-approaches-10k", indexPartition(data10k), forOfPartition(data10k));
 	assertEquivalent("partition-approaches-10k/library", currentPartition(data10k), forOfPartition(data10k));
 	await bench.compare(
-		bench("1. (current) partition for-of 10k", () => forOfPartition(data10k)),
-		bench("2. partition index 10k", () => indexPartition(data10k)),
+		bench("1. partition for-of push 10k", () => forOfPartition(data10k)),
+		bench("2. partition index push 10k", () => indexPartition(data10k)),
+		bench("3. (current) partition pre-alloc 10k", () => currentPartition(data10k)),
 	);
 });
 
@@ -505,9 +506,11 @@ test("map-approaches-10k", async ({ bench }) => {
 
 test("filter-approaches-10k", async ({ bench }) => {
 	assertEquivalent("filter-approaches-10k", pushFilter(data10k), nativeFilter(data10k));
+	assertEquivalent("filter-approaches-10k/library", currentFilter(data10k), nativeFilter(data10k));
 	await bench.compare(
 		bench("1. filter native .filter 10k", () => nativeFilter(data10k)),
-		bench("2. (current) filter push loop 10k", () => pushFilter(data10k)),
+		bench("2. filter push loop 10k", () => pushFilter(data10k)),
+		bench("3. (current) filter pre-alloc 10k", () => currentFilter(data10k)),
 	);
 });
 
@@ -529,32 +532,27 @@ const maybeSomeCompact = Maybe.make.some;
 const maybeNoneCompact = Maybe.make.none;
 const maybeArr10k = Array.from({ length: 10_000 }, (_, i) => (i % 3 === 0 ? maybeNoneCompact() : maybeSomeCompact(i)));
 const maybeArr100 = maybeArr10k.slice(0, 100);
-const pushCompact = (items: readonly Maybe<number>[]) => arrCompact(items);
-const hybridCompact = (items: readonly Maybe<number>[]) => {
-	const n = items.length;
-	const result = new Array<number>(n);
-	let count = 0;
-	for (let i = 0; i < n; i++) {
-		const item = items[i];
-		if (item.kind === "Some") { result[count++] = item.value; }
+const pushCompact = (items: readonly Maybe<number>[]) => {
+	const result: number[] = [];
+	for (const item of items) {
+		if (item.kind === "Some") { result.push(item.value); }
 	}
-	result.length = count;
 	return result;
 };
 
 test("compact-approaches-100", async ({ bench }) => {
-	assertEquivalent("compact-approaches-100", pushCompact(maybeArr100), hybridCompact(maybeArr100));
+	assertEquivalent("compact-approaches-100", pushCompact(maybeArr100), arrCompact(maybeArr100));
 	await bench.compare(
-		bench("1. (current) compact push 100", () => pushCompact(maybeArr100)),
-		bench("2. compact hybrid prealloc 100", () => hybridCompact(maybeArr100)),
+		bench("1. compact push 100", () => pushCompact(maybeArr100)),
+		bench("2. (current) compact pre-alloc 100", () => arrCompact(maybeArr100)),
 	);
 });
 
 test("compact-approaches-10k", async ({ bench }) => {
-	assertEquivalent("compact-approaches-10k", pushCompact(maybeArr10k), hybridCompact(maybeArr10k));
+	assertEquivalent("compact-approaches-10k", pushCompact(maybeArr10k), arrCompact(maybeArr10k));
 	await bench.compare(
-		bench("1. (current) compact push 10k", () => pushCompact(maybeArr10k)),
-		bench("2. compact hybrid prealloc 10k", () => hybridCompact(maybeArr10k)),
+		bench("1. compact push 10k", () => pushCompact(maybeArr10k)),
+		bench("2. (current) compact pre-alloc 10k", () => arrCompact(maybeArr10k)),
 	);
 });
 

@@ -133,3 +133,35 @@ test("assign: a key that can collide with the piped accumulator is rejected", ()
 
 	expectTypeOf(allowed).toEqualTypeOf<Logged<never, { name: string; } & { visits: number; }>>();
 });
+
+test("assign: a reusable step preserves the accumulator, log channel, and fresh-key guard", () => {
+	const logged: Logged<"start", { name: string; }> = Logged.make({ name: "Joe" }, ["start"]);
+	const step = Logged.assign("visits", () => Logged.make(1, [2]));
+	const piped = pipe(logged, step);
+	const direct = step(logged);
+
+	expectTypeOf(piped).toEqualTypeOf<Logged<"start" | number, { name: string; } & { visits: number; }>>();
+	expectTypeOf(direct).toEqualTypeOf<Logged<"start" | number, { name: string; } & { visits: number; }>>();
+
+	const colliding = Logged.assign("name", () => Logged.make(1));
+
+	// @ts-expect-error — a reusable step that collides with an existing field is rejected in pipe
+	pipe(logged, colliding);
+	// @ts-expect-error — a reusable step that collides with an existing field is rejected when applied directly
+	colliding(logged);
+
+	const dynamicColliding = Logged.assign(String("name"), () => Logged.make(1));
+
+	// @ts-expect-error — a runtime key may equal an existing field
+	pipe(logged, dynamicColliding);
+	// @ts-expect-error — a runtime key may equal an existing field
+	dynamicColliding(logged);
+});
+
+test("assign: a reusable step receives an annotated accumulator directly", () => {
+	const logged: Logged<never, { name: string; }> = Logged.make({ name: "Joe" });
+	const step = Logged.assign("visits", (accumulator: { name: string; }) => Logged.make(accumulator.name.length));
+	const direct = step(logged);
+
+	expectTypeOf(direct).toEqualTypeOf<Logged<never, { name: string; } & { visits: number; }>>();
+});

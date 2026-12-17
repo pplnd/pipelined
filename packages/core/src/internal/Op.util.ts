@@ -270,6 +270,7 @@ export const makeRestartable = <Args extends readonly unknown[], E, A>(
 			// A subscriber may re-enter and transition the manager; the nested emit already
 			// delivered the newer state, so skip the stale pass and any removed listener.
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(state);
 		}
 	};
@@ -374,6 +375,7 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 			// A subscriber may re-enter and transition the manager; the nested emit already
 			// delivered the newer state, so skip the stale pass and any removed listener.
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(state);
 		}
 	};
@@ -421,12 +423,15 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 			cooldownTimer();
 			cooldownTimer = undefined;
 		}
-		currentController?.abort();
+		// Detach the prior generation and settle its callers before dispatching cancellation, so a
+		// re-entrant reset or run from an abort listener sees a clean slot.
+		const priorController = currentController;
+		const priorResolve = currentResolve;
 		currentController = undefined;
-		const r = currentResolve;
 		currentResolve = undefined;
-		r?.(_abortedNil);
+		priorResolve?.(_abortedNil);
 		if (hadWork) { emit(_abortedNil); }
+		priorController?.abort();
 	};
 
 	return withManagerMeta(
@@ -448,12 +453,13 @@ export const makeExclusive = <Args extends readonly unknown[], E, A>(
 					cooldownTimer();
 					cooldownTimer = undefined;
 				}
-				currentController?.abort();
+				const priorController = currentController;
+				const priorResolve = currentResolve;
 				currentController = undefined;
-				const r = currentResolve;
 				currentResolve = undefined;
-				r?.(_abortedNil);
+				priorResolve?.(_abortedNil);
 				emit(_idle);
+				priorController?.abort();
 			},
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);
@@ -492,6 +498,7 @@ export const makeQueue = <Args extends readonly unknown[], E, A>(
 			// A subscriber may re-enter and transition the manager; the nested emit already
 			// delivered the newer state, so skip the stale pass and any removed listener.
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(state);
 		}
 	};
@@ -653,6 +660,7 @@ export const makeBuffered = <Args extends readonly unknown[], E, A>(
 			// A subscriber may re-enter and transition the manager; the nested emit already
 			// delivered the newer state, so skip the stale pass and any removed listener.
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(state);
 		}
 	};
@@ -794,6 +802,7 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 			// A subscriber may re-enter and transition the manager; the nested emit already
 			// delivered the newer state, so skip the stale pass and any removed listener.
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(state);
 		}
 	};
@@ -904,24 +913,30 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 		if (timerId !== undefined) {
 			timerId();
 			timerId = undefined;
-			pendingInput = undefined;
-			firstCallAt = 0;
 		}
-		const pr = pendingResolve;
-		pendingResolve = undefined;
-		const lr = leadingResolve;
-		leadingResolve = undefined;
-		leadingController?.abort();
+		pendingInput = undefined;
+		firstCallAt = 0;
+		// Detach the prior generation and settle its callers before dispatching cancellation, so a
+		// re-entrant reset or run from an abort listener sees a clean debounce window.
+		const priorLeadingController = leadingController;
+		const priorLeadingResolve = leadingResolve;
 		leadingController = undefined;
-		for (const [c, r] of trailingResolvers) {
-			c.abort();
-			r(_abortedNil);
-		}
+		leadingResolve = undefined;
+		const priorTrailing = Array.from(trailingResolvers);
 		trailingResolvers.clear();
 		latestTrailingController = undefined;
+		const pr = pendingResolve;
+		pendingResolve = undefined;
+		priorLeadingResolve?.(_abortedNil);
+		for (const [, r] of priorTrailing) {
+			r(_abortedNil);
+		}
 		pr?.(_abortedNil);
-		lr?.(_abortedNil);
 		if (hadWork) { emit(_abortedNil); }
+		priorLeadingController?.abort();
+		for (const [c] of priorTrailing) {
+			c.abort();
+		}
 	};
 
 	return withManagerMeta(
@@ -944,22 +959,26 @@ export const makeDebounced = <Args extends readonly unknown[], E, A>(
 					timerId = undefined;
 				}
 				pendingInput = undefined;
-				const pr = pendingResolve;
-				pendingResolve = undefined;
 				firstCallAt = 0;
-				leadingController?.abort();
+				const priorLeadingController = leadingController;
+				const priorLeadingResolve = leadingResolve;
 				leadingController = undefined;
-				const lr = leadingResolve;
 				leadingResolve = undefined;
-				for (const [c, r] of trailingResolvers) {
-					c.abort();
-					r(_abortedNil);
-				}
+				const priorTrailing = Array.from(trailingResolvers);
 				trailingResolvers.clear();
 				latestTrailingController = undefined;
+				const pr = pendingResolve;
+				pendingResolve = undefined;
+				priorLeadingResolve?.(_abortedNil);
+				for (const [, r] of priorTrailing) {
+					r(_abortedNil);
+				}
 				pr?.(_abortedNil);
-				lr?.(_abortedNil);
 				emit(_idle);
+				priorLeadingController?.abort();
+				for (const [c] of priorTrailing) {
+					c.abort();
+				}
 			},
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);
@@ -996,6 +1015,7 @@ export const makeThrottled = <Args extends readonly unknown[], E, A>(
 			// A subscriber may re-enter and transition the manager; the nested emit already
 			// delivered the newer state, so skip the stale pass and any removed listener.
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(state);
 		}
 	};
@@ -1151,6 +1171,7 @@ export const makeConcurrent = <Args extends readonly unknown[], E, A>(
 			// A subscriber may re-enter and transition the manager; the nested emit already
 			// delivered the newer state, so skip the stale pass and any removed listener.
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(state);
 		}
 	};
@@ -1321,6 +1342,7 @@ export const makeKeyed = <Args extends readonly unknown[], K, E, A>(
 		const current = snapshot();
 		for (const cb of [...subscribers]) {
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(current);
 		}
 	};
@@ -1452,6 +1474,7 @@ export const makeOnce = <Args extends readonly unknown[], E, A>(
 			// A subscriber may re-enter and transition the manager; the nested emit already
 			// delivered the newer state, so skip the stale pass and any removed listener.
 			if (version !== emitVersion) { return; }
+			if (!subscribers.has(cb)) { continue; }
 			cb(state);
 		}
 	};
@@ -1485,12 +1508,15 @@ export const makeOnce = <Args extends readonly unknown[], E, A>(
 
 	const abort = (): void => {
 		const hadWork = currentController !== undefined;
-		currentController?.abort();
+		// Detach the prior generation and settle its callers before dispatching cancellation, so a
+		// re-entrant reset or run from an abort listener sees the settled state.
+		const priorController = currentController;
+		const priorResolve = currentResolve;
 		currentController = undefined;
-		const r = currentResolve;
 		currentResolve = undefined;
-		r?.(_abortedNil);
+		priorResolve?.(_abortedNil);
 		if (hadWork) { emit(_abortedNil); }
+		priorController?.abort();
 	};
 
 	return withManagerMeta(
@@ -1508,12 +1534,13 @@ export const makeOnce = <Args extends readonly unknown[], E, A>(
 				return () => subscribers.delete(cb);
 			},
 			reset: () => {
-				currentController?.abort();
+				const priorController = currentController;
+				const priorResolve = currentResolve;
 				currentController = undefined;
-				const r = currentResolve;
 				currentResolve = undefined;
-				r?.(_abortedNil);
+				priorResolve?.(_abortedNil);
 				emit(_idle);
+				priorController?.abort();
 			},
 			poll: ({ every }: { every: Duration; }) => (...args: Args) => {
 				void run(...args);

@@ -23,7 +23,8 @@ export const constant = <A>(a: A) => (): A => a;
 
 /**
  * Creates a function that executes at most once.
- * Subsequent calls return the cached result from the first execution.
+ * The first call caches either its result or the error it throws: later calls return the cached
+ * result, or rethrow the same error without calling the callback again.
  *
  * @example
  * ```ts
@@ -35,14 +36,25 @@ export const constant = <A>(a: A) => (): A => a;
  * ```
  */
 export const once = <A>(f: () => A): () => A => {
-	let called = false;
-	let result: A;
+	let state: { readonly kind: "pending"; } | { readonly kind: "ok"; readonly value: A; } | {
+		readonly kind: "error";
+		readonly error: unknown;
+	} = { kind: "pending" };
 	return () => {
-		if (!called) {
-			result = f();
-			called = true;
+		if (state.kind === "ok") {
+			return state.value;
 		}
-		return result;
+		if (state.kind === "error") {
+			throw state.error;
+		}
+		try {
+			const value = f();
+			state = { kind: "ok", value };
+			return value;
+		} catch (error) {
+			state = { kind: "error", error };
+			throw error;
+		}
 	};
 };
 

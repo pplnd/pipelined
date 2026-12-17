@@ -141,7 +141,9 @@ export const Combinable = {
 
 	/**
 	 * Derives a `Combinable` for a record of fields from field-level `Combinable` instances.
-	 * Own string and symbol keys participate in `empty` and `combine`.
+	 * Own string and symbol keys participate in `empty` and `combine`. The empty record is frozen,
+	 * so mutating an empty fold result fails instead of corrupting later folds. The freeze is
+	 * shallow: a field combinable whose own `empty` is mutable is shared by reference.
 	 *
 	 * @see {@link Combinable.combineAll} to fold arrays of structured records.
 	 *
@@ -162,7 +164,7 @@ export const Combinable = {
 			empty[key] = fields[key].empty;
 		}
 		return {
-			empty,
+			empty: Object.freeze(empty),
 			combine: (next) => (accumulated) => {
 				const result = {} as R;
 				for (let i = 0; i < len; i++) {

@@ -229,6 +229,14 @@ test("assign: accumulates values key-by-key in pipeline", () => {
 	expect(result).toStrictEqual({ a: 2, b: 6, c: 8 });
 });
 
+test("assign: a reusable step preserves existing accumulator fields", () => {
+	const reader: Reader<Config, { name: string; }> = () => ({ name: "Joe" });
+	const step = Reader.assign("visits", () => Reader.make(1));
+
+	expect(pipe(reader, step)(testConfig)).toStrictEqual({ name: "Joe", visits: 1 });
+	expect(step(reader)(testConfig)).toStrictEqual({ name: "Joe", visits: 1 });
+});
+
 // --- side-effect isolation ---
 
 test("tap: executes side effect callback when reader is run", () => {

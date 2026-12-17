@@ -247,3 +247,43 @@ test("get: an optic over a choice of keys reads through a pipeline", () => {
 	// @ts-expect-error Transforming through a choice of keys is unsafe.
 	Optional.modify(optional)((value) => value)(structure);
 });
+
+test("match: widens disjoint handler returns and mixed sync/async handlers", () => {
+	const profile: UserProfile = { id: "p1", username: "alice", bio: "engineer", avatarUrl: null };
+	const bioOpt = Optional.from.property<UserProfile>()("bio");
+
+	const disjoint = pipe(profile, Optional.match(bioOpt)({ none: () => "none", some: (bio) => bio.length }));
+
+	expectTypeOf(disjoint).toEqualTypeOf<string | number>();
+
+	const mixed = pipe(
+		profile,
+		Optional.match(bioOpt)({ none: () => 0, some: async (bio) => await Promise.resolve(bio.toUpperCase()) }),
+	);
+
+	expectTypeOf(mixed).toEqualTypeOf<number | Promise<string>>();
+
+	const direct = Optional.match(bioOpt)({ none: () => null, some: (bio) => bio.length })(profile);
+
+	expectTypeOf(direct).toEqualTypeOf<number | null>();
+});
+
+test("match: narrows tagged object handlers and keeps branch fields accessible", () => {
+	const profile: UserProfile = { id: "p1", username: "alice", bio: "engineer", avatarUrl: null };
+	const bioOpt = Optional.from.property<UserProfile>()("bio");
+
+	const view = Optional.match(bioOpt)({
+		none: () => ({ kind: "missing" }),
+		some: (bio) => ({ kind: "present", bio, tags: [bio] }),
+	})(profile);
+
+	expectTypeOf(view).toEqualTypeOf<
+		{ readonly kind: "missing"; } | { readonly kind: "present"; readonly bio: string; readonly tags: [string]; }
+	>();
+
+	if (view.kind === "present") {
+		expectTypeOf(view.bio).toEqualTypeOf<string>();
+
+		view.tags.push("staff");
+	}
+});

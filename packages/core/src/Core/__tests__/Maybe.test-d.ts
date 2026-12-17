@@ -365,6 +365,40 @@ test("matchValue: widens unrelated handler returns to their union", () => {
 	expectTypeOf(out).toEqualTypeOf<User | null>();
 });
 
+test("matchValue: unifies array results as a mutable array", () => {
+	const tag = String("staff");
+	const naturalUnion = constTruthyBool() ? Maybe.make.some(tag) : Maybe.make.none();
+
+	const tags = Maybe.matchValue(naturalUnion, { some: (value) => [value], none: () => [] });
+	tags.push("admin");
+	const sendToApi = (_items: string[]): void => {};
+	sendToApi(tags);
+
+	expectTypeOf(tags).toEqualTypeOf<string[]>();
+});
+
+test("matchValue: widens nested handler arrays while preserving discriminants", () => {
+	const user = { name: "Alice" };
+	const naturalUnion = constTruthyBool() ? Maybe.make.some(user) : Maybe.make.none();
+
+	const view = Maybe.matchValue(naturalUnion, {
+		some: (value) => ({ kind: "present", tags: [value.name], meta: { state: "ready" } }),
+		none: () => ({ kind: "absent" }),
+	});
+
+	expectTypeOf(view).toEqualTypeOf<
+		{ readonly kind: "present"; readonly tags: [string]; readonly meta: { readonly state: "ready"; }; } | {
+			readonly kind: "absent";
+		}
+	>();
+
+	if (view.kind === "present") {
+		view.tags.push("admin");
+
+		expectTypeOf(view.meta.state).toEqualTypeOf<"ready">();
+	}
+});
+
 test("match: curried pipe form infers the value channel from the piped data", () => {
 	const naturalUnion = constTruthyBool() ? Maybe.make.some(42) : Maybe.make.none();
 
@@ -411,8 +445,8 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	expectTypeOf(numeric).toEqualTypeOf<Maybe<{ name: string; 42: number; }>>();
 
 	type Disjoint = { readonly email: Maybe<string>; } | { readonly age: Maybe<number>; };
-	const disjoint = constTruthyBool() ? { email: Maybe.make.some("a") } : { age: Maybe.make.some(42) };
-	const disjointResult = Maybe.struct(disjoint as Disjoint);
+	const disjoint: Disjoint = constTruthyBool() ? { email: Maybe.make.some("a") } : { age: Maybe.make.some(42) };
+	const disjointResult = Maybe.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<Maybe<{ readonly email: string; } | { readonly age: number; }>>();
 
@@ -552,4 +586,109 @@ test("map & chain: explicit type arguments still resolve", () => {
 	const chained = Maybe.chain<number, Maybe<string>>((value) => Maybe.make.some(value.toString()))(Maybe.make.some(1));
 
 	expectTypeOf(chained).toEqualTypeOf<Maybe<string>>();
+});
+
+test("map & chain: reject a contradicting callback annotation in a pipeline", () => {
+	const maybe: Maybe<number> = constTruthyBool() ? Maybe.make.some(42) : Maybe.make.none();
+
+	// @ts-expect-error — the callback must accept the piped value channel
+	pipe(maybe, Maybe.map((value: string) => value.toUpperCase()));
+	// @ts-expect-error — a freshly constructed Some still carries the value channel
+	pipe(Maybe.make.some(5), Maybe.map((value: string) => value.toUpperCase()));
+	// @ts-expect-error — the chain callback must accept the piped value channel
+	pipe(maybe, Maybe.chain((value: string) => Maybe.make.some(value.toUpperCase())));
+
+	expectTypeOf(Maybe.map((value: number) => value + 1)(Maybe.make.some(1))).toEqualTypeOf<Maybe<number>>();
+});
+
+test("matchValue & match: preserve handler object-literal discriminants", () => {
+	const maybe: Maybe<number> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+
+	const direct = Maybe.matchValue(maybe, {
+		some: (value) => ({ kind: "ready", value }),
+		none: () => ({ kind: "empty" }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		{ readonly kind: "ready"; readonly value: number; } | { readonly kind: "empty"; }
+	>();
+
+	const piped = pipe(
+		maybe,
+		Maybe.match({ some: (value) => ({ kind: "ready", value }), none: () => ({ kind: "empty" }) }),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<{ readonly kind: "ready"; readonly value: number; } | { readonly kind: "empty"; }>();
+});
+
+test("matchValue: ignores metadata fields on a pre-declared handler bundle", () => {
+	const maybe: Maybe<number> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+	const handlers = { some: (value: number) => value * 2, none: () => 0, label: "maybe" };
+
+	const out = Maybe.matchValue(maybe, handlers);
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("matchValue: a single-variant input types the absent handler channel as never", () => {
+	const out = Maybe.matchValue(Maybe.make.none(), {
+		some: (value) => {
+			expectTypeOf(value).toBeNever();
+
+			return "present";
+		},
+		none: () => "empty",
+	});
+
+	expectTypeOf(out).toEqualTypeOf<string>();
+});
+
+test("apply, tap and sequence default absent channels to never", () => {
+	expectTypeOf(Maybe.sequence.Result(Maybe.make.none())).toEqualTypeOf<Result<never, Maybe<never>>>();
+	expectTypeOf(Maybe.sequence.Result(Maybe.make.some(Result.make.ok(42)))).toEqualTypeOf<Result<never, Maybe<number>>>();
+	expectTypeOf(Maybe.apply(Maybe.make.some(5))(Maybe.make.none())).toEqualTypeOf<Maybe<never>>();
+
+	const tapped = pipe(
+		Maybe.make.none(),
+		Maybe.tap((value) => {
+			expectTypeOf(value).toBeNever();
+		}),
+	);
+
+	expectTypeOf(tapped).toEqualTypeOf<Maybe<never>>();
+});
+
+test("matchValue & match: return an existing nominal instance with its declared type", () => {
+	class Account {
+		private readonly secret: number;
+		readonly name: string;
+		constructor(name: string, secret: number) {
+			this.name = name;
+			this.secret = secret;
+		}
+	}
+
+	const account = new Account("Ada", 1);
+	const maybe: Maybe<number> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+
+	const direct = Maybe.matchValue(maybe, { some: () => account, none: () => account });
+
+	expectTypeOf(direct).toEqualTypeOf<Account>();
+
+	const piped = pipe(maybe, Maybe.match({ some: () => account, none: () => account }));
+
+	expectTypeOf(piped).toEqualTypeOf<Account>();
+
+	const tagged = Maybe.matchValue(maybe, {
+		some: (value) => ({ kind: "some" as const, value }),
+		none: () => ({ kind: "none" as const }),
+	});
+
+	expectTypeOf(tagged).toEqualTypeOf<{ readonly kind: "some"; readonly value: number; } | { readonly kind: "none"; }>();
+
+	const identity = <T>(value: T): T => value;
+	const wrap = (value: number) => ({ value });
+	const wrapped = Maybe.matchValue(maybe, { some: () => identity(account), none: () => wrap(1) });
+
+	expectTypeOf(wrapped).toEqualTypeOf<Account | { value: number; }>();
 });

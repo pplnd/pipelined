@@ -1,5 +1,5 @@
 import type { Predicate } from "../Core/Predicate.ts";
-import { toPositiveInteger } from "../internal/Numbers.ts";
+import { toNonNegativeMs, toOptionalTimerMs, toPositiveInteger } from "../internal/Numbers.ts";
 import { Duration } from "./Duration.ts";
 
 /**
@@ -30,8 +30,8 @@ export type RetryPolicy<E = unknown> = {
 	 * Total wall-clock budget for the whole retry sequence, including backoff delays. Engines
 	 * stop retrying — settling with the last error — when the time already spent plus the next
 	 * delay would exceed it. The first attempt always runs, and `attempts` remains the hard
-	 * ceiling; bounding one attempt's runtime is the job of `timeout`, not the budget. A
-	 * negative value clamps to zero.
+	 * ceiling; bounding one attempt's runtime is the job of `timeout`, not the budget. Negative
+	 * values, `NaN`, and `-Infinity` clamp to zero; `Infinity` means no budget.
 	 */
 	readonly budget?: Duration;
 	/**
@@ -79,23 +79,33 @@ export const RetryPolicy = {
 		 * Total number of attempts, including the first. A positive integer.
 		 */
 		readonly attempts: number;
+		/**
+		 * Delay between attempts. Negative values, `NaN`, and `-Infinity` clamp to zero;
+		 * `Infinity` is an unbounded delay.
+		 */
 		readonly delay: Duration;
 		readonly budget?: Duration;
 		readonly when?: Predicate<E>;
 		readonly onRetry?: (metadata: RetryPolicy.Metadata<E>) => void;
-	}): RetryPolicy<E> => ({
-		attempts: toPositiveInteger(options.attempts) ?? 1,
-		getDelay: () => options.delay,
-		...(options.budget !== undefined ? { budget: options.budget } : {}),
-		...(options.when !== undefined ? { when: options.when } : {}),
-		...(options.onRetry !== undefined ? { onRetry: options.onRetry } : {}),
-	}),
+	}): RetryPolicy<E> => {
+		const delay = Duration.milliseconds(toNonNegativeMs(Duration.to.milliseconds(options.delay)));
+		return {
+			attempts: toPositiveInteger(options.attempts) ?? 1,
+			getDelay: () => delay,
+			...(options.budget !== undefined ? { budget: options.budget } : {}),
+			...(options.when !== undefined ? { when: options.when } : {}),
+			...(options.onRetry !== undefined ? { onRetry: options.onRetry } : {}),
+		};
+	},
 
 	/**
 	 * Creates a RetryPolicy with exponential backoff delays between attempts.
 	 * An optional `factor` (default 2) controls the growth rate.
 	 * An optional `jitter` (default false) adds randomized variance to prevent thundering herd problems.
 	 * An optional `maxDelay` caps the maximum duration between retry attempts.
+	 * Delays clamp negative values, `NaN`, and `-Infinity` to zero; `Infinity` keeps a delay
+	 * unbounded, while `maxDelay: Infinity` removes the cap. A non-finite `factor` falls back to
+	 * its default of `2`.
 	 * An optional `budget` caps the total wall-clock time for the whole retry sequence, including
 	 * backoff delays; retrying stops — settling with the last error — once it would be exceeded.
 	 * An optional `when` predicate filters which errors qualify for retry.
@@ -119,22 +129,33 @@ export const RetryPolicy = {
 		 * Total number of attempts, including the first. A positive integer.
 		 */
 		readonly attempts: number;
+		/**
+		 * Backoff delay before the second attempt. Negative values, `NaN`, and `-Infinity` clamp
+		 * to zero; `Infinity` stays unbounded.
+		 */
 		readonly initial: Duration;
+		/**
+		 * Multiplier applied per attempt. Defaults to `2`; a non-finite value falls back to `2`,
+		 * and a negative finite value clamps to zero.
+		 */
 		readonly factor?: number;
 		readonly jitter?: boolean;
+		/**
+		 * Upper bound for each delay. Negative values, `NaN`, and `-Infinity` clamp to zero;
+		 * `Infinity` removes the cap.
+		 */
 		readonly maxDelay?: Duration;
 		readonly budget?: Duration;
 		readonly when?: Predicate<E>;
 		readonly onRetry?: (metadata: RetryPolicy.Metadata<E>) => void;
 	}): RetryPolicy<E> => {
 		const attempts = toPositiveInteger(options.attempts) ?? 1;
-		const rawInitialMs = Duration.to.milliseconds(options.initial);
-		const initialMs = Number.isFinite(rawInitialMs) ? Math.max(0, rawInitialMs) : 0;
+		const initialMs = toNonNegativeMs(Duration.to.milliseconds(options.initial));
 		const rawFactor = options.factor ?? 2;
 		const factor = Number.isFinite(rawFactor) ? Math.max(0, rawFactor) : 2;
 		const jitter = options.jitter ?? false;
 		const rawMaxMs = options.maxDelay !== undefined ? Duration.to.milliseconds(options.maxDelay) : undefined;
-		const maxMs = rawMaxMs !== undefined && Number.isFinite(rawMaxMs) ? Math.max(0, rawMaxMs) : undefined;
+		const maxMs = toOptionalTimerMs(rawMaxMs);
 
 		return {
 			attempts,

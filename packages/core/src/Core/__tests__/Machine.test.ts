@@ -221,25 +221,24 @@ test("interpret: tolerates a persisted state from an older machine definition", 
 
 	expect(actor.getState()).toStrictEqual({ kind: "retired" });
 
+	// A persisted state the current definition no longer configures keeps its identity on events.
+	expect(actor.send({ kind: "LOGOUT" })).toBe(restoredState);
+
 	actor.abort();
 
 	expect(actor.isRunning()).toBe(false);
 });
 
-test("transition: returns state unchanged when state is unconfigured in machine", () => {
+test("transition: returns state unchanged when the current state handles no events", () => {
 	const machine = Machine.make<AuthState, AuthEvents>({
 		loggedOut: {},
 		authenticating: {},
 		authenticated: {},
 		failed: {},
 	});
+	const state = Machine.state("loggedOut");
 
-	// Runtime boundary check for dynamic or untyped callers
-	const untypedTransition: (state: unknown) => unknown = Machine.transition(machine, { kind: "LOGOUT" }) as any;
-	const foreignState = { kind: "unconfigured" };
-	const next = untypedTransition(foreignState);
-
-	expect(next).toBe(foreignState);
+	expect(Machine.transition(machine, { kind: "SUBMIT", value: { email: "dev@example.com" } })(state)).toBe(state);
 });
 
 // =============================================================================
@@ -489,7 +488,7 @@ test("interpret: synchronizes seamlessly with an external EventBus", () => {
 
 	actor.abort();
 	// After abort, bus emission should not drive transitions
-	EventBus.emit(bus, { kind: "LOGOUT", value: undefined });
+	EventBus.emit(bus, { kind: "LOGOUT" });
 
 	expect(actor.getState().kind).toBe("authenticated");
 });
@@ -1215,7 +1214,11 @@ test("fragment: attaches provided-event handlers onto prior states and keeps pri
 	): Machine<States | PayingState | FaultState, Events & PaymentEvents> =>
 		Machine.merge(
 			machine,
-			Machine.fragment<PayingState | FaultState, PaymentEvents & { readonly RESET: void; }>({
+			Machine.fragment<
+				PayingState | FaultState,
+				PaymentEvents & { readonly RESET: void; },
+				Machine.State<"selecting"> | Machine.State<"halted">
+			>({
 				selecting: { on: { CARD_INSERTED: () => Machine.state("paying", { session: "t-1" }) } },
 				paying: {
 					on: {
@@ -1258,7 +1261,7 @@ test("fragment: new states can react to prior events", () => {
 	): Machine<States | PayingState, Events & { readonly ENTER_PAYING: void; }> =>
 		Machine.merge(
 			machine,
-			Machine.fragment<PayingState, Events & { readonly ENTER_PAYING: void; }>({
+			Machine.fragment<PayingState, Events & { readonly ENTER_PAYING: void; }, Machine.State<"halted">>({
 				selecting: { on: { ENTER_PAYING: () => Machine.state("paying") } },
 				paying: { on: { RESET: () => Machine.state("halted") } },
 			}),
@@ -1292,7 +1295,8 @@ test("block: a Machine.block builder composes through pipe at runtime", () => {
 			readonly PAYMENT_DECLINED: void;
 			readonly TERMINAL_FAULT: { readonly fault: string; };
 		},
-		{ readonly RESET: void; }
+		{ readonly RESET: void; },
+		Machine.State<"selecting"> | Machine.State<"halted">
 	>({
 		selecting: { on: { CARD_INSERTED: () => Machine.state("paying", { session: "t-1" }) } },
 		paying: {

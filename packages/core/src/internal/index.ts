@@ -3,7 +3,6 @@ export type {
 	Awaitable,
 	FreshKey,
 	KeysOfUnion,
-	MatchHandlerReturn,
 	NonEmpty,
 	NonEmptyArr,
 	OptionalIndexes,

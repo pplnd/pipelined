@@ -28,6 +28,8 @@ import type { AssignedField, FreshKey } from "../internal/InternalTypes";
  */
 export type Reader<R, A> = (env: R) => A;
 
+type FreshKeyGuard<K extends string, A> = [FreshKey<K, A>] extends [never] ? never : unknown;
+
 const mapReader = <A, B>(transform: (value: A) => B) => <R = unknown>(reader: Reader<R, A>): Reader<R, B> => (env) =>
 	transform(reader(env));
 
@@ -206,6 +208,9 @@ export const Reader = {
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
 	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
 	 * may already exist on the accumulator.
+	 * The returned function infers the environment and accumulator types from the Reader it
+	 * receives, so a step defined once can be reused across pipelines and applied directly;
+	 * annotate the transform's accumulator parameter when it reads existing fields outside `pipe`.
 	 *
 	 * @see {@link assignTo} to initialize the accumulator record.
 	 *
@@ -219,10 +224,12 @@ export const Reader = {
 	 */
 	assign:
 		<K extends string, R2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Reader<R2, B>) =>
-		<R1 = unknown>(reader: Reader<R1, A>): Reader<R1 & R2, A & AssignedField<K, B>> =>
-			chainReader<A, R2, A & AssignedField<K, B>>((a) =>
-				mapReader<B, A & AssignedField<K, B>>((
+		<R1 = unknown, A2 extends object = A>(
+			reader: Reader<R1, A> & Reader<R1, A2> & FreshKeyGuard<K, A2>,
+		): Reader<R1 & R2, A2 & AssignedField<K, B>> =>
+			chainReader<A, R2, A2 & AssignedField<K, B>>((a) =>
+				mapReader<B, A2 & AssignedField<K, B>>((
 					b,
-				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as A & AssignedField<K, B>))(transform(a))
+				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as A2 & AssignedField<K, B>))(transform(a))
 			)(reader),
 };

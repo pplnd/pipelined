@@ -443,15 +443,21 @@ const compact = <A = never>(items: readonly CoreMaybe<A>[]): readonly A[] => {
  * ```
  */
 const separate = <E = never, A = never>(items: readonly CoreResult<E, A>[]): readonly [readonly E[], readonly A[]] => {
-	const errors: E[] = [];
-	const successes: A[] = [];
-	for (const item of items) {
+	const n = items.length;
+	const errors = new Array<E>(n);
+	const successes = new Array<A>(n);
+	let errorCount = 0;
+	let successCount = 0;
+	for (let i = 0; i < n; i++) {
+		const item = items[i];
 		if (item.kind === "Ok") {
-			successes.push(item.value);
+			successes[successCount++] = item.value;
 		} else {
-			errors.push(item.error);
+			errors[errorCount++] = item.error;
 		}
 	}
+	errors.length = errorCount;
+	successes.length = successCount;
 	return [errors, successes];
 };
 
@@ -472,17 +478,21 @@ const separate = <E = never, A = never>(items: readonly CoreResult<E, A>[]): rea
 const partitionMap =
 	<A = never, E = never, B = never>(transform: (item: A) => CoreResult<E, B>) =>
 	(items: readonly A[]): readonly [readonly E[], readonly B[]] => {
-		const errors: E[] = [];
-		const successes: B[] = [];
 		const n = items.length;
+		const errors = new Array<E>(n);
+		const successes = new Array<B>(n);
+		let errorCount = 0;
+		let successCount = 0;
 		for (let i = 0; i < n; i++) {
 			const mapped = transform(items[i]);
 			if (mapped.kind === "Ok") {
-				successes.push(mapped.value);
+				successes[successCount++] = mapped.value;
 			} else {
-				errors.push(mapped.error);
+				errors[errorCount++] = mapped.error;
 			}
 		}
+		errors.length = errorCount;
+		successes.length = successCount;
 		return [errors, successes];
 	};
 
@@ -519,7 +529,8 @@ const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Rec.Sp
 };
 
 /**
- * Removes duplicate elements using strict equality.
+ * Removes duplicate elements using SameValueZero equality, the rule `Set` applies:
+ * `NaN` equals `NaN` and `0` equals `-0`.
  *
  * @see {@link uniqBy} for deduplicating by a key projection.
  * @see {@link uniqWith} for deduplicating with custom equality.
@@ -534,7 +545,7 @@ const uniq = <A>(items: readonly A[]): readonly A[] => (items.length <= 1 ? item
 /**
  * Removes duplicate elements by comparing the result of a key function.
  *
- * @see {@link uniq} for reference-equality deduplication.
+ * @see {@link uniq} for SameValueZero deduplication.
  * @see {@link uniqWith} for deduplicating with custom equality.
  *
  * @example
@@ -560,10 +571,10 @@ const uniqBy = <A, B>(keyBy: (item: A) => B) => (items: readonly A[]): readonly 
 
 /**
  * Removes duplicate elements using a custom equality check.
- * Preserves the order of first occurrences. Complements `uniq` (reference equality)
+ * Preserves the order of first occurrences. Complements `uniq` (SameValueZero, Set semantics)
  * and `uniqBy` (key extraction).
  *
- * @see {@link uniq} for reference-equality deduplication.
+ * @see {@link uniq} for SameValueZero deduplication.
  * @see {@link uniqBy} for key-based deduplication.
  *
  * @example
@@ -1007,16 +1018,22 @@ const splitAt = (index: number) => <A>(items: readonly A[]): readonly [readonly 
 const partitionMaybe =
 	<A, B>(transform: (item: A) => CoreMaybe<B>) =>
 	(items: readonly A[]): readonly [failures: readonly A[], successes: readonly B[]] => {
-		const failures: A[] = [];
-		const successes: B[] = [];
-		for (let i = 0; i < items.length; i++) {
-			const res = transform(items[i]);
+		const n = items.length;
+		const failures = new Array<A>(n);
+		const successes = new Array<B>(n);
+		let failureCount = 0;
+		let successCount = 0;
+		for (let i = 0; i < n; i++) {
+			const item = items[i];
+			const res = transform(item);
 			if (res.kind === "Some") {
-				successes.push(res.value);
+				successes[successCount++] = res.value;
 			} else {
-				failures.push(items[i]);
+				failures[failureCount++] = item;
 			}
 		}
+		failures.length = failureCount;
+		successes.length = successCount;
 		return [failures, successes];
 	};
 
@@ -1186,9 +1203,10 @@ const windowed =
 		if (normalizedSize === undefined || normalizedStep === undefined || items.length < normalizedSize) {
 			return [];
 		}
-		const result: A[][] = [];
-		for (let i = 0; i <= items.length - normalizedSize; i += normalizedStep) {
-			result.push(items.slice(i, i + normalizedSize));
+		const count = Math.floor((items.length - normalizedSize) / normalizedStep) + 1;
+		const result = new Array<readonly A[]>(count);
+		for (let i = 0, write = 0; i <= items.length - normalizedSize; i += normalizedStep) {
+			result[write++] = items.slice(i, i + normalizedSize);
 		}
 		return result;
 	};
@@ -1218,9 +1236,13 @@ const unfold = <A, S>(initial: S, step: (state: S) => CoreMaybe<readonly [A, S]>
 };
 const ArrIs = {
 	/**
-	 * Returns `true` when the array is empty.
+	 * Returns `true` when the array's `length` is zero.
 	 *
-	 * @see {@link nonEmpty} for checking if an array contains elements.
+	 * This is a length check, not the negation of `nonEmpty`: a sparse array whose first or
+	 * last slot is a hole has a positive length and fails `nonEmpty` too, so both guards
+	 * can return `false`.
+	 *
+	 * @see {@link nonEmpty} for checking whether the endpoint slots exist.
 	 *
 	 * @example
 	 * ```ts
@@ -1233,7 +1255,11 @@ const ArrIs = {
 	/**
 	 * Returns `true` when the array has an own element at its first and last slot.
 	 *
-	 * @see {@link empty} for checking if an array is empty.
+	 * A sparse array with a missing first or last slot returns `false` even when its `length`
+	 * is positive; since `empty` checks only `length`, both guards return `false` for such an
+	 * array.
+	 *
+	 * @see {@link empty} for checking the length.
 	 *
 	 * @example
 	 * ```ts

@@ -193,8 +193,11 @@ test("negative: disallows fallible primitives and invalid signatures", () => {
 	expectTypeOf(Task.repeat({})).toBeFunction();
 });
 
-test("race: empty input infers never", () => {
-	expectTypeOf(Task.race([])).toEqualTypeOf<Task<never>>();
+test("race: requires a non-empty task list", () => {
+	// @ts-expect-error — an empty race has no value to settle with
+	Task.race([]);
+
+	expectTypeOf(Task.race([Task.make(1)])).toEqualTypeOf<Task<number>>();
 });
 
 test("make and map: report the awaited value the consumer receives", () => {
@@ -236,4 +239,43 @@ test("assign: a key that can collide with the piped accumulator is rejected", ()
 	const allowed = pipe(base, Task.assign("visits", () => Task.make(1)));
 
 	expectTypeOf(allowed).toEqualTypeOf<Task<{ name: string; } & { visits: number; }>>();
+});
+
+test("map, chain, and tap: an annotated callback preserves the task's value type", () => {
+	const taskNum = Task.make(1);
+
+	const mapped = pipe(taskNum, Task.map((value: unknown) => String(value)));
+
+	expectTypeOf(mapped).toEqualTypeOf<Task<string>>();
+
+	const chained = pipe(taskNum, Task.chain((value: unknown) => Task.make(String(value))));
+
+	expectTypeOf(chained).toEqualTypeOf<Task<string>>();
+
+	const tapped = pipe(taskNum, Task.tap((value: unknown) => void value));
+
+	expectTypeOf(tapped).toEqualTypeOf<Task<number>>();
+});
+
+test("map, chain, and tap: accept a union of differently-typed tasks", () => {
+	const numberTask: Task<number> = Task.make(1);
+	const stringTask: Task<string> = Task.make("a");
+	const union: Task<number> | Task<string> = constTruthyBool() ? numberTask : stringTask;
+
+	const mapped = pipe(union, Task.map((value) => String(value)));
+
+	expectTypeOf(mapped).toEqualTypeOf<Task<string>>();
+
+	const chained = pipe(union, Task.chain((value) => Task.make(String(value))));
+
+	expectTypeOf(chained).toEqualTypeOf<Task<string>>();
+
+	const tapped = pipe(
+		union,
+		Task.tap((value) => {
+			expectTypeOf(value).toEqualTypeOf<number | string>();
+		}),
+	);
+
+	expectTypeOf(tapped).toEqualTypeOf<Task<number | string>>();
 });

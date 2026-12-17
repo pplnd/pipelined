@@ -85,6 +85,34 @@ test("emit: validates message kind and payload matching schema", () => {
 	expectTypeOf(EventBus.emit(bus, { kind: "B", value: {} })).toBeVoid();
 });
 
+test("Message & emit: void and undefined payloads may omit value", () => {
+	type VoidSchema = {
+		readonly PING: void;
+		readonly PONG: undefined;
+		readonly DATA: { readonly n: number; };
+		readonly MAYBE: { readonly reason?: string; } | undefined;
+	};
+	const bus = EventBus.make<VoidSchema>();
+
+	expectTypeOf<EventBus.Message<VoidSchema, "PING">>().toEqualTypeOf<{ kind: "PING"; value?: void; }>();
+	expectTypeOf<EventBus.Message<VoidSchema, "PONG">>().toEqualTypeOf<{ kind: "PONG"; value?: undefined; }>();
+	expectTypeOf<EventBus.Message<VoidSchema, "DATA">>().toEqualTypeOf<
+		{ kind: "DATA"; value: { readonly n: number; }; }
+	>();
+	expectTypeOf<EventBus.Message<VoidSchema, "MAYBE">>().toEqualTypeOf<
+		{ kind: "MAYBE"; value?: { readonly reason?: string; } | undefined; }
+	>();
+
+	EventBus.emit(bus, { kind: "PING" });
+	EventBus.emit(bus, { kind: "PING", value: undefined });
+	EventBus.emit(bus, { kind: "PONG" });
+	EventBus.emit(bus, { kind: "MAYBE" });
+	EventBus.emit(bus, { kind: "DATA", value: { n: 1 } });
+
+	// @ts-expect-error — a payload-bearing event still requires its value
+	EventBus.emit(bus, { kind: "DATA" });
+});
+
 test("subscribe: schema-wide subscription observes all events and forbids collect", () => {
 	const bus = EventBus.make<TestSchema>();
 

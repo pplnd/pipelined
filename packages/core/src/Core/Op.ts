@@ -1,5 +1,7 @@
 import {
-	type MatchHandlerReturn,
+	type KindErrorOf,
+	type KindValueOf,
+	type MatchReturn,
 	type WithConcurrency,
 	type WithCooldown,
 	type WithDuration,
@@ -593,12 +595,28 @@ const matchOutcomeCases =
 		return cases.nil(outcome.reason);
 	};
 
-type MatchOutcomeCases<E, A> = {
-	ok: (value: A) => unknown;
-	err: (error: E) => unknown;
-	nil: (reason: Op.NilReason) => unknown;
-};
+type OutcomeErrorOf<S> = KindErrorOf<S, "OpErr">;
+type OutcomeValueOf<S> = KindValueOf<S, "OpOk">;
 
+// Handlers that cannot share one return type — an async branch beside a sync one, or an input
+// that is a choice between variant-only outcomes — infer each handler on its own and widen to the
+// union of their returns. The channels come from the whole input, not from one branch.
+// Each handler return is inferred through `const`, so object-literal discriminants survive, then
+// normalized so arrays stay mutable and top-level primitive literals widen.
+// The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
+// constraint and resolves on the shared-return overload below.
+function matchOutcome<S extends Op.Outcome<unknown, unknown>, const B1, const B2, const B3>(
+	cases: {
+		ok: (value: OutcomeValueOf<S>) => B1;
+		err: (error: OutcomeErrorOf<S>) => B2;
+		nil: (reason: Op.NilReason) => B3;
+	},
+): (outcome: S) => MatchReturn<[B1, B2, B3]>;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchOutcome<E, A, const B1, const B2, const B3>(
+	cases: { ok: (value: A) => B1; err: (error: E) => B2; nil: (reason: Op.NilReason) => B3; },
+): (outcome: Op.Outcome<E, A>) => MatchReturn<[B1, B2, B3]>;
 function matchOutcome<E, A, B>(
 	cases: { ok: (value: A) => B; err: (error: E) => B; nil: (reason: Op.NilReason) => B; },
 ): (outcome: Op.Outcome<E, A>) => B;
@@ -606,10 +624,14 @@ function matchOutcome(cases: any): any {
 	return matchOutcomeCases(cases);
 }
 
-function matchValueOutcome<E, A, const Cases extends MatchOutcomeCases<E, A>>(
-	outcome: Op.Outcome<E, A>,
-	cases: Cases,
-): MatchHandlerReturn<Cases>;
+function matchValueOutcome<S extends Op.Outcome<unknown, unknown>, const B1, const B2, const B3>(
+	outcome: S,
+	cases: {
+		ok: (value: OutcomeValueOf<S>) => B1;
+		err: (error: OutcomeErrorOf<S>) => B2;
+		nil: (reason: Op.NilReason) => B3;
+	},
+): MatchReturn<[B1, B2, B3]>;
 function matchValueOutcome(outcome: Op.Outcome<any, any>, cases: any): any {
 	return matchOutcomeCases(cases)(outcome);
 }
@@ -707,9 +729,9 @@ const OpOutcome = {
 	 * Matches on an Op outcome by providing handlers for each variant.
 	 *
 	 * The curried form infers payload types inside `pipe`; a standalone curried mapper requires
-	 * annotated handler parameters. All handlers share one return type: when handlers return
-	 * unrelated types, give one handler an explicit union return annotation — TypeScript unifies
-	 * the shared return on it.
+	 * annotated handler parameters. Handlers that return unrelated types — an async branch beside
+	 * a sync one, for example — widen to the union of their returns; an explicit `<E, A, B>` call
+	 * instead shares one return type `B` across every handler.
 	 *
 	 * @see {@link Op.Outcome.matchValue} to dispatch on a value directly and return the union of
 	 * handler returns.

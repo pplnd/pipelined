@@ -4,9 +4,10 @@
 import type {
 	AssignedField,
 	FreshKey,
-	MatchHandlerReturn,
+	KindErrorOf,
+	KindValueOf,
+	MatchReturn,
 	NonEmptyArr,
-	WidenedReturn,
 	WithError,
 	WithKind,
 	WithValue,
@@ -55,8 +56,8 @@ const isOk = <E, A>(result: Result<E, A>): result is Result.Ok<A> => result.kind
 const isErr = <E, A>(result: Result<E, A>): result is Result.Err<E> => result.kind === "Err";
 
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type StructErrorOf<T> = T extends Result.Err<infer E> ? E : never;
-type StructValueOf<T> = T extends Result.Ok<infer A> ? A : never;
+type StructErrorOf<T> = KindErrorOf<T, "Err">;
+type StructValueOf<T> = KindValueOf<T, "Ok">;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
@@ -74,6 +75,34 @@ type StructOutput<T> = T extends unknown
 	: never;
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
+function tapResult<F extends (...args: any[]) => any>(
+	sideEffect: F & (Parameters<F> extends [] ? unknown : never),
+): <E = never, A = never>(result: Result<E, A>) => Result<E, A>;
+function tapResult<S extends Result<unknown, unknown>>(
+	sideEffect: (value: StructValueOf<S>) => void,
+): (result: S) => Result<StructErrorOf<S>, StructValueOf<S>>;
+function tapResult<A>(sideEffect: (value: A) => void): <E = never>(result: Result<E, A>) => Result<E, A>;
+function tapResult(sideEffect: (value: any) => void): (result: Result<any, any>) => Result<any, any> {
+	return (result) => {
+		if (isOk(result)) { sideEffect(result.value); }
+		return result;
+	};
+}
+
+function tapErrorResult<F extends (...args: any[]) => any>(
+	sideEffect: F & (Parameters<F> extends [] ? unknown : never),
+): <E = never, A = never>(result: Result<E, A>) => Result<E, A>;
+function tapErrorResult<S extends Result<unknown, unknown>>(
+	sideEffect: (error: StructErrorOf<S>) => void,
+): (result: S) => Result<StructErrorOf<S>, StructValueOf<S>>;
+function tapErrorResult<E>(sideEffect: (error: E) => void): <A = never>(result: Result<E, A>) => Result<E, A>;
+function tapErrorResult(sideEffect: (error: any) => void): (result: Result<any, any>) => Result<any, any> {
+	return (result) => {
+		if (isErr(result)) { sideEffect(result.error); }
+		return result;
+	};
+}
+
 // =============================================================================
 // Public Export
 // =============================================================================
@@ -81,30 +110,36 @@ const matchResultCases =
 	<E, A, B>(cases: { ok: (value: A) => B; err: (error: E) => B; }) => (result: Result<E, A>): B =>
 		isOk(result) ? cases.ok(result.value) : cases.err(result.error);
 
-type MatchResultCases<E, A> = { ok: (value: A) => unknown; err: (error: E) => unknown; };
-
 // A choice between an Ok-only and an Err-only Result spreads its channels across the union, and
 // reading them from one branch hands the callback `never` or rejects the piped input. The input is
-// captured in `S`, so every branch contributes its value and error channels. An intersection with
-// that capture collapses the branch union to `never` for object unions, so the parameter joins `S`
-// with a fresh generic branch instead. The `S` default keeps a standalone annotated mapper
-// accepting any error channel while its callback input stays tied to `A`.
-function mapResult<A, B, S extends Result<unknown, unknown> = Result<never, A>>(
-	transform: (value: A & StructValueOf<S>) => B,
-): <E = never>(result: S | Result<E, NoInfer<StructValueOf<S> & A>>) => Result<StructErrorOf<S> | E, B>;
+// captured in `S`, so every branch contributes its value and error channels, and the callback
+// parameter is `StructValueOf<S>` rather than a fresh `A` that an annotation could widen the
+// intersection around. A standalone annotated mapper resolves on the `A` overload instead.
+// A callback that takes no argument cannot narrow its input, so the zero-argument overload comes
+// first and infers the source's channels when the returned mapper is applied. The arity guard
+// keeps the source-capture overload from claiming zero-argument callbacks.
+function mapResult<F extends (...args: any[]) => any>(
+	transform: F & (Parameters<F> extends [] ? unknown : never),
+): <E = never, A = never>(result: Result<E, A>) => Result<E, ReturnType<F>>;
+function mapResult<S extends Result<unknown, unknown>, B>(
+	transform: (value: StructValueOf<S>) => B,
+): (result: S) => Result<StructErrorOf<S>, B>;
+function mapResult<A, B>(transform: (value: A) => B): <E = never>(result: Result<E, A>) => Result<E, B>;
 function mapResult(transform: (value: any) => any): (result: Result<any, any>) => Result<any, any> {
 	return (result) => isOk(result) ? makeOk(transform(result.value)) : result;
 }
 
-function chainResult<
-	A = unknown,
-	T extends Result<unknown, unknown> = Result<unknown, unknown>,
-	S extends Result<unknown, unknown> = Result<never, A>,
->(
-	transform: (value: A & StructValueOf<S>) => T,
-): <E1 = never>(
-	result: S | Result<E1, NoInfer<StructValueOf<S> & A>>,
-) => Result<StructErrorOf<S> | E1 | StructErrorOf<T>, StructValueOf<T>>;
+function chainResult<F extends (...args: any[]) => any>(
+	transform: F & (Parameters<F> extends [] ? unknown : never),
+): <E1 = never, A = never>(
+	result: Result<E1, A>,
+) => Result<E1 | StructErrorOf<ReturnType<F>>, StructValueOf<ReturnType<F>>>;
+function chainResult<S extends Result<unknown, unknown>, T extends Result<unknown, unknown>>(
+	transform: (value: StructValueOf<S>) => T,
+): (result: S) => Result<StructErrorOf<S> | StructErrorOf<T>, StructValueOf<T>>;
+function chainResult<A = unknown, T extends Result<unknown, unknown> = Result<unknown, unknown>>(
+	transform: (value: A) => T,
+): <E1 = never>(result: Result<E1, A>) => Result<E1 | StructErrorOf<T>, StructValueOf<T>>;
 function chainResult(transform: (value: any) => Result<any, any>): (result: Result<any, any>) => Result<any, any> {
 	return (result) => isOk(result) ? transform(result.value) : result;
 }
@@ -112,23 +147,22 @@ function chainResult(transform: (value: any) => Result<any, any>): (result: Resu
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between an Ok-only and an Err-only Result — infer each handler on its own and
 // widen to the union of their returns. The channels come from the whole input, not from one branch.
-// Each handler return is inferred on its own, so a sync branch beside an async one widens to
-// their union. The channels come from the whole input, so a choice between an Ok-only and an
-// Err-only Result reaches both handlers instead of handing one of them `never`.
+// Each handler return is inferred through `const`, so object-literal discriminants survive, then
+// normalized so arrays stay mutable and top-level primitive literals widen.
 // The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
-function matchResult<S extends Result<unknown, unknown>, B1, B2>(
+function matchResult<S extends Result<unknown, unknown>, const B1, const B2>(
 	cases: { ok: (value: StructValueOf<S>) => B1; err: (error: StructErrorOf<S>) => B2; },
-): (result: S) => WidenedReturn<B1, B2>;
+): (result: S) => MatchReturn<[B1, B2]>;
 function matchResult<E, A, B>(cases: { ok: (value: A) => B; err: (error: E) => B; }): (result: Result<E, A>) => B;
 function matchResult(cases: any): any {
 	return matchResultCases(cases);
 }
 
-function matchValueResult<E, A, const Cases extends MatchResultCases<E, A>>(
-	result: Result<E, A>,
-	cases: Cases,
-): MatchHandlerReturn<Cases>;
+function matchValueResult<S extends Result<unknown, unknown>, const B1, const B2>(
+	result: S,
+	cases: { ok: (value: StructValueOf<S>) => B1; err: (error: StructErrorOf<S>) => B2; },
+): MatchReturn<[B1, B2]>;
 function matchValueResult(result: Result<any, any>, cases: any): any {
 	return matchResultCases(cases)(result);
 }
@@ -266,6 +300,8 @@ export const Result = {
 	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
 	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
+	 *
 	 * @see {@link Result.matchValue} to dispatch on a value directly and return the union of handler
 	 * returns.
 	 * @see {@link Result.getOrElse} to extract the success value with a default fallback.
@@ -296,6 +332,8 @@ export const Result = {
 	 *   err: error => error,
 	 * }); // User | FetchError
 	 * ```
+	 *
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
 	 */
 	matchValue: matchValueResult,
 
@@ -331,10 +369,7 @@ export const Result = {
 	 * );
 	 * ```
 	 */
-	tap: <A>(sideEffect: (value: A) => void) => <E = never>(result: Result<E, A>): Result<E, A> => {
-		if (isOk(result)) { sideEffect(result.value); }
-		return result;
-	},
+	tap: tapResult,
 
 	/**
 	 * Executes a side effect on the error value without changing the Result.
@@ -351,10 +386,7 @@ export const Result = {
 	 * )
 	 * ```
 	 */
-	tapError: <E>(sideEffect: (error: E) => void) => <A = never>(result: Result<E, A>): Result<E, A> => {
-		if (isErr(result)) { sideEffect(result.error); }
-		return result;
-	},
+	tapError: tapErrorResult,
 
 	// --- from ---
 	from: {
@@ -508,7 +540,7 @@ export const Result = {
 		 * Result.sequence.Maybe(Result.make.err("error"));           // Some(Err("error"))
 		 * ```
 		 */
-		Maybe: <E, A>(result: Result<E, Maybe<A>>): Maybe<Result<E, A>> =>
+		Maybe: <E = never, A = never>(result: Result<E, Maybe<A>>): Maybe<Result<E, A>> =>
 			isErr(result)
 				? CoreMaybe.make.some(result)
 				: (CoreMaybe.is.some(result.value) ? CoreMaybe.make.some(makeOk(result.value.value)) : CoreMaybe.make.none()),
@@ -531,7 +563,7 @@ export const Result = {
 	 */
 	apply:
 		<E2 = never, A = never>(resultValue: Result<E2, A>) =>
-		<B, E1 = never>(resultFunction: Result<E1, (value: A) => B>): Result<E1 | E2, B> =>
+		<B = never, E1 = never>(resultFunction: Result<E1, (value: A) => B>): Result<E1 | E2, B> =>
 			isOk(resultFunction) && isOk(resultValue)
 				? makeOk(resultFunction.value(resultValue.value))
 				: (isErr(resultFunction) ? resultFunction : (resultValue as Result.Err<E2>)),

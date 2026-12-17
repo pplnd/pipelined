@@ -42,3 +42,12 @@ test("chain: rejects a transform that returns a plain value", () => {
 	// @ts-expect-error — chain requires a Deferred-returning transform, use map for plain values
 	expectTypeOf(pipe(deferred, Deferred.chain((n: number) => n + 1))).toEqualTypeOf<Deferred<number>>();
 });
+
+test("race: requires a non-empty deferred list", () => {
+	// @ts-expect-error — an empty race has no value to settle with
+	Deferred.race([]);
+
+	const d = Deferred.from.Promise(Promise.resolve(1));
+
+	expectTypeOf(Deferred.race([d])).toEqualTypeOf<Deferred<number>>();
+});

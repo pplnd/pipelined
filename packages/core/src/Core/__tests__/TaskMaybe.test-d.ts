@@ -194,9 +194,12 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 
 	expectTypeOf(numeric).toEqualTypeOf<Task.Maybe<{ name: string; 42: number; }>>();
 
-	type Disjoint = { readonly email: Task.Maybe<string>; } | { readonly age: Task.Maybe<number>; };
-	const disjoint = constTruthyBool() ? { email: Task.Maybe.make.some("a") } : { age: Task.Maybe.make.some(42) };
-	const disjointResult = Task.Maybe.struct(disjoint as Disjoint);
+	const emailTask: Task.Maybe<string> = constTruthyBool() ? Task.Maybe.make.some("a") : Task.Maybe.make.none();
+	const ageTask: Task.Maybe<number> = constTruthyBool() ? Task.Maybe.make.some(42) : Task.Maybe.make.none();
+	const emailRecord: { readonly email: Task.Maybe<string>; } = { email: emailTask };
+	const ageRecord: { readonly age: Task.Maybe<number>; } = { age: ageTask };
+	const disjoint = constTruthyBool() ? emailRecord : ageRecord;
+	const disjointResult = Task.Maybe.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<Task.Maybe<{ readonly email: string; } | { readonly age: number; }>>();
 
@@ -245,4 +248,113 @@ test("match: mixed sync and async handlers resolve to one value type", () => {
 	);
 
 	expectTypeOf(mixed).toEqualTypeOf<Task<number>>();
+});
+
+test("tap and filter: annotated wider callbacks preserve the task's value type", () => {
+	const source: Task.Maybe<number> = Task.Maybe.make.some(1);
+
+	const tapped = pipe(source, Task.Maybe.tap((_value: unknown) => {}));
+
+	expectTypeOf(tapped).toEqualTypeOf<Task.Maybe<number>>();
+
+	const filtered = pipe(source, Task.Maybe.filter((_value: unknown) => true));
+
+	expectTypeOf(filtered).toEqualTypeOf<Task.Maybe<number>>();
+
+	expectTypeOf(Task.Maybe.tap((_value: unknown) => {})(source)).toEqualTypeOf<Task.Maybe<number>>();
+	expectTypeOf(Task.Maybe.filter((_value: unknown) => true)(source)).toEqualTypeOf<Task.Maybe<number>>();
+});
+
+test("map and getOrElse: accept a union of differently-typed tasks", () => {
+	const numberTask: Task.Maybe<number> = Task.Maybe.make.some(1);
+	const stringTask: Task.Maybe<string> = Task.Maybe.make.some("a");
+	const union: Task.Maybe<number> | Task.Maybe<string> = constTruthyBool() ? numberTask : stringTask;
+
+	const mapped = pipe(union, Task.Maybe.map((value) => String(value)));
+
+	expectTypeOf(mapped).toEqualTypeOf<Task.Maybe<string>>();
+
+	const withDefault = pipe(union, Task.Maybe.getOrElse(() => true));
+
+	expectTypeOf(withDefault).toEqualTypeOf<Task<number | string | boolean>>();
+});
+
+test("match: standalone annotated mapper widens unrelated handler returns to their union", () => {
+	const mapper = Task.Maybe.match({ some: (value: number) => `${value}`, none: () => 0 });
+
+	expectTypeOf(mapper).toEqualTypeOf<(task: Task.Maybe<number>) => Task<string | number>>();
+
+	// @ts-expect-error — the mapper accepts only Task.Maybe<number>
+	mapper(Task.Maybe.make.some("wrong"));
+});
+
+test("tap and filter: standalone calls accept exact single-type annotations", () => {
+	const source: Task.Maybe<number> = Task.Maybe.make.some(1);
+
+	expectTypeOf(Task.Maybe.tap((_n: number) => {})(source)).toEqualTypeOf<Task.Maybe<number>>();
+	expectTypeOf(Task.Maybe.filter((n: number) => n > 0)(source)).toEqualTypeOf<Task.Maybe<number>>();
+
+	function wrapTap<A>(task: Task.Maybe<A>, sideEffect: (value: A) => void) {
+		return pipe(task, Task.Maybe.tap(sideEffect));
+	}
+
+	expectTypeOf(wrapTap(source, () => {})).toEqualTypeOf<Task.Maybe<number>>();
+});
+
+test("filter: standalone refinement narrows the value channel", () => {
+	const isString = (value: unknown): value is string => typeof value === "string";
+	const isStringOfUnion = (value: string | number): value is string => typeof value === "string";
+	const source: Task.Maybe<string | number> = Task.Maybe.make.some<string | number>(1);
+
+	expectTypeOf(Task.Maybe.filter(isString)(source)).toEqualTypeOf<Task.Maybe<string>>();
+	expectTypeOf(Task.Maybe.filter(isStringOfUnion)(source)).toEqualTypeOf<Task.Maybe<string>>();
+	expectTypeOf(pipe(source, Task.Maybe.filter(isString))).toEqualTypeOf<Task.Maybe<string>>();
+	expectTypeOf(pipe(source, Task.Maybe.filter(isStringOfUnion))).toEqualTypeOf<Task.Maybe<string>>();
+});
+
+test("match and matchValue: preserve handler object-literal discriminants and branch fields", () => {
+	const source: Task.Maybe<number> = constTruthyBool() ? Task.Maybe.make.some(1) : Task.Maybe.make.none();
+
+	const matched = pipe(
+		source,
+		Task.Maybe.match({ some: (value) => ({ kind: "ready", v: value }), none: () => ({ kind: "empty" }) }),
+	);
+
+	expectTypeOf(matched).toEqualTypeOf<
+		Task<{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "empty"; }>
+	>();
+
+	const direct = Task.Maybe.matchValue(source, {
+		some: (value) => ({ kind: "ready", v: value }),
+		none: () => ({ kind: "empty" }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		Task<{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "empty"; }>
+	>();
+
+	const narrowed = pipe(
+		matched,
+		Task.map((view) => {
+			if (view.kind === "ready") {
+				expectTypeOf(view.v).toEqualTypeOf<number>();
+
+				return view.kind;
+			}
+
+			expectTypeOf(view.kind).toEqualTypeOf<"empty">();
+
+			return view.kind;
+		}),
+	);
+
+	expectTypeOf(narrowed).toEqualTypeOf<Task<"ready" | "empty">>();
+});
+
+test("match: top-level arrays returned from handlers stay mutable", () => {
+	const source: Task.Maybe<number> = constTruthyBool() ? Task.Maybe.make.some(1) : Task.Maybe.make.none();
+
+	const tags = pipe(source, Task.Maybe.match({ some: (value) => [String(value)], none: () => [] }));
+
+	expectTypeOf(tags).toEqualTypeOf<Task<string[]>>();
 });

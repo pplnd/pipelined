@@ -51,6 +51,15 @@ test("from.record: creates map from plain object", () => {
 	expect(m.get("y")).toBe(20);
 });
 
+test("from.record: accepts a configuration object with optional properties", () => {
+	const config: { port?: number; host?: string; } = { port: 3000 };
+	const m = Dict.from.record(config);
+
+	expect(m.size).toBe(1);
+	expect(m.get("port")).toBe(3000);
+	expect(m.has("host")).toBe(false);
+});
+
 // ---------------------------------------------------------------------------
 // groupBy
 // ---------------------------------------------------------------------------
@@ -228,6 +237,17 @@ test("upsert: updates when key exists", () => {
 	);
 
 	expect(m.get("count")).toBe(6);
+});
+
+test("upsert: keeps keys beyond the written one", () => {
+	const roles: ReadonlyMap<"admin" | "viewer", number> = new Map([["admin", 1], ["viewer", 2]]);
+	const m = pipe(
+		roles,
+		Dict.upsert("admin", (existing: Maybe<number>) => (existing.kind === "Some" ? existing.value + 1 : 0)),
+	);
+
+	expect(m.get("admin")).toBe(2);
+	expect(m.get("viewer")).toBe(2);
 });
 
 // ---------------------------------------------------------------------------
@@ -444,6 +464,14 @@ test("mergeWith: combines maps on key collisions", () => {
 
 	expect(combine(map1, map2)).toStrictEqual(Dict.from.entries([["a", 1], ["b", 5], ["c", 4]]));
 	expect(pipe(map1, combine(map2))).toStrictEqual(Dict.from.entries([["a", 1], ["b", 5], ["c", 4]]));
+});
+
+test("mergeWith: merges maps with different key types and keeps both entries", () => {
+	const mergeAdd = Dict.mergeWith((first: number, second: number) => first + second);
+	const first = Dict.from.entries([["a", 1]] as const);
+	const second = Dict.from.entries([["b", 2]] as const);
+
+	expect(pipe(first, mergeAdd(second))).toStrictEqual(Dict.from.entries([["a", 1], ["b", 2]]));
 });
 
 // --- mapEntries & mapKeys ---

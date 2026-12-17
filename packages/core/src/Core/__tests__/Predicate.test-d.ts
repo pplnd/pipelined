@@ -62,3 +62,51 @@ describe("Predicate.match", () => {
 		expectTypeOf(classify(5)).toEqualTypeOf<string[]>();
 	});
 });
+
+describe("Predicate.match widening and refinement branches", () => {
+	const isString = (value: unknown): value is string => typeof value === "string";
+	const isNumber = (value: unknown): value is number => typeof value === "number";
+
+	it("widens heterogeneous branch and fallback returns to their union", () => {
+		const classify = Predicate.match(
+			[[(n: number) => n < 0, () => "negative"], [(n: number) => n === 0, () => 0]],
+			() => true,
+		);
+
+		expectTypeOf(classify).toEqualTypeOf<(value: number) => string | number | boolean>();
+		expectTypeOf(classify(-1)).toEqualTypeOf<string | number | boolean>();
+	});
+
+	it("narrows each refinement branch handler to its refined type", () => {
+		const refined = Predicate.match([[isString, (value) => value.length], [isNumber, (value) => value]], () => -1);
+
+		expectTypeOf(refined).toEqualTypeOf<(value: unknown) => number>();
+
+		const narrowKept = Predicate.match([
+			[isString, (value) => value.toUpperCase()],
+			[(value: unknown) => value === null, () => "null"],
+		], () => 0);
+
+		expectTypeOf(narrowKept).toEqualTypeOf<(value: unknown) => string | number>();
+	});
+
+	it("keeps explicit type arguments working on the homogeneous form", () => {
+		const explicit = Predicate.match<number, string>(
+			[[(n) => n < 0, () => "negative"], [(n) => n === 0, () => "zero"]],
+			() => "positive",
+		);
+
+		expectTypeOf(explicit).toEqualTypeOf<(value: number) => string>();
+	});
+
+	it("widens more than two heterogeneous branches", () => {
+		const four = Predicate.match([
+			[isString, (value) => value.length],
+			[isNumber, (value) => value],
+			[(value: unknown) => value === null, () => "nil"],
+			[(value: unknown) => value === true, () => false],
+		], () => 0);
+
+		expectTypeOf(four).toEqualTypeOf<(value: unknown) => string | number | boolean>();
+	});
+});

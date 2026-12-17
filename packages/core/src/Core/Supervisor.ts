@@ -121,7 +121,10 @@ type Session<E> = {
 	backoff: (() => void) | undefined;
 	repeat: (() => void) | undefined;
 	aborting: boolean;
+	/** Lifetime start, read by `RepeatPolicy.Tick.elapsed`. */
 	startedAt: number;
+	/** Start of the current restart sequence, read by the retry budget — resets at each repeat cycle. */
+	retryStartedAt: number;
 	/** Successful attempts since this lifetime started — resets on every new `run`. */
 	completed: number;
 	/** Removes every caller-signal abort listener attached to this session. */
@@ -153,6 +156,7 @@ const makeSupervisor = <E = never>(
 			if (state !== snapshot) {
 				return;
 			}
+			if (!subscribers.has(listener)) { continue; }
 			listener(snapshot);
 		}
 	};
@@ -193,6 +197,11 @@ const makeSupervisor = <E = never>(
 	};
 
 	const startAttempt = (current: Session<E>, attempt: number): void => {
+		// Attempt 1 begins a fresh restart sequence — either the lifetime's first attempt or the
+		// first attempt after a repeat delay — so the budget clock starts here.
+		if (attempt === 1) {
+			current.retryStartedAt = Date.now();
+		}
 		state = { kind: "SupervisorRunning", restarts: attempt - 1, completed: current.completed };
 		notify();
 
@@ -252,9 +261,9 @@ const makeSupervisor = <E = never>(
 			if (!active(current)) { return; }
 			const delay = policy.getDelay(attempt);
 			if (!active(current)) { return; }
-			// The budget bounds the whole restart sequence: once the time spent plus the next
-			// backoff would exceed it, the lifetime settles with the last error instead.
-			if (isBudgetExhausted(current.startedAt, Duration.to.milliseconds(delay), budgetMs)) {
+			// The budget bounds the whole restart sequence: once the time spent since it started
+			// plus the next backoff would exceed it, the lifetime settles with the last error instead.
+			if (isBudgetExhausted(current.retryStartedAt, Duration.to.milliseconds(delay), budgetMs)) {
 				fail(current, error, attempt);
 				return;
 			}
@@ -344,6 +353,7 @@ const makeSupervisor = <E = never>(
 			repeat: undefined,
 			aborting: false,
 			startedAt: Date.now(),
+			retryStartedAt: Date.now(),
 			completed: 0,
 			signalCleanup: () => {},
 		};

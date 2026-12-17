@@ -167,10 +167,7 @@ test("from.Predicate: always-false gives Invalid via onFalse", () => {
 		const result = Validation.from.Predicate((_: number) => false, (x) => `bad:${x}`)(n);
 
 		expect(Validation.is.failed(result)).toBe(true);
-
-		const invalid = result as unknown as { errors: string[]; };
-
-		expect(invalid.errors[0]).toBe(`bad:${n}`);
+		expect(result).toStrictEqual(Validation.make.failed(`bad:${n}`));
 	}));
 });
 
@@ -191,9 +188,6 @@ test("struct: accumulates errors when Invalid instances provided", () => {
 		const result = Validation.struct({ a: Validation.make.failed(e1), b: Validation.make.failed(e2) });
 
 		expect(Validation.is.failed(result)).toBe(true);
-
-		const invalid = result as unknown as { errors: string[]; };
-
-		expect(invalid.errors).toHaveLength(2);
+		expect(result).toStrictEqual(Validation.make.failedAll([e1, e2]));
 	}));
 });

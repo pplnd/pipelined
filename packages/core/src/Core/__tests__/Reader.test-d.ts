@@ -137,3 +137,37 @@ test("assign: a key that can collide with the piped accumulator is rejected", ()
 
 	expectTypeOf(allowed).toEqualTypeOf<Reader<never, { name: string; } & { visits: number; }>>();
 });
+
+test("assign: a reusable step preserves the accumulator and rejects colliding keys", () => {
+	const reader: Reader<{ env: string; }, { name: string; }> = Reader.make({ name: "Joe" });
+	const step = Reader.assign("visits", () => Reader.make(1));
+	const piped = pipe(reader, step);
+	const direct = step(reader);
+
+	expectTypeOf(piped).toEqualTypeOf<Reader<{ env: string; }, { name: string; } & { visits: number; }>>();
+	expectTypeOf(direct).toEqualTypeOf<Reader<{ env: string; }, { name: string; } & { visits: number; }>>();
+
+	const colliding = Reader.assign("name", () => Reader.make(1));
+
+	// @ts-expect-error — a reusable step that collides with an existing field is rejected in pipe
+	pipe(reader, colliding);
+	// @ts-expect-error — a reusable step that collides with an existing field is rejected when applied directly
+	colliding(reader);
+
+	const dynamicColliding = Reader.assign(String("name"), () => Reader.make(1));
+
+	// @ts-expect-error — a runtime key may equal an existing field
+	pipe(reader, dynamicColliding);
+	// @ts-expect-error — a runtime key may equal an existing field
+	dynamicColliding(reader);
+});
+
+test("assign: a reusable step combines the reader environment with its transform environment", () => {
+	const reader: Reader<{ port: number; }, { name: string; }> = Reader.make({ name: "Joe" });
+	const step = Reader.assign("visits", (accumulator: { name: string; }) => Reader.make(accumulator.name.length));
+	const piped = pipe(reader, step);
+	const direct = step(reader);
+
+	expectTypeOf(piped).toEqualTypeOf<Reader<{ port: number; }, { name: string; } & { visits: number; }>>();
+	expectTypeOf(direct).toEqualTypeOf<Reader<{ port: number; }, { name: string; } & { visits: number; }>>();
+});

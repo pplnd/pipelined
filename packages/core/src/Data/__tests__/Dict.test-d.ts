@@ -31,6 +31,14 @@ test("empty, singleton, from, to: constructs and converts dictionaries", () => {
 
 	expectTypeOf(fromRec).toEqualTypeOf<ReadonlyMap<"a", number>>();
 
+	const config: { port?: number; host?: string; } = { port: 3000 };
+
+	expectTypeOf(Dict.from.record(config)).toEqualTypeOf<ReadonlyMap<"port" | "host", number | string | undefined>>();
+
+	const explicit: { maybe?: number | undefined; } = { maybe: undefined };
+
+	expectTypeOf(Dict.from.record(explicit)).toEqualTypeOf<ReadonlyMap<"maybe", number | undefined>>();
+
 	const fromNull = Dict.from.nullable(new Map([["a", 1]]));
 
 	expectTypeOf(fromNull).toEqualTypeOf<Maybe<ReadonlyMap<string, number>>>();
@@ -75,6 +83,52 @@ test("insert, remove, upsert: updates dictionary entries", () => {
 	const upserted = pipe(d, Dict.upsert("a", (opt) => (Maybe.is.some(opt) ? opt.value + 1 : 0)));
 
 	expectTypeOf(upserted).toEqualTypeOf<ReadonlyMap<string, number>>();
+
+	const roles: ReadonlyMap<"admin" | "viewer", number> = new Map([["admin", 1], ["viewer", 2]]);
+
+	expectTypeOf(
+		pipe(roles, Dict.upsert("admin", (existing: Maybe<number>) => (existing.kind === "Some" ? existing.value + 1 : 0))),
+	).toEqualTypeOf<ReadonlyMap<"admin" | "viewer", number>>();
+
+	const literal = Dict.from.entries([["a", 1]] as const);
+
+	expectTypeOf(pipe(literal, Dict.upsert("a", (existing) => (existing.kind === "Some" ? existing.value + 1 : 0))))
+		.toEqualTypeOf<ReadonlyMap<"a", number>>();
+	expectTypeOf(pipe(literal, Dict.upsert("b", (existing) => (existing.kind === "Some" ? existing.value + 1 : 0))))
+		.toEqualTypeOf<ReadonlyMap<"a" | "b", number>>();
+
+	const strings: ReadonlyMap<string, string> = new Map();
+
+	// @ts-expect-error a map of strings cannot use a numeric updater
+	pipe(strings, Dict.upsert("a", (existing: Maybe<number>) => (existing.kind === "Some" ? existing.value + 1 : 0)));
+});
+
+test("upsert: hoisted operations and zero-argument callbacks work directly and through pipe", () => {
+	const roles: ReadonlyMap<"admin" | "viewer", number> = new Map([["admin", 1], ["viewer", 2]]);
+	const bumpRole = Dict.upsert(
+		"admin",
+		(existing: Maybe<number>) => (existing.kind === "Some" ? existing.value + 1 : 0),
+	);
+
+	expectTypeOf(bumpRole(roles)).toEqualTypeOf<ReadonlyMap<"admin" | "viewer", number>>();
+	expectTypeOf(pipe(roles, bumpRole)).toEqualTypeOf<ReadonlyMap<"admin" | "viewer", number>>();
+
+	const resetRole = Dict.upsert("admin", () => 0);
+
+	expectTypeOf(resetRole(roles)).toEqualTypeOf<ReadonlyMap<"admin" | "viewer", number>>();
+	expectTypeOf(pipe(roles, resetRole)).toEqualTypeOf<ReadonlyMap<"admin" | "viewer", number>>();
+
+	const addEditor = Dict.upsert("editor", () => 3);
+
+	expectTypeOf(addEditor(roles)).toEqualTypeOf<ReadonlyMap<"admin" | "viewer" | "editor", number>>();
+	expectTypeOf(pipe(roles, addEditor)).toEqualTypeOf<ReadonlyMap<"admin" | "viewer" | "editor", number>>();
+
+	const strings: ReadonlyMap<string, string> = new Map();
+
+	// @ts-expect-error a hoisted numeric updater rejects a map of strings
+	bumpRole(strings);
+	// @ts-expect-error a hoisted operation does not apply to a map of strings through pipe
+	pipe(strings, bumpRole);
 });
 
 test("map, filterMap, mapWithKey, mapKeys, mapEntries: transforms dictionary structures", () => {
@@ -132,6 +186,13 @@ test("union, intersection, difference, mergeWith: combines dictionary structures
 	const merged = pipe(d1, Dict.mergeWith((a: number, b: number) => a + b)(d2));
 
 	expectTypeOf(merged).toEqualTypeOf<ReadonlyMap<string, number>>();
+
+	const mergeAdd = Dict.mergeWith((a: number, b: number) => a + b);
+	const literalFirst = Dict.from.entries([["a", 1]] as const);
+	const literalSecond = Dict.from.entries([["b", 2]] as const);
+
+	expectTypeOf(pipe(literalFirst, mergeAdd(literalSecond))).toEqualTypeOf<ReadonlyMap<"a" | "b", number>>();
+	expectTypeOf(mergeAdd(literalFirst, literalSecond)).toEqualTypeOf<ReadonlyMap<"a" | "b", number>>();
 });
 
 test("reduce & reduceWithKey: aggregates dictionary values", () => {

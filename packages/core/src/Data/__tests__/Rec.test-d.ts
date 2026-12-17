@@ -170,6 +170,24 @@ test("NonEmpty: singleton, from.record, and combinators preserve branded non-emp
 	expectTypeOf(mappedKey).toEqualTypeOf<Rec.NonEmpty<string, "a">>();
 });
 
+test("NonEmpty.map and mapWithKey: hoisted operations and zero-argument callbacks work directly and through pipe", () => {
+	const singleton = Rec.NonEmpty.singleton("a", 1);
+	const stringify = Rec.NonEmpty.map((value: number) => value.toString());
+
+	expectTypeOf(stringify(singleton)).toEqualTypeOf<Rec.NonEmpty<string, "a">>();
+	expectTypeOf(pipe(singleton, stringify)).toEqualTypeOf<Rec.NonEmpty<string, "a">>();
+
+	const reset = Rec.NonEmpty.map(() => 0);
+
+	expectTypeOf(reset(singleton)).toEqualTypeOf<Rec.NonEmpty<number, "a">>();
+	expectTypeOf(pipe(singleton, reset)).toEqualTypeOf<Rec.NonEmpty<number, "a">>();
+
+	const label = Rec.NonEmpty.mapWithKey((key: string, value: number) => `${key}:${value}`);
+
+	expectTypeOf(label(singleton)).toEqualTypeOf<Rec.NonEmpty<string, "a">>();
+	expectTypeOf(pipe(singleton, label)).toEqualTypeOf<Rec.NonEmpty<string, "a">>();
+});
+
 test("interface support and key soundness", () => {
 	interface User {
 		readonly name: string;
@@ -403,6 +421,25 @@ test("updateIn: callbacks receive a Maybe of the actual leaf", () => {
 	expectTypeOf(update({})).toBeObject();
 });
 
+test("updateIn: hoisted operations and zero-argument callbacks work through pipe", () => {
+	const user = { contact: { name: " Ada " } };
+	const trim = Rec.updateIn(["contact", "name"], (name: Maybe<string>) => Maybe.getOrElse(() => "Guest")(name).trim());
+
+	expectTypeOf(trim({ contact: { name: " Ada " } })).toEqualTypeOf<{ contact: { name: string; }; }>();
+	expectTypeOf(pipe(user, trim)).toEqualTypeOf<{ contact: { name: string; }; }>();
+
+	const reset = Rec.updateIn(["contact", "name"], () => "anon");
+
+	expectTypeOf(reset({ contact: { name: "Ada" } })).toEqualTypeOf<{ contact: { name: string; }; }>();
+	expectTypeOf(pipe({ contact: { name: "Ada" } }, reset)).toEqualTypeOf<{ contact: { name: string; }; }>();
+	expectTypeOf(pipe(user, Rec.updateIn(["contact", "name"], () => "anon"))).toEqualTypeOf<
+		{ contact: { name: string; }; }
+	>();
+
+	// @ts-expect-error a hoisted operation rejects a record whose leaf does not match the callback
+	trim({ contact: { name: 42 } });
+});
+
 test("pick: open records cannot guarantee requested fields", () => {
 	const groups = pipe(["ok"], Rec.groupBy((status) => status));
 
@@ -426,6 +463,35 @@ test("omit: numeric names are stringified and symbols are skipped", () => {
 	expectTypeOf(Rec.omit("42")({ 42: 1, keep: true, [secret]: 1 })).toEqualTypeOf<{ keep: boolean; }>();
 });
 
+test("omit: runtime-chosen keys and dynamic key lists stay optional", () => {
+	const profile = { id: 1, name: "Ada", email: "ada@example.com" };
+	const choice = constTruthyBool() ? "email" : "name";
+
+	const omitted = pipe(profile, Rec.omit(choice));
+
+	expectTypeOf(omitted.id).toEqualTypeOf<number>();
+	expectTypeOf(omitted.email).toEqualTypeOf<string | undefined>();
+	expectTypeOf(omitted.name).toEqualTypeOf<string | undefined>();
+
+	const dynamicKeys: string[] = ["email"];
+
+	const dynamic = pipe(profile, Rec.omit(...dynamicKeys));
+
+	expectTypeOf(dynamic.id).toEqualTypeOf<number | undefined>();
+	expectTypeOf(dynamic.email).toEqualTypeOf<string | undefined>();
+});
+
+test("lookup: a literal typo yields never while a dynamic string keeps the value union", () => {
+	const profile = { id: 1, name: "Ada", email: "ada@example.com" };
+
+	expectTypeOf(Rec.lookup("id")(profile)).toEqualTypeOf<Maybe<number>>();
+	expectTypeOf(Rec.lookup("emial")(profile)).toEqualTypeOf<Maybe<never>>();
+
+	const dynamicKey: string = constTruthyBool() ? "id" : "name";
+
+	expectTypeOf(Rec.lookup(dynamicKey)(profile)).toEqualTypeOf<Maybe<number | string>>();
+});
+
 test("filter: grouped records visit only present entries", () => {
 	const totals = pipe(
 		[1, 2],
@@ -441,10 +507,30 @@ test("filter: grouped records visit only present entries", () => {
 test("NonEmpty.singleton: a key chosen at runtime does not promise every field", () => {
 	const single = Rec.NonEmpty.singleton(String("id"), 1);
 
-	expectTypeOf(Rec.NonEmpty.values(single)[0]).toEqualTypeOf<number>();
+	expectTypeOf(Rec.NonEmpty.values(single)[0]).toEqualTypeOf<number | undefined>();
 
 	// @ts-expect-error — the key chosen at runtime may not exist
 	single.missing.toFixed();
+});
+
+test("NonEmpty: values and entries keep an explicit undefined in the payload type", () => {
+	const maybeValue: number | undefined = constTruthyBool() ? undefined : 1;
+	const explicit = Rec.NonEmpty.singleton("a", maybeValue);
+
+	expectTypeOf(Rec.NonEmpty.values(explicit)[0]).toEqualTypeOf<number | undefined>();
+	expectTypeOf(Rec.NonEmpty.entries(explicit)[0]).toEqualTypeOf<readonly ["a", number | undefined]>();
+
+	const fromRecord = Rec.NonEmpty.from.record({ a: maybeValue });
+
+	if (fromRecord.kind === "Some") {
+		expectTypeOf(Rec.NonEmpty.values(fromRecord.value)[0]).toEqualTypeOf<number | undefined>();
+	}
+
+	const open: Readonly<Record<string, number | undefined>> = { a: undefined };
+
+	if (Rec.is.nonEmpty(open)) {
+		expectTypeOf(Rec.NonEmpty.values(open)[0]).toEqualTypeOf<number | undefined>();
+	}
 });
 
 test("NonEmpty: a choice of keys keeps payload types", () => {
@@ -519,6 +605,39 @@ test("sparse output: an explicitly stored undefined survives a spread", () => {
 	expectTypeOf(Rec.values(counts)).toEqualTypeOf<readonly (number | undefined)[]>();
 });
 
+test("sparse: a symbol read may be absent and a symbol-keyed record is assignable", () => {
+	const sparse: Rec.Sparse<number> = { a: 1, [Symbol("meta")]: 2 };
+
+	expectTypeOf(sparse.a).toEqualTypeOf<number | undefined>();
+	expectTypeOf(sparse[Symbol("meta")]).toEqualTypeOf<number | { readonly present: number; } | undefined>();
+});
+
+test("updateIn: a pipeline infers the leaf type and accepts an optional leaf annotation", () => {
+	const user = { id: 1, nickname: undefined as string | undefined };
+
+	const bumped = pipe(user, Rec.updateIn(["id"], (value) => (value.kind === "Some" ? value.value + 1 : 0)));
+
+	expectTypeOf(bumped.id).toEqualTypeOf<number>();
+	expectTypeOf(bumped.nickname).toEqualTypeOf<string | undefined>();
+
+	const renamed = pipe(
+		user,
+		Rec.updateIn(["nickname"], (value: Maybe<string | undefined>) => Maybe.getOrElse(() => "anon")(value) ?? "anon"),
+	);
+
+	expectTypeOf(renamed.nickname).toEqualTypeOf<string>();
+
+	const inferred = pipe(
+		user,
+		Rec.updateIn(["nickname"], (value) => (value.kind === "Some" ? value.value ?? "anon" : "anon")),
+	);
+
+	expectTypeOf(inferred.nickname).toEqualTypeOf<string>();
+
+	// @ts-expect-error a leaf that can hold undefined requires an annotation that admits undefined
+	pipe(user, Rec.updateIn(["nickname"], (value: Maybe<string>) => Maybe.getOrElse(() => "anon")(value)));
+});
+
 test("updateIn: preserves unaffected fields and rebuilds the changed path", () => {
 	const bumped = pipe(
 		{ stats: { visits: 1 }, title: "budget" },
@@ -526,6 +645,17 @@ test("updateIn: preserves unaffected fields and rebuilds the changed path", () =
 	);
 
 	expectTypeOf(bumped).toEqualTypeOf<{ stats: { visits: number; }; title: string; }>();
+});
+
+test("updateIn: a generic wrapper preserves the input record's other fields", () => {
+	function bumpAge<T extends { age: number; }>(record: T) {
+		return pipe(record, Rec.updateIn(["age"], (age) => (age.kind === "Some" ? age.value + 1 : 0)));
+	}
+
+	const bumped = bumpAge({ age: 1, name: "Ada" });
+
+	expectTypeOf(bumped).toEqualTypeOf<{ age: number; name: string; }>();
+	expectTypeOf(bumped.name).toEqualTypeOf<string>();
 });
 
 test("NonEmpty: a literal-key record widens to the open non-empty type", () => {
@@ -553,4 +683,51 @@ test("updateIn: a parent missing from the input is created with the changed leaf
 	const addVisit = Rec.updateIn(["stats", "visits"], (count: Maybe<number>) => Maybe.getOrElse(() => 0)(count) + 1);
 
 	expectTypeOf(addVisit({}).stats.visits).toEqualTypeOf<number>();
+});
+
+test("NonEmpty.map and mapWithKey: reject a mapper that misses a union branch", () => {
+	const record = constTruthyBool() ? Rec.NonEmpty.singleton("count", 1) : Rec.NonEmpty.singleton("status", "closed");
+
+	// @ts-expect-error a number-only mapper cannot handle the string branch
+	pipe(record, Rec.NonEmpty.map((n: number) => n.toFixed()));
+	// @ts-expect-error a number-only mapper cannot handle the string branch
+	pipe(record, Rec.NonEmpty.mapWithKey((_k, n: number) => n.toFixed()));
+
+	const wider = pipe(record, Rec.NonEmpty.map((n: number | string) => String(n)));
+
+	expectTypeOf(wider).toEqualTypeOf<Rec.NonEmpty<string, "count"> | Rec.NonEmpty<string, "status">>();
+
+	const single = pipe(Rec.NonEmpty.singleton("count", 1), Rec.NonEmpty.map((n) => n.toFixed()));
+
+	expectTypeOf(single).toEqualTypeOf<Rec.NonEmpty<string, "count">>();
+});
+
+test("updateIn: numeric keys are checked against the record's leaf type", () => {
+	const updateYear = Rec.updateIn(["2026"], (value: Maybe<number>) => Maybe.getOrElse(() => 0)(value) + 1);
+
+	expectTypeOf(updateYear({ 2026: 10 })).toEqualTypeOf<{ 2026: number; }>();
+	expectTypeOf(updateYear({})).toEqualTypeOf<{ 2026: number; }>();
+
+	// @ts-expect-error numeric key leaf is a string, not a number
+	updateYear({ 2026: "closed" });
+});
+
+test("updateIn: optional parents and disjoint unions are checked at the leaf", () => {
+	const trim = Rec.updateIn(["contact", "name"], (value: Maybe<string>) => Maybe.getOrElse(() => "Guest")(value).trim());
+	type OptionalParent = { readonly contact?: { readonly name: string; }; };
+	const optional: OptionalParent = {};
+	const update = (record: OptionalParent) => trim(record);
+
+	expectTypeOf(trim(optional)).toBeObject();
+	expectTypeOf(update(optional)).toBeObject();
+
+	// @ts-expect-error optional parent holds a number leaf
+	trim({ contact: { name: 42 } });
+
+	type Split = { readonly name: number; } | { readonly email: string; };
+	const split: Split = constTruthyBool() ? { name: 2 } : { email: "x" };
+	const nameOp = Rec.updateIn(["name"], (value: Maybe<string>) => Maybe.getOrElse(() => "Guest")(value).trim());
+
+	// @ts-expect-error one union branch holds a number leaf
+	nameOp(split);
 });

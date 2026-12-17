@@ -334,7 +334,7 @@ test("match: pipe form unifies disjoint handler returns when one handler annotat
 
 	const payload = pipe(task, Task.Result.match({ ok: (value): number | "ERR_A" => value, err: (error) => error }));
 
-	expectTypeOf(payload).toEqualTypeOf<Task<number | "ERR_A">>();
+	expectTypeOf(payload).toEqualTypeOf<Task<number | string>>();
 });
 
 test("match: curried pipe form unifies handler returns into one type", () => {
@@ -357,7 +357,7 @@ test("matchValue: auto-unifies disjoint handler returns into their union", () =>
 
 	const out = Task.Result.matchValue(task, { ok: (v) => v, err: (e) => e });
 
-	expectTypeOf(out).toEqualTypeOf<Task<number | "ERR_A">>();
+	expectTypeOf(out).toEqualTypeOf<Task<number | string>>();
 });
 
 test("struct: accepts an interface-typed record of tasks", () => {
@@ -462,11 +462,16 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 
 	expectTypeOf(numeric).toEqualTypeOf<Task.Result<never, { name: string; 42: number; }>>();
 
-	type Disjoint = { readonly email: Task.Result<"bad-email", string>; } | {
-		readonly age: Task.Result<"bad-age", number>;
-	};
-	const disjoint = constTruthyBool() ? { email: Task.Result.make.ok("a@b.c") } : { age: Task.Result.make.ok(42) };
-	const disjointResult = Task.Result.struct(disjoint as Disjoint);
+	const emailTask: Task.Result<"bad-email", string> = constTruthyBool()
+		? Task.Result.make.ok("a@b.c")
+		: Task.Result.make.err("bad-email");
+	const ageTask: Task.Result<"bad-age", number> = constTruthyBool()
+		? Task.Result.make.ok(42)
+		: Task.Result.make.err("bad-age");
+	const emailRecord: { readonly email: Task.Result<"bad-email", string>; } = { email: emailTask };
+	const ageRecord: { readonly age: Task.Result<"bad-age", number>; } = { age: ageTask };
+	const disjoint = constTruthyBool() ? emailRecord : ageRecord;
+	const disjointResult = Task.Result.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<
 		Task.Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
@@ -553,4 +558,242 @@ test("struct: dynamic dictionary keys stay optional", () => {
 			return record.missing.toFixed();
 		}),
 	);
+});
+
+test("mapError: accepts a union of differently-typed tasks and preserves both channels", () => {
+	const okTask: Task.Result<"e1", number> = Task.Result.make.ok(1);
+	const errTask: Task.Result<"e2", string> = Task.Result.make.err("e2");
+	const union: Task.Result<"e1", number> | Task.Result<"e2", string> = constTruthyBool() ? okTask : errTask;
+
+	const mapped = pipe(
+		union,
+		Task.Result.mapError((error) => {
+			expectTypeOf(error).toEqualTypeOf<"e1" | "e2">();
+
+			return error.length;
+		}),
+	);
+
+	expectTypeOf(mapped).toEqualTypeOf<Task.Result<number, number | string>>();
+});
+
+test("getOrElse: accepts a union of differently-typed tasks", () => {
+	const okTask: Task.Result<"e1", number> = Task.Result.make.ok(1);
+	const errTask: Task.Result<"e2", string> = Task.Result.make.err("e2");
+	const union: Task.Result<"e1", number> | Task.Result<"e2", string> = constTruthyBool() ? okTask : errTask;
+
+	expectTypeOf(pipe(union, Task.Result.getOrElse(() => true))).toEqualTypeOf<Task<number | string | boolean>>();
+});
+
+test("recover and recoverUnless: accept a union of differently-typed tasks", () => {
+	const okTask: Task.Result<"e1", number> = Task.Result.make.ok(1);
+	const errTask: Task.Result<"e2", string> = Task.Result.make.err("e2");
+	const union: Task.Result<"e1", number> | Task.Result<"e2", string> = constTruthyBool() ? okTask : errTask;
+
+	const recovered = pipe(
+		union,
+		Task.Result.recover((error) => {
+			expectTypeOf(error).toEqualTypeOf<"e1" | "e2">();
+
+			return Task.Result.make.ok(false);
+		}),
+	);
+
+	expectTypeOf(recovered).toEqualTypeOf<Task.Result<never, number | string | boolean>>();
+
+	const recoveredUnless = pipe(
+		union,
+		Task.Result.recoverUnless((error) => error.length > 1, (error) => Task.Result.make.ok(error.length)),
+	);
+
+	expectTypeOf(recoveredUnless).toEqualTypeOf<Task.Result<"e1" | "e2", number | string>>();
+});
+
+test("tapError, mapBoth, ensure, and matchValue: accept a union of differently-typed tasks", () => {
+	const okTask: Task.Result<"e1", number> = Task.Result.make.ok(1);
+	const errTask: Task.Result<"e2", string> = Task.Result.make.err("e2");
+	const union: Task.Result<"e1", number> | Task.Result<"e2", string> = constTruthyBool() ? okTask : errTask;
+
+	const tapped = pipe(
+		union,
+		Task.Result.tapError((error) => {
+			expectTypeOf(error).toEqualTypeOf<"e1" | "e2">();
+		}),
+	);
+
+	expectTypeOf(tapped).toEqualTypeOf<Task.Result<"e1" | "e2", number | string>>();
+
+	const mappedBoth = pipe(
+		union,
+		Task.Result.mapBoth((error) => {
+			expectTypeOf(error).toEqualTypeOf<"e1" | "e2">();
+
+			return error.length;
+		}, (value) => {
+			expectTypeOf(value).toEqualTypeOf<number | string>();
+
+			return String(value);
+		}),
+	);
+
+	expectTypeOf(mappedBoth).toEqualTypeOf<Task.Result<number, string>>();
+
+	const ensured = pipe(union, Task.Result.ensure((value) => value !== "", () => "empty" as const));
+
+	expectTypeOf(ensured).toEqualTypeOf<Task.Result<"e1" | "e2" | "empty", number | string>>();
+
+	const matched = Task.Result.matchValue(union, {
+		ok: (value) => {
+			expectTypeOf(value).toEqualTypeOf<number | string>();
+
+			return String(value);
+		},
+		err: (error) => {
+			expectTypeOf(error).toEqualTypeOf<"e1" | "e2">();
+
+			return error.length;
+		},
+	});
+
+	expectTypeOf(matched).toEqualTypeOf<Task<string | number>>();
+});
+
+test("tapError and ensure: annotated wider callbacks preserve the task's channels", () => {
+	const source: Task.Result<"e1", number> = Task.Result.make.ok(1);
+
+	const tappedErr = pipe(source, Task.Result.tapError((_error: string) => {}));
+
+	expectTypeOf(tappedErr).toEqualTypeOf<Task.Result<"e1", number>>();
+
+	const ensured = pipe(source, Task.Result.ensure((value: number | string) => value !== "", () => "empty" as const));
+
+	expectTypeOf(ensured).toEqualTypeOf<Task.Result<"e1" | "empty", number>>();
+
+	const mappedErr = pipe(source, Task.Result.mapError((error: string) => error.length));
+
+	expectTypeOf(mappedErr).toEqualTypeOf<Task.Result<number, number>>();
+
+	const mappedBoth = pipe(
+		source,
+		Task.Result.mapBoth((error: string) => error.length, (value: number | string) => String(value)),
+	);
+
+	expectTypeOf(mappedBoth).toEqualTypeOf<Task.Result<number, string>>();
+});
+
+test("match: standalone annotated mapper widens unrelated handler returns to their union", () => {
+	const mapper = Task.Result.match({ ok: (value: number) => `${value}`, err: (error: string) => error.length });
+
+	expectTypeOf(mapper).toEqualTypeOf<(task: Task.Result<string, number>) => Task<string | number>>();
+
+	// @ts-expect-error — the mapper accepts only Task.Result<string, number>
+	mapper(Task.Result.make.ok("wrong"));
+});
+
+test("mapError, tapError, recover, ensure, and mapBoth: curried standalone form infers the task channels", () => {
+	const source: Task.Result<"e1", number> = Task.Result.make.ok(1);
+
+	expectTypeOf(Task.Result.mapError((error: string) => error.length)(source)).toEqualTypeOf<
+		Task.Result<number, number>
+	>();
+	expectTypeOf(Task.Result.tapError((_error: string) => {})(source)).toEqualTypeOf<Task.Result<"e1", number>>();
+	expectTypeOf(Task.Result.recover((_error: string) => Task.Result.make.ok(false))(source)).toEqualTypeOf<
+		Task.Result<never, number | boolean>
+	>();
+	expectTypeOf(Task.Result.ensure((value: number) => value > 0, () => "neg" as const)(source)).toEqualTypeOf<
+		Task.Result<"e1" | "neg", number>
+	>();
+	expectTypeOf(Task.Result.mapBoth((error: string) => error.length, (value: number) => String(value))(source))
+		.toEqualTypeOf<Task.Result<number, string>>();
+});
+
+test("apply: accepts a union of differently-typed function tasks", () => {
+	const functionTask: Task.Result<"e1", (n: number) => string> | Task.Result<"e2", (n: number) => number> =
+		constTruthyBool() ? Task.Result.make.ok((n: number) => String(n)) : Task.Result.make.err("e2");
+
+	const applied = pipe(functionTask, Task.Result.apply(Task.Result.make.ok(1)));
+
+	expectTypeOf(applied).toEqualTypeOf<Task.Result<"e1" | "e2", string | number>>();
+});
+
+test("ensure and apply: explicit type arguments keep their leading public positions", () => {
+	const source: Task.Result<"e1", number> = Task.Result.make.ok(1);
+
+	const ensured = pipe(source, Task.Result.ensure<number, "nonpositive">((value) => value > 0, () => "nonpositive"));
+
+	expectTypeOf(ensured).toEqualTypeOf<Task.Result<"e1" | "nonpositive", number>>();
+
+	const refined = pipe(
+		source,
+		Task.Result.ensure<number, 1, "not-one">((value): value is 1 => value === 1, () => "not-one"),
+	);
+
+	expectTypeOf(refined).toEqualTypeOf<Task.Result<"e1" | "not-one", 1>>();
+
+	const amount: Task.Result<"rate", number> = Task.Result.make.ok(1);
+	const formatter: Task.Result<"no-rate", (value: number) => string> = Task.Result.make.ok(String);
+	const applied = pipe(formatter, Task.Result.apply(amount)<string, "no-rate">);
+
+	expectTypeOf(applied).toEqualTypeOf<Task.Result<"rate" | "no-rate", string>>();
+});
+
+test("tapError and recoverUnless: standalone calls accept exact single-type annotations", () => {
+	const source: Task.Result<"e1", number> = Task.Result.make.ok(1);
+
+	expectTypeOf(Task.Result.tapError((_error: "e1") => {})(source)).toEqualTypeOf<Task.Result<"e1", number>>();
+	expectTypeOf(Task.Result.recoverUnless((error: "e1") => error === "e1", () => Task.Result.make.ok(0))(source))
+		.toEqualTypeOf<Task.Result<"e1", number>>();
+
+	function wrapTapError<E, A>(task: Task.Result<E, A>, sideEffect: (error: E) => void) {
+		return pipe(task, Task.Result.tapError(sideEffect));
+	}
+
+	expectTypeOf(wrapTapError(source, () => {})).toEqualTypeOf<Task.Result<"e1", number>>();
+});
+
+test("match and matchValue: preserve handler object-literal discriminants and branch fields", () => {
+	const source: Task.Result<string, number> = constTruthyBool() ? Task.Result.make.ok(1) : Task.Result.make.err("bad");
+
+	const matched = pipe(
+		source,
+		Task.Result.match({ ok: (value) => ({ kind: "ready", v: value }), err: () => ({ kind: "failed" }) }),
+	);
+
+	expectTypeOf(matched).toEqualTypeOf<
+		Task<{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "failed"; }>
+	>();
+
+	const direct = Task.Result.matchValue(source, {
+		ok: (value) => ({ kind: "ready", v: value }),
+		err: () => ({ kind: "failed" }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		Task<{ readonly kind: "ready"; readonly v: number; } | { readonly kind: "failed"; }>
+	>();
+
+	const narrowed = pipe(
+		matched,
+		Task.map((view) => {
+			if (view.kind === "ready") {
+				expectTypeOf(view.v).toEqualTypeOf<number>();
+
+				return view.kind;
+			}
+
+			expectTypeOf(view.kind).toEqualTypeOf<"failed">();
+
+			return view.kind;
+		}),
+	);
+
+	expectTypeOf(narrowed).toEqualTypeOf<Task<"ready" | "failed">>();
+});
+
+test("match: top-level arrays returned from handlers stay mutable", () => {
+	const source: Task.Result<string, number> = constTruthyBool() ? Task.Result.make.ok(1) : Task.Result.make.err("bad");
+
+	const tags = pipe(source, Task.Result.match({ ok: (value) => [String(value)], err: () => [] }));
+
+	expectTypeOf(tags).toEqualTypeOf<Task<string[]>>();
 });

@@ -252,6 +252,16 @@ test("assign: accumulates values key-by-key in a pipeline", () => {
 	expect(state).toBe(99);
 });
 
+test("assign: a reusable step preserves existing accumulator fields when applied directly", () => {
+	const state: State<number, { name: string; }> = State.make({ name: "Joe" });
+	const step = State.assign("visits", (accumulator: { name: string; }) => State.make(accumulator.name.length));
+	const direct = State.run(7)(step(state));
+	const piped = State.run(7)(pipe(state, step));
+
+	expect(direct).toStrictEqual([{ name: "Joe", visits: 3 }, 7]);
+	expect(piped).toStrictEqual([{ name: "Joe", visits: 3 }, 7]);
+});
+
 // --- focus ---
 
 test("focus: focuses a state computation on a sub-state via Lens", () => {

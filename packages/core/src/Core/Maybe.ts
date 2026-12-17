@@ -1,14 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type {
-	AssignedField,
-	FreshKey,
-	MatchHandlerReturn,
-	WidenedReturn,
-	WithKind,
-	WithValue,
-} from "../internal/InternalTypes";
+import type { AssignedField, FreshKey, KindValueOf, MatchReturn, WithKind, WithValue } from "../internal/InternalTypes";
 import type { Predicate } from "./Predicate.ts";
 import type { Refinement } from "./Refinement.ts";
 import { type Result, Result as CoreResult } from "./Result.ts";
@@ -58,7 +51,7 @@ const isSome = <A>(maybe: Maybe<A>): maybe is Maybe.Some<A> => maybe.kind === "S
 const isNone = <A>(maybe: Maybe<A>): maybe is Maybe.None => maybe.kind === "None";
 
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type StructValueOf<T> = T extends Maybe.Some<infer A> ? A : never;
+type StructValueOf<T> = KindValueOf<T, "Some">;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
 		& {
@@ -81,47 +74,59 @@ type StructSimplify<T> = { [K in keyof T]: T[K]; };
 const matchMaybeCases = <A, B>(cases: { none: () => B; some: (value: A) => B; }) => (maybe: Maybe<A>): B =>
 	isSome(maybe) ? cases.some(maybe.value) : cases.none();
 
-type MatchMaybeCases<A> = { none: () => unknown; some: (value: A) => unknown; };
-
 // A choice between a Some-only and a None-only Maybe carries its payload on one branch only, so
 // reading it from a single branch hands the callback `never` or rejects the piped input. The input
-// is captured in `S`, so every branch contributes its value channel. An intersection with that
-// capture collapses the branch union to `never` for object unions, so the parameter joins `S` with
-// a fresh generic branch instead. The `S` default keeps a standalone annotated mapper tied to `A`.
-function mapMaybe<A, B, S extends Maybe<unknown> = Maybe<A>>(
-	transform: (value: A & StructValueOf<S>) => B,
-): (maybe: S | Maybe<NoInfer<StructValueOf<S> & A>>) => Maybe<B>;
+// is captured in `S`, so every branch contributes its value channel, and the callback parameter is
+// `StructValueOf<S>` rather than a fresh `A` that an annotation could widen the intersection
+// around. A standalone annotated mapper resolves on the `A` overload instead.
+function mapMaybe<S extends Maybe<unknown>, B>(transform: (value: StructValueOf<S>) => B): (maybe: S) => Maybe<B>;
+function mapMaybe<A, B>(transform: (value: A) => B): (maybe: Maybe<A>) => Maybe<B>;
 function mapMaybe(transform: (value: any) => any): (maybe: Maybe<any>) => Maybe<any> {
 	return (maybe) => isSome(maybe) ? makeSome(transform(maybe.value)) : maybe;
 }
 
-function chainMaybe<A = unknown, T extends Maybe<unknown> = Maybe<unknown>, S extends Maybe<unknown> = Maybe<A>>(
-	transform: (value: A & StructValueOf<S>) => T,
-): (maybe: S | Maybe<NoInfer<StructValueOf<S> & A>>) => Maybe<StructValueOf<T>>;
+function chainMaybe<S extends Maybe<unknown>, T extends Maybe<unknown>>(
+	transform: (value: StructValueOf<S>) => T,
+): (maybe: S) => Maybe<StructValueOf<T>>;
+function chainMaybe<A = unknown, T extends Maybe<unknown> = Maybe<unknown>>(
+	transform: (value: A) => T,
+): (maybe: Maybe<A>) => Maybe<StructValueOf<T>>;
 function chainMaybe(transform: (value: any) => Maybe<any>): (maybe: Maybe<any>) => Maybe<any> {
 	return (maybe) => isSome(maybe) ? transform(maybe.value) : maybe;
+}
+
+function tapMaybe<S extends Maybe<unknown>>(
+	sideEffect: (value: StructValueOf<S>) => void,
+): (maybe: S) => Maybe<StructValueOf<S>>;
+function tapMaybe<A>(sideEffect: (value: A) => void): (maybe: Maybe<A>) => Maybe<A>;
+function tapMaybe(sideEffect: (value: any) => void): (maybe: Maybe<any>) => Maybe<any> {
+	return (maybe) => {
+		if (isSome(maybe)) {
+			sideEffect(maybe.value);
+		}
+		return maybe;
+	};
 }
 
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between a Some-only and a None-only Maybe — infer each handler on its own and
 // widen to the union of their returns. The payload comes from the whole input, not from one branch.
-// Each handler return is inferred on its own, so a sync branch beside an async one widens to
-// their union. The payload comes from the whole input, so a choice between a Some-only and a
-// None-only Maybe reaches the handler instead of handing it `never`.
+// Each handler return is inferred through `const`, so object-literal discriminants survive, then
+// normalized so arrays stay mutable and top-level primitive literals widen.
 // The input type leads the parameter list, so an explicit `<A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
-function matchMaybe<S extends Maybe<unknown>, B1, B2>(
+function matchMaybe<S extends Maybe<unknown>, const B1, const B2>(
 	cases: { none: () => B1; some: (value: StructValueOf<S>) => B2; },
-): (maybe: S) => WidenedReturn<B1, B2>;
+): (maybe: S) => MatchReturn<[B1, B2]>;
 function matchMaybe<A, B>(cases: { none: () => B; some: (value: A) => B; }): (maybe: Maybe<A>) => B;
 function matchMaybe(cases: any): any {
 	return matchMaybeCases(cases);
 }
 
-function matchValueMaybe<A, const Cases extends MatchMaybeCases<A>>(
-	maybe: Maybe<A>,
-	cases: Cases,
-): MatchHandlerReturn<Cases>;
+function matchValueMaybe<S extends Maybe<unknown>, const B1, const B2>(
+	maybe: S,
+	cases: { none: () => B1; some: (value: StructValueOf<S>) => B2; },
+): MatchReturn<[B1, B2]>;
 function matchValueMaybe(maybe: Maybe<any>, cases: any): any {
 	return matchMaybeCases(cases)(maybe);
 }
@@ -386,6 +391,8 @@ export const Maybe = {
 	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
 	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
+	 *
 	 * @see {@link Maybe.matchValue} to dispatch on a value directly and return the union of handler
 	 * returns.
 	 * @see {@link Maybe.getOrElse} to extract the value with a fallback.
@@ -416,6 +423,8 @@ export const Maybe = {
 	 *   none: () => null,
 	 * }); // string | null
 	 * ```
+	 *
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
 	 */
 	matchValue: matchValueMaybe,
 
@@ -451,12 +460,7 @@ export const Maybe = {
 	 * );
 	 * ```
 	 */
-	tap: <A>(sideEffect: (value: A) => void) => (maybe: Maybe<A>): Maybe<A> => {
-		if (isSome(maybe)) {
-			sideEffect(maybe.value);
-		}
-		return maybe;
-	},
+	tap: tapMaybe,
 
 	/**
 	 * Executes a side effect when the Maybe is None, without changing the Maybe.
@@ -532,7 +536,7 @@ export const Maybe = {
 	 * ); // Some(8)
 	 * ```
 	 */
-	apply: <A = never>(maybeValue: Maybe<A>) => <B>(maybeFunction: Maybe<(value: A) => B>): Maybe<B> =>
+	apply: <A = never>(maybeValue: Maybe<A>) => <B = never>(maybeFunction: Maybe<(value: A) => B>): Maybe<B> =>
 		isSome(maybeFunction) && isSome(maybeValue) ? makeSome(maybeFunction.value(maybeValue.value)) : makeNone(),
 
 	/**
@@ -635,7 +639,7 @@ export const Maybe = {
 		 * Maybe.sequence.Result(Maybe.make.none());                     // Ok(None)
 		 * ```
 		 */
-		Result: <E, A>(maybe: Maybe<Result<E, A>>): Result<E, Maybe<A>> =>
+		Result: <E = never, A = never>(maybe: Maybe<Result<E, A>>): Result<E, Maybe<A>> =>
 			isNone(maybe)
 				? CoreResult.make.ok(makeNone())
 				: CoreResult.is.ok(maybe.value)

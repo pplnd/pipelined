@@ -229,7 +229,7 @@
 			"name": "Pool",
 			"import": "{ Pool }",
 			"path": "dist/index.mjs",
-			"limit": "3.5 KB",
+			"limit": "3.55 KB",
 			"gzip": true
 		},
 		{
@@ -292,7 +292,7 @@
 			"name": "Optional",
 			"import": "{ Optional }",
 			"path": "dist/index.mjs",
-			"limit": "2 KB",
+			"limit": "2.07 KB",
 			"gzip": true
 		},
 		{
@@ -411,14 +411,14 @@
 			"name": "BigNum",
 			"import": "{ BigNum }",
 			"path": "dist/index.mjs",
-			"limit": "2 KB",
+			"limit": "2.05 KB",
 			"gzip": true
 		},
 		{
 			"name": "Bool",
 			"import": "{ Bool }",
 			"path": "dist/index.mjs",
-			"limit": "2 KB",
+			"limit": "2.02 KB",
 			"gzip": true
 		},
 		{

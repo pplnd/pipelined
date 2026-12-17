@@ -2,9 +2,13 @@ import {
 	type AssignedField,
 	type Awaitable,
 	type FreshKey,
-	type MatchHandlerReturn,
+	type KindErrorOf,
+	type KindValueOf,
+	type MatchReturn,
+	type SourceDefault,
+	type SourceParam,
+	type SourceValue,
 	type TaskValue,
-	type WidenedReturn,
 } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers.ts";
 import { isBudgetExhausted, normalizeBudgetMs } from "../internal/RetryBudget.ts";
@@ -25,10 +29,33 @@ const makeOk = <A>(value: A): Task.Result<never, A> => Task.make(CoreResult.make
 const makeErr = <const E>(error: E): Task.Result<E, never> => Task.make(CoreResult.make.err(error));
 
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type ResultErrOf<R> = R extends CoreResult.Err<infer E> ? E : never;
-type ResultOkOf<R> = R extends CoreResult.Ok<infer A> ? A : never;
-type TaskErrOf<T> = ResultErrOf<TaskValue<T>>;
-type TaskValueOf<T> = ResultOkOf<TaskValue<T>>;
+type TaskErrOf<T> = KindErrorOf<TaskValue<T>, "Err">;
+type TaskValueOf<T> = KindValueOf<TaskValue<T>, "Ok">;
+type TaskValueFor<S extends Task.Result<unknown, unknown>, A> = SourceValue<
+	S,
+	Task.Result<unknown, unknown>,
+	TaskValueOf<S>,
+	A
+>;
+type TaskValueParam<S extends Task.Result<unknown, unknown>, A> = SourceParam<
+	S,
+	Task.Result<unknown, unknown>,
+	TaskValueOf<S>,
+	A
+>;
+type TaskErrFor<S extends Task.Result<unknown, unknown>, Fallback> = SourceValue<
+	S,
+	Task.Result<unknown, unknown>,
+	TaskErrOf<S>,
+	Fallback
+>;
+type TaskErrParam<S extends Task.Result<unknown, unknown>, E, Fallback> = SourceParam<
+	S,
+	Task.Result<unknown, unknown>,
+	E & TaskErrOf<S>,
+	Fallback
+>;
+type FunctionReturnOf<T> = T extends (value: never) => infer B ? B : never;
 type TaskFieldsOf<T> = T extends object ? T[keyof T] : never;
 export type TaskStructOutput<T> = T extends unknown
 	? StructSimplify<
@@ -72,8 +99,6 @@ const matchTaskResultCases =
 	<E, A, B>(cases: { err: (error: E) => B; ok: (value: A) => B; }) => (task: Task.Result<E, A>): Task<Awaited<B>> =>
 		Task.map(CoreResult.match<E, A, B>(cases))(task);
 
-type MatchTaskResultCases<E, A> = { err: (error: E) => unknown; ok: (value: A) => unknown; };
-
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between an Ok-only and an Err-only task — infer each handler on its own and
 // widen to the union of their resolved returns. The channels come from the whole input task.
@@ -82,9 +107,14 @@ type MatchTaskResultCases<E, A> = { err: (error: E) => unknown; ok: (value: A) =
 // Ok-only and an Err-only task reaches both handlers instead of handing one of them `never`.
 // The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
-function matchTaskResult<S extends Task.Result<unknown, unknown>, B1, B2>(
+function matchTaskResult<S extends Task.Result<unknown, unknown>, const B1, const B2>(
 	cases: { err: (error: TaskErrOf<S>) => B1; ok: (value: TaskValueOf<S>) => B2; },
-): (task: S) => Task<Awaited<WidenedReturn<B1, B2>>>;
+): (task: S) => Task<Awaited<MatchReturn<[B1, B2]>>>;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchTaskResult<E, A, const B1, const B2>(
+	cases: { err: (error: E) => B1; ok: (value: A) => B2; },
+): (task: Task.Result<E, A>) => Task<Awaited<MatchReturn<[B1, B2]>>>;
 function matchTaskResult<E, A, B>(
 	cases: { err: (error: E) => B; ok: (value: A) => B; },
 ): (task: Task.Result<E, A>) => Task<Awaited<B>>;
@@ -92,10 +122,10 @@ function matchTaskResult(cases: any): any {
 	return matchTaskResultCases(cases);
 }
 
-function matchValueTaskResult<E, A, const Cases extends MatchTaskResultCases<E, A>>(
-	task: Task.Result<E, A>,
-	cases: Cases,
-): Task<Awaited<MatchHandlerReturn<Cases>>>;
+function matchValueTaskResult<S extends Task.Result<unknown, unknown>, const B1, const B2>(
+	task: S,
+	cases: { err: (error: TaskErrOf<S>) => B1; ok: (value: TaskValueOf<S>) => B2; },
+): Task<Awaited<MatchReturn<[B1, B2]>>>;
 function matchValueTaskResult(task: Task.Result<any, any>, cases: any): any {
 	return matchTaskResultCases(cases)(task);
 }
@@ -194,7 +224,8 @@ export const TaskResult = {
 		 * const taskMaybe = pipe(taskResult, Task.Result.to.Maybe);
 		 * ```
 		 */
-		Maybe: <E, A>(task: Task.Result<E, A>): Task.Maybe<A> => Task.map(CoreResult.to.Maybe)(task),
+		Maybe: <E, A>(task: Task.Result<E, A>): Task.Maybe<A> => (signal) =>
+			Deferred.from.Promise(Deferred.to.Promise(task(signal)).then(CoreResult.to.Maybe)),
 	},
 
 	/**
@@ -260,8 +291,12 @@ export const TaskResult = {
 		<E, F, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
 			transform: (error: E & TaskErrOf<S>) => F,
 		) =>
-		<A = never>(task: S & Task.Result<NoInfer<E & TaskErrOf<S>>, A>): Task.Result<F, A> =>
-			Task.map(CoreResult.mapError<E & TaskErrOf<S>, F>(transform))(task),
+		<A = never>(
+			task: S & Task.Result<NoInfer<E & TaskErrOf<S>>, TaskValueParam<S, A>>,
+		): Task.Result<F, TaskValueFor<S, A>> =>
+			Task.map(CoreResult.mapError<E & TaskErrOf<S>, F>(transform))(
+				task as unknown as Task.Result<E & TaskErrOf<S>, TaskValueFor<S, A>>,
+			),
 
 	/**
 	 * Chains Task.Result computations. If the first succeeds, passes the value to transform.
@@ -345,12 +380,17 @@ export const TaskResult = {
 			T extends Task.Result<unknown, unknown>,
 			S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>,
 		>(fallback: (error: E1 & TaskErrOf<S>) => T) =>
-		<A = never>(task: S & Task.Result<NoInfer<E1 & TaskErrOf<S>>, A>): Task.Result<TaskErrOf<T>, A | TaskValueOf<T>> =>
-			Task.chain((result: Result<E1 & TaskErrOf<S>, A>) =>
+		<A = never>(
+			task: S & Task.Result<NoInfer<E1 & TaskErrOf<S>>, TaskValueParam<S, A>>,
+		): Task.Result<TaskErrOf<T>, TaskValueFor<S, A> | TaskValueOf<T>> =>
+			Task.chain((result: Result<E1 & TaskErrOf<S>, TaskValueFor<S, A>>) =>
 				CoreResult.is.err(result)
-					? fallback(result.error) as Task.Result<TaskErrOf<T>, A | TaskValueOf<T>>
-					: Task.make(result as Result<TaskErrOf<T>, A | TaskValueOf<T>>)
-			)(task as Task<Result<E1 & TaskErrOf<S>, A>>),
+					? fallback(result.error) as Task.Result<TaskErrOf<T>, TaskValueFor<S, A> | TaskValueOf<T>>
+					: Task.make(result as unknown as Result<TaskErrOf<T>, TaskValueFor<S, A> | TaskValueOf<T>>)
+			)(task as unknown as Task<Result<E1 & TaskErrOf<S>, TaskValueFor<S, A>>>) as unknown as Task.Result<
+				TaskErrOf<T>,
+				TaskValueFor<S, A> | TaskValueOf<T>
+			>,
 
 	/**
 	 * Recovers from an error unless the predicate `isBlocked` returns true for that error.
@@ -372,13 +412,21 @@ export const TaskResult = {
 	 * ```
 	 */
 	recoverUnless:
-		<E1, E2 = never, B = never>(isBlocked: Predicate<E1>, fallback: (error: E1) => Task.Result<E2, B>) =>
-		<A = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, A | B> =>
-			Task.chain((result: Result<E1, A>) =>
-				CoreResult.is.err(result) && !isBlocked(result.error)
-					? fallback(result.error)
-					: Task.make(result as Result<E1 | E2, A | B>)
-			)(task as Task<Result<E1, A>>),
+		<E1, E2 = never, B = never, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+			isBlocked: Predicate<E1 & TaskErrOf<S>>,
+			fallback: (error: E1 & TaskErrOf<S>) => Task.Result<E2, B>,
+		) =>
+		<Ex extends E1 = E1, A = never>(
+			task: S & Task.Result<TaskErrParam<S, E1, Ex>, TaskValueParam<S, A>>,
+		): Task.Result<TaskErrFor<S, Ex> | E2, TaskValueFor<S, A> | B> =>
+			Task.chain((result: Result<TaskErrFor<S, Ex>, TaskValueFor<S, A>>) =>
+				CoreResult.is.err(result) && !isBlocked(result.error as unknown as E1 & TaskErrOf<S>)
+					? fallback(result.error as unknown as E1 & TaskErrOf<S>)
+					: Task.make(result as unknown as Result<TaskErrFor<S, Ex> | E2, TaskValueFor<S, A> | B>)
+			)(task as unknown as Task<Result<TaskErrFor<S, Ex>, TaskValueFor<S, A>>>) as unknown as Task.Result<
+				TaskErrFor<S, Ex> | E2,
+				TaskValueFor<S, A> | B
+			>,
 
 	/**
 	 * Returns the success value or a default value if the Task.Result is an error.
@@ -392,8 +440,17 @@ export const TaskResult = {
 	 * ); // Task resolving to 0
 	 * ```
 	 */
-	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(task: Task.Result<E, A>): Task<Awaited<A | B>> =>
-		Task.map(CoreResult.getOrElse<B>(fallback))(task),
+	getOrElse:
+		<B>(fallback: () => B) =>
+		<S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+			task: S,
+		): Task<Awaited<TaskValueOf<S> | B>> =>
+		(signal) =>
+			Deferred.from.Promise(
+				Deferred.to.Promise((task as unknown as Task.Result<unknown, TaskValueOf<S>>)(signal)).then(
+					CoreResult.getOrElse<B>(fallback),
+				),
+			),
 
 	/**
 	 * Executes a side effect on the success value without changing the Task.Result.
@@ -431,8 +488,16 @@ export const TaskResult = {
 	 * )
 	 * ```
 	 */
-	tapError: <E>(sideEffect: (error: E) => void) => <A = never>(task: Task.Result<E, A>): Task.Result<E, A> =>
-		Task.map(CoreResult.tapError<E>(sideEffect))(task),
+	tapError:
+		<E, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+			sideEffect: (error: E & TaskErrOf<S>) => void,
+		) =>
+		<Ex extends E = E, A = never>(
+			task: S & Task.Result<TaskErrParam<S, E, Ex>, TaskValueParam<S, A>>,
+		): Task.Result<TaskErrFor<S, Ex>, TaskValueFor<S, A>> =>
+			Task.map(CoreResult.tapError<TaskErrFor<S, Ex>>(sideEffect as (error: TaskErrFor<S, Ex>) => void))(
+				task as unknown as Task.Result<TaskErrFor<S, Ex>, TaskValueFor<S, A>>,
+			),
 
 	/**
 	 * Applies a function wrapped in a Task.Result to a value wrapped in a Task.Result.
@@ -450,12 +515,29 @@ export const TaskResult = {
 	 */
 	apply:
 		<E2 = never, A = never>(taskResultValue: Task.Result<E2, A>) =>
-		<B, E1 = never>(taskResultFunction: Task.Result<E1, (value: A) => B>): Task.Result<E1 | E2, B> =>
+		<B = never, E1 = never, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+			taskResultFunction:
+				& S
+				& Task.Result<
+					NoInfer<SourceValue<S, Task.Result<unknown, unknown>, TaskErrOf<S>, E1>>,
+					(value: A) => SourceDefault<S, Task.Result<unknown, unknown>> extends true ? B : FunctionReturnOf<TaskValueOf<S>>
+				>,
+		): Task.Result<
+			SourceValue<S, Task.Result<unknown, unknown>, TaskErrOf<S>, E1> | E2,
+			SourceDefault<S, Task.Result<unknown, unknown>> extends true ? B
+				: FunctionReturnOf<TaskValueOf<S>>
+		> =>
 		(signal) =>
 			Deferred.from.Promise(
-				Promise.all([Deferred.to.Promise(taskResultFunction(signal)), Deferred.to.Promise(taskResultValue(signal))]).then((
-					[of_, oa],
-				) => CoreResult.apply(oa)(of_)),
+				Promise.all([
+					Deferred.to.Promise(
+						(taskResultFunction as unknown as Task.Result<
+							SourceValue<S, Task.Result<unknown, unknown>, TaskErrOf<S>, E1>,
+							(value: A) => SourceDefault<S, Task.Result<unknown, unknown>> extends true ? B : FunctionReturnOf<TaskValueOf<S>>
+						>)(signal),
+					),
+					Deferred.to.Promise(taskResultValue(signal)),
+				]).then(([of_, oa]) => CoreResult.apply(oa)(of_)),
 			),
 
 	/**
@@ -1026,18 +1108,30 @@ export const TaskResult = {
 	 * ```
 	 */
 	ensure:
-		(<A, const E2>(predicate: Predicate<A>, onFail: (value: A) => E2) =>
-		<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, A> =>
+		(<A, const E2 = never, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+			predicate: Predicate<TaskValueFor<S, A>>,
+			onFail: (value: TaskValueFor<S, A>) => E2,
+		) =>
+		<E1 = never>(task: S & Task.Result<E1, TaskValueParam<S, A>>): Task.Result<E1 | E2, TaskValueFor<S, A>> =>
 		(signal) =>
-			Deferred.from.Promise(Deferred.to.Promise(task(signal)).then(CoreResult.ensure<A, E2>(predicate, onFail)))) as {
-				<A, B extends A, const E2>(
-					refinement: Refinement<A, B>,
-					onFail: (value: A) => E2,
-				): <E1 = never>(task: Task.Result<E1, A>) => Task.Result<E1 | E2, B>;
-				<A, const E2>(
-					predicate: (value: A) => boolean,
-					onFail: (value: A) => E2,
-				): <E1 = never>(task: Task.Result<E1, A>) => Task.Result<E1 | E2, A>;
+			Deferred.from.Promise(
+				Deferred.to.Promise((task as unknown as Task.Result<E1, TaskValueFor<S, A>>)(signal)).then(
+					CoreResult.ensure<TaskValueFor<S, A>, E2>(predicate, onFail),
+				),
+			)) as unknown as {
+				<
+					A,
+					B extends TaskValueFor<S, A>,
+					const E2 = never,
+					S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>,
+				>(
+					refinement: Refinement<TaskValueFor<S, A>, B>,
+					onFail: (value: TaskValueFor<S, A>) => E2,
+				): <E1 = never>(task: S & Task.Result<E1, TaskValueParam<S, A>>) => Task.Result<E1 | E2, B>;
+				<A, const E2 = never, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+					predicate: (value: TaskValueFor<S, A>) => boolean,
+					onFail: (value: TaskValueFor<S, A>) => E2,
+				): <E1 = never>(task: S & Task.Result<E1, TaskValueParam<S, A>>) => Task.Result<E1 | E2, TaskValueFor<S, A>>;
 			},
 
 	/**
@@ -1055,7 +1149,15 @@ export const TaskResult = {
 	 * ```
 	 */
 	mapBoth:
-		<E1, E2, A, B>(onErr: (error: E1) => E2, onOk: (value: A) => B) =>
-		(task: Task.Result<E1, A>): Task.Result<E2, B> =>
-		(signal) => Deferred.from.Promise(Deferred.to.Promise(task(signal)).then(CoreResult.mapBoth(onErr, onOk))),
+		<E1, E2, A, B, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
+			onErr: (error: E1 & TaskErrOf<S>) => E2,
+			onOk: (value: A & TaskValueOf<S>) => B,
+		) =>
+		(task: S & Task.Result<NoInfer<E1 & TaskErrOf<S>>, NoInfer<A & TaskValueOf<S>>>): Task.Result<E2, B> =>
+		(signal) =>
+			Deferred.from.Promise(
+				Deferred.to.Promise((task as unknown as Task.Result<E1 & TaskErrOf<S>, A & TaskValueOf<S>>)(signal)).then(
+					CoreResult.mapBoth(onErr, onOk),
+				),
+			),
 };

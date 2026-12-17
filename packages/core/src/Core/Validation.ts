@@ -3,9 +3,10 @@
 // =============================================================================
 import {
 	isNonEmptyArr,
-	type MatchHandlerReturn,
+	type KindErrorsOf,
+	type KindValueOf,
+	type MatchReturn,
 	type NonEmptyArr,
-	type WidenedReturn,
 	type WithErrors,
 	type WithKind,
 	type WithValue,
@@ -82,21 +83,36 @@ const isFailed = <E, A>(validation: Validation<E, A>): validation is Validation.
 // =============================================================================
 // Combinators
 // =============================================================================
-function toResult<E1, E2>(
-	combineErrors: (errors: NonEmptyArr<E1>) => E2,
-): <A = never>(validation: Validation<E1, A>) => CoreResult<E2, A>;
-function toResult<E, A>(validation: Validation<E, A>): CoreResult<NonEmptyArr<E>, A>;
-function toResult<E1, E2, A>(arg: ((errors: NonEmptyArr<E1>) => E2) | Validation<E1, A>) {
+// The combine-errors function and the direct Validation input share one callable. The return type
+// switches on the supplied argument: a combine-errors function resolves to the curried converter,
+// while a Validation resolves to the Result directly. Keeping one non-overloaded callable lets
+// `pipe(validation, Validation.to.Result)` infer both channels from the piped value, and the
+// leading `E1`/`E2` parameters keep explicit generic calls (`to.Result<E1, E2>(combineErrors)`)
+// working.
+type ValidationToResultReturn<Arg> = [Arg] extends [(errors: NonEmptyArr<infer E1>) => infer E2]
+	? <A = never>(validation: Validation<E1, A>) => CoreResult<E2, A>
+	: [Arg] extends [Validation<infer E, infer A>] ? CoreResult<NonEmptyArr<E>, A>
+	: never;
+
+function toResult<
+	E1,
+	E2 = never,
+	Arg extends ((errors: NonEmptyArr<never>) => unknown) | Validation<unknown, unknown> = (errors: NonEmptyArr<E1>) => E2,
+>(arg: Arg): ValidationToResultReturn<Arg> {
 	if (typeof arg === "function") {
-		return <A2 = never>(validation: Validation<E1, A2>): CoreResult<E2, A2> =>
-			isPassed(validation) ? CoreResult.make.ok(validation.value) : CoreResult.make.err(arg(validation.errors));
+		return (<A = never>(validation: Validation<E1, A>): CoreResult<E2, A> =>
+			isPassed(validation)
+				? CoreResult.make.ok(validation.value)
+				: CoreResult.make.err(
+					(arg as (errors: NonEmptyArr<E1>) => E2)(validation.errors),
+				)) as unknown as ValidationToResultReturn<Arg>;
 	}
-	return isPassed(arg) ? CoreResult.make.ok(arg.value) : CoreResult.make.err(arg.errors);
+	const validation = arg as Validation<E1, unknown>;
+	return (isPassed(validation)
+		? CoreResult.make.ok(validation.value)
+		: CoreResult.make.err(validation.errors)) as unknown as ValidationToResultReturn<Arg>;
 }
 
-function apply<E2 = never, A = never>(
-	validationValue: Validation<E2, A>,
-): <B, E1 = never>(validationFunction: Validation<E1, (value: A) => B>) => Validation<E1 | E2, B>;
 function apply<E2 = never, A = never>(
 	validationValue: Validation<E2, A>,
 ): <B, E1 = never>(validationFunction: Validation<E1, (value: A) => B>) => Validation<E1 | E2, B> {
@@ -112,8 +128,8 @@ function apply<E2 = never, A = never>(
 }
 
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type StructErrorOf<T> = T extends Validation.Failed<infer E> ? E : never;
-type StructValueOf<T> = T extends Validation.Passed<infer A> ? A : never;
+type StructErrorOf<T> = KindErrorsOf<T, "Failed">;
+type StructValueOf<T> = KindValueOf<T, "Passed">;
 type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
 type StructOutput<T> = T extends unknown
 	? StructSimplify<
@@ -155,19 +171,16 @@ const matchValidationCases =
 	(validation: Validation<E, A>): B =>
 		isPassed(validation) ? cases.passed(validation.value) : cases.failed(validation.errors);
 
-type MatchValidationCases<E, A> = { passed: (value: A) => unknown; failed: (errors: NonEmptyArr<E>) => unknown; };
-
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between a Passed-only and a Failed-only Validation — infer each handler on its
 // own and widen to the union of their returns. The channels come from the whole input.
-// Each handler return is inferred on its own, so a sync branch beside an async one widens to
-// their union. The channels come from the whole input, so a choice between a Passed-only and a
-// Failed-only Validation reaches both handlers instead of handing one of them `never`.
+// Each handler return is inferred through `const`, so object-literal discriminants survive, then
+// normalized so arrays stay mutable and top-level primitive literals widen.
 // The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
-function matchValidation<S extends Validation<unknown, unknown>, B1, B2>(
+function matchValidation<S extends Validation<unknown, unknown>, const B1, const B2>(
 	cases: { passed: (value: StructValueOf<S>) => B1; failed: (errors: NonEmptyArr<StructErrorOf<S>>) => B2; },
-): (validation: S) => WidenedReturn<B1, B2>;
+): (validation: S) => MatchReturn<[B1, B2]>;
 function matchValidation<E, A, B>(
 	cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; },
 ): (validation: Validation<E, A>) => B;
@@ -175,10 +188,10 @@ function matchValidation(cases: any): any {
 	return matchValidationCases(cases);
 }
 
-function matchValueValidation<E, A, const Cases extends MatchValidationCases<E, A>>(
-	validation: Validation<E, A>,
-	cases: Cases,
-): MatchHandlerReturn<Cases>;
+function matchValueValidation<S extends Validation<unknown, unknown>, const B1, const B2>(
+	validation: S,
+	cases: { passed: (value: StructValueOf<S>) => B1; failed: (errors: NonEmptyArr<StructErrorOf<S>>) => B2; },
+): MatchReturn<[B1, B2]>;
 function matchValueValidation(validation: Validation<any, any>, cases: any): any {
 	return matchValidationCases(cases)(validation);
 }
@@ -414,6 +427,8 @@ export const Validation = {
 	 * union of their returns, so a sync branch beside an async one needs no annotation. A standalone
 	 * mapper still needs a shared return type, unless one handler declares the union return.
 	 *
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
+	 *
 	 * @see {@link Validation.matchValue} to dispatch on a value directly and return the union of
 	 * handler returns.
 	 * @see {@link Validation.getOrElse} to extract the success value with a default fallback.
@@ -444,6 +459,8 @@ export const Validation = {
 	 *   failed: errors => errors,
 	 * }); // union of handler returns
 	 * ```
+	 *
+	 * A readonly tuple returned from a handler (for example an `Object.freeze([...] as const)` constant) is widened to a mutable array type, so the result must not be mutated at runtime.
 	 */
 	matchValue: matchValueValidation,
 

@@ -411,6 +411,45 @@ test("matchValue: widens unrelated handler returns to their union", () => {
 	expectTypeOf(out).toEqualTypeOf<Profile | NonEmptyArr<string>>();
 });
 
+test("matchValue: unifies array results as a mutable array", () => {
+	const tag = String("staff");
+	const validation: Validation<string, { name: string; }> = constTruthyBool()
+		? Validation.make.passed({ name: tag })
+		: Validation.make.failed("bad");
+
+	const tags = Validation.matchValue(validation, { passed: (value) => [value.name], failed: () => [] });
+	tags.push("admin");
+	const sendToApi = (_items: string[]): void => {};
+	sendToApi(tags);
+
+	expectTypeOf(tags).toEqualTypeOf<string[]>();
+});
+
+test("matchValue: widens nested handler arrays while preserving discriminants", () => {
+	const profile = { name: "Alice" };
+	const validation: Validation<string, { name: string; }> = constTruthyBool()
+		? Validation.make.passed(profile)
+		: Validation.make.failed("bad");
+
+	const view = Validation.matchValue(validation, {
+		passed: (value) => ({ kind: "valid", tags: [value.name], meta: { state: "ready" } }),
+		failed: (errors) => ({ kind: "invalid", errors }),
+	});
+
+	expectTypeOf(view).toEqualTypeOf<
+		{ readonly kind: "valid"; readonly tags: [string]; readonly meta: { readonly state: "ready"; }; } | {
+			readonly kind: "invalid";
+			readonly errors: NonEmptyArr<string>;
+		}
+	>();
+
+	if (view.kind === "valid") {
+		view.tags.push("admin");
+
+		expectTypeOf(view.meta.state).toEqualTypeOf<"ready">();
+	}
+});
+
 test("match: curried pipe form infers payload channels from the piped data", () => {
 	const profile = { email: "alice@example.com" };
 	const validation = constTruthyBool() ? Validation.make.passed(profile) : Validation.make.failedAll(["invalid email"]);
@@ -462,8 +501,10 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	expectTypeOf(numeric).toEqualTypeOf<Validation<never, { name: string; 42: number; }>>();
 
 	type Disjoint = { readonly email: Validation<string, string>; } | { readonly age: Validation<string, number>; };
-	const disjoint = constTruthyBool() ? { email: Validation.make.passed("a") } : { age: Validation.make.passed(42) };
-	const disjointResult = Validation.struct(disjoint as Disjoint);
+	const disjoint: Disjoint = constTruthyBool()
+		? { email: Validation.make.passed("a") }
+		: { age: Validation.make.passed(42) };
+	const disjointResult = Validation.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<
 		Validation<string, { readonly email: string; } | { readonly age: number; }>
@@ -507,4 +548,64 @@ test("struct: dynamic dictionary keys stay optional", () => {
 		// @ts-expect-error — an unproven dictionary key is not a number
 		struct.value.missing.toFixed();
 	}
+});
+
+test("matchValue & match: preserve handler object-literal discriminants", () => {
+	const validation: Validation<string, number> = constTruthyBool()
+		? Validation.make.passed(1)
+		: Validation.make.failed("bad");
+
+	const direct = Validation.matchValue(validation, {
+		passed: (value) => ({ kind: "passed", value }),
+		failed: (errors) => ({ kind: "failed", errors }),
+	});
+
+	expectTypeOf(direct).toEqualTypeOf<
+		{ readonly kind: "passed"; readonly value: number; } | {
+			readonly kind: "failed";
+			readonly errors: NonEmptyArr<string>;
+		}
+	>();
+
+	const piped = pipe(
+		validation,
+		Validation.match({
+			passed: (value) => ({ kind: "passed", value }),
+			failed: (errors) => ({ kind: "failed", errors }),
+		}),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<
+		{ readonly kind: "passed"; readonly value: number; } | {
+			readonly kind: "failed";
+			readonly errors: NonEmptyArr<string>;
+		}
+	>();
+});
+
+test("matchValue: a single-variant input types the absent handler channel as never", () => {
+	const out = Validation.matchValue(Validation.make.passed(1), {
+		passed: (value) => value + 1,
+		failed: (errors) => {
+			expectTypeOf(errors).toEqualTypeOf<NonEmptyArr<never>>();
+
+			return 0;
+		},
+	});
+
+	expectTypeOf(out).toEqualTypeOf<number>();
+});
+
+test("to.Result: bare pipe keeps validation channels and direct call keeps the error list", () => {
+	const validation: Validation<string, number> = constTruthyBool()
+		? Validation.make.passed(1)
+		: Validation.make.failed("err");
+
+	const bare = pipe(validation, Validation.to.Result);
+
+	expectTypeOf(bare).toEqualTypeOf<Result<NonEmptyArr<string>, number>>();
+
+	const direct = Validation.to.Result(validation);
+
+	expectTypeOf(direct).toEqualTypeOf<Result<NonEmptyArr<string>, number>>();
 });

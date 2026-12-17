@@ -3,6 +3,7 @@
 // =============================================================================
 import { Maybe } from "../Core/Maybe.ts";
 import { Result } from "../Core/Result.ts";
+import type { MatchReturn } from "../internal/InternalTypes";
 
 // =============================================================================
 // Private Helpers & Combinator Implementations
@@ -41,8 +42,9 @@ const any = (conditions: readonly boolean[]): boolean => {
 	return false;
 };
 
-function match<B>(cases: { readonly true: () => B; readonly false: () => B; }): (condition: boolean) => B;
-function match<A, B>(cases: { readonly true: () => A; readonly false: () => B; }): (condition: boolean) => A | B;
+function match<const A, const B>(
+	cases: { readonly true: () => A; readonly false: () => B; },
+): (condition: boolean) => MatchReturn<[A, B]>;
 function match(
 	cases: { readonly true: () => unknown; readonly false: () => unknown; },
 ): (condition: boolean) => unknown {

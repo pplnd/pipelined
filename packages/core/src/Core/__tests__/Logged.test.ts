@@ -312,6 +312,18 @@ test("assign: accumulates values key-by-key in pipeline", () => {
 	expect(log).toStrictEqual(["logged b", "logged c"]);
 });
 
+test("assign: a reusable step preserves existing accumulator fields and appends logs", () => {
+	const logged: Logged<"start", { name: string; }> = Logged.make({ name: "Joe" }, ["start"]);
+	const step = Logged.assign("visits", () => Logged.make(1, ["computed visits"]));
+	const piped = pipe(logged, step);
+	const direct = step(logged);
+
+	expect(piped.value).toStrictEqual({ name: "Joe", visits: 1 });
+	expect(piped.log).toStrictEqual(["start", "computed visits"]);
+	expect(direct.value).toStrictEqual({ name: "Joe", visits: 1 });
+	expect(direct.log).toStrictEqual(["start", "computed visits"]);
+});
+
 test("assign: handles falsy field values", () => {
 	const result = pipe(
 		Logged.make("init"),

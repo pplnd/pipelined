@@ -2,9 +2,11 @@ import {
 	type AssignedField,
 	type Awaitable,
 	type FreshKey,
-	type MatchHandlerReturn,
+	type KindValueOf,
+	type MatchReturn,
+	type SourceParam,
+	type SourceValue,
 	type TaskValue,
-	type WidenedReturn,
 } from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
@@ -13,8 +15,14 @@ import { Task } from "./Task.ts";
 
 const makeSome = <A>(value: A): Task.Maybe<A> => Task.make(CoreMaybe.make.some(value));
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type MaybeOkOf<R> = R extends CoreMaybe.Some<infer A> ? A : never;
-type TaskMaybeValueOf<T> = MaybeOkOf<TaskValue<T>>;
+type TaskMaybeValueOf<T> = KindValueOf<TaskValue<T>, "Some">;
+type TaskMaybeValueFor<S extends Task.Maybe<unknown>, A> = SourceValue<S, Task.Maybe<unknown>, TaskMaybeValueOf<S>, A>;
+type TaskMaybeValueParam<S extends Task.Maybe<unknown>, A, Fallback> = SourceParam<
+	S,
+	Task.Maybe<unknown>,
+	A & TaskMaybeValueOf<S>,
+	Fallback
+>;
 export type TaskMaybeStructOutput<T> = T extends unknown
 	? StructSimplify<
 		& {
@@ -32,8 +40,12 @@ export type TaskMaybeStructOutput<T> = T extends unknown
 type StructSimplify<T> = { [K in keyof T]: T[K]; };
 const makeNone = <A = never>(): Task.Maybe<A> => Task.make(CoreMaybe.make.none());
 
-const mapTaskMaybe = <A, B>(transform: (value: A) => B) => (task: Task.Maybe<A>): Task.Maybe<B> =>
-	Task.map(CoreMaybe.map(transform))(task);
+const mapTaskMaybe =
+	<A, B, S extends Task.Maybe<unknown> = Task.Maybe<unknown>>(transform: (value: A & TaskMaybeValueOf<S>) => B) =>
+	(task: S & Task.Maybe<NoInfer<A & TaskMaybeValueOf<S>>>): Task.Maybe<B> =>
+		Task.map(CoreMaybe.map<A & TaskMaybeValueOf<S>, B>(transform))(
+			task as unknown as Task.Maybe<A & TaskMaybeValueOf<S>>,
+		);
 
 const chainTaskMaybe =
 	<A, T extends Task.Maybe<unknown>>(transform: (value: A) => T) =>
@@ -49,8 +61,6 @@ const matchTaskMaybeCases =
 	<A, B>(cases: { none: () => B; some: (value: A) => B; }) => (task: Task.Maybe<A>): Task<Awaited<B>> =>
 		Task.map(CoreMaybe.match(cases))(task);
 
-type MatchTaskMaybeCases<A> = { none: () => unknown; some: (value: A) => unknown; };
-
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between a Some-only and a None-only task — infer each handler on its own and
 // widen to the union of their resolved returns. The payload comes from the whole input task.
@@ -59,9 +69,14 @@ type MatchTaskMaybeCases<A> = { none: () => unknown; some: (value: A) => unknown
 // Some-only and a None-only task reaches the handler instead of handing it `never`.
 // The input type leads the parameter list, so an explicit `<A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
-function matchTaskMaybe<S extends Task.Maybe<unknown>, B1, B2>(
+function matchTaskMaybe<S extends Task.Maybe<unknown>, const B1, const B2>(
 	cases: { none: () => B1; some: (value: TaskMaybeValueOf<S>) => B2; },
-): (task: S) => Task<Awaited<WidenedReturn<B1, B2>>>;
+): (task: S) => Task<Awaited<MatchReturn<[B1, B2]>>>;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchTaskMaybe<A, const B1, const B2>(
+	cases: { none: () => B1; some: (value: A) => B2; },
+): (task: Task.Maybe<A>) => Task<Awaited<MatchReturn<[B1, B2]>>>;
 function matchTaskMaybe<A, B>(
 	cases: { none: () => B; some: (value: A) => B; },
 ): (task: Task.Maybe<A>) => Task<Awaited<B>>;
@@ -69,10 +84,10 @@ function matchTaskMaybe(cases: any): any {
 	return matchTaskMaybeCases(cases);
 }
 
-function matchValueTaskMaybe<A, const Cases extends MatchTaskMaybeCases<A>>(
-	task: Task.Maybe<A>,
-	cases: Cases,
-): Task<Awaited<MatchHandlerReturn<Cases>>>;
+function matchValueTaskMaybe<S extends Task.Maybe<unknown>, const B1, const B2>(
+	task: S,
+	cases: { none: () => B1; some: (value: TaskMaybeValueOf<S>) => B2; },
+): Task<Awaited<MatchReturn<[B1, B2]>>>;
 function matchValueTaskMaybe(task: Task.Maybe<any>, cases: any): any {
 	return matchTaskMaybeCases(cases)(task);
 }
@@ -289,8 +304,15 @@ export const TaskMaybe = {
 	 * ); // Task resolving to 0
 	 * ```
 	 */
-	getOrElse: <B>(fallback: () => B) => <A = never>(task: Task.Maybe<A>): Task<Awaited<A | B>> =>
-		Task.map(CoreMaybe.getOrElse<B>(fallback))(task),
+	getOrElse:
+		<B>(fallback: () => B) =>
+		<S extends Task.Maybe<unknown> = Task.Maybe<unknown>>(task: S): Task<Awaited<TaskMaybeValueOf<S> | B>> =>
+		(signal) =>
+			Deferred.from.Promise(
+				Deferred.to.Promise((task as unknown as Task.Maybe<TaskMaybeValueOf<S>>)(signal)).then(
+					CoreMaybe.getOrElse<B>(fallback),
+				),
+			),
 
 	/**
 	 * Executes a side effect on the value without changing the Task.Maybe.
@@ -304,8 +326,12 @@ export const TaskMaybe = {
 	 * );
 	 * ```
 	 */
-	tap: <A>(sideEffect: (value: A) => void) => (task: Task.Maybe<A>): Task.Maybe<A> =>
-		Task.map(CoreMaybe.tap(sideEffect))(task),
+	tap:
+		<A, S extends Task.Maybe<unknown> = Task.Maybe<unknown>>(sideEffect: (value: A & TaskMaybeValueOf<S>) => void) =>
+		<A2 extends A = A>(task: S & Task.Maybe<TaskMaybeValueParam<S, A, A2>>): Task.Maybe<TaskMaybeValueFor<S, A2>> =>
+			Task.map(CoreMaybe.tap<TaskMaybeValueFor<S, A2>>(sideEffect as (value: TaskMaybeValueFor<S, A2>) => void))(
+				task as unknown as Task.Maybe<TaskMaybeValueFor<S, A2>>,
+			),
 
 	/**
 	 * Filters the value inside a Task.Maybe. Returns None if the predicate fails.
@@ -319,10 +345,21 @@ export const TaskMaybe = {
 	 * ```
 	 */
 	filter:
-		(<A>(predicate: (value: A) => boolean) => (task: Task.Maybe<A>): Task.Maybe<A> =>
-			Task.map(CoreMaybe.filter(predicate))(task)) as {
-				<A, B extends A>(refinement: (value: A) => value is B): (task: Task.Maybe<A>) => Task.Maybe<B>;
-				<A>(predicate: (value: A) => boolean): (task: Task.Maybe<A>) => Task.Maybe<A>;
+		(<A, S extends Task.Maybe<unknown> = Task.Maybe<unknown>>(predicate: (value: A & TaskMaybeValueOf<S>) => boolean) =>
+		<A2 extends A = A>(task: S & Task.Maybe<TaskMaybeValueParam<S, A, A2>>): Task.Maybe<TaskMaybeValueFor<S, A2>> =>
+			Task.map(CoreMaybe.filter<TaskMaybeValueFor<S, A2>>(predicate as (value: TaskMaybeValueFor<S, A2>) => boolean))(
+				task as unknown as Task.Maybe<TaskMaybeValueFor<S, A2>>,
+			)) as unknown as {
+				<
+					A,
+					S extends Task.Maybe<unknown> = Task.Maybe<unknown>,
+					B extends A & TaskMaybeValueOf<S> = A & TaskMaybeValueOf<S>,
+				>(
+					refinement: (value: A & TaskMaybeValueOf<S>) => value is B,
+				): <A2 extends A = A>(task: S & Task.Maybe<TaskMaybeValueParam<S, A, A2>>) => Task.Maybe<B>;
+				<A, S extends Task.Maybe<unknown> = Task.Maybe<unknown>>(
+					predicate: (value: A & TaskMaybeValueOf<S>) => boolean,
+				): <A2 extends A = A>(task: S & Task.Maybe<TaskMaybeValueParam<S, A, A2>>) => Task.Maybe<TaskMaybeValueFor<S, A2>>;
 			},
 
 	/**

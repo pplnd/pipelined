@@ -17,6 +17,22 @@ type NonEmptyMap<K, V> = Brand<InternalNonEmpty<"Dict">, ReadonlyMap<K, V>>;
 
 type MapKey<M> = M extends ReadonlyMap<infer K, any> ? K : never;
 type MapValue<M> = M extends ReadonlyMap<any, infer V> ? V : never;
+type RecordKeyOf<R> = R extends unknown ? Extract<keyof R, string | number> : never;
+type RecordValueOf<R> = R extends unknown ? R[Extract<keyof R, string | number>] : never;
+type UpsertValue<M> = M extends ReadonlyMap<unknown, infer V> ? V : never;
+type UpsertGuard<M extends ReadonlyMap<unknown, unknown>, V> = [UpsertValue<M>] extends [V] ? unknown : never;
+// When no dictionary is known at build time, the operation stays generic over any matching map.
+// A dictionary supplied by the pipeline lets the loader infer the input type through the context.
+type UpsertGenericOperation<K, V, B> = <N extends ReadonlyMap<unknown, V>>(
+	dict: N,
+) => ReadonlyMap<MapKey<N> | K, MapValue<N> | B>;
+type UpsertOverloadOperation<K, M extends ReadonlyMap<unknown, unknown>, V, B> = {
+	<N extends ReadonlyMap<unknown, V>>(dict: N): ReadonlyMap<MapKey<N> | K, MapValue<N> | B>;
+	(dict: M & UpsertGuard<M, V>): ReadonlyMap<MapKey<M> | K, MapValue<M> | B>;
+};
+type UpsertOperation<K, M extends ReadonlyMap<unknown, unknown>, V, B> = [M] extends [never]
+	? UpsertGenericOperation<K, V, B>
+	: UpsertOverloadOperation<K, M, V, B>;
 
 // =============================================================================
 // Private Helpers & Combinator Implementations
@@ -83,19 +99,20 @@ const DictFrom = {
 		new globalThis.Map<K, V>(entries as (readonly [K, V])[]),
 
 	/**
-	 * Creates a dictionary from a plain record.
+	 * Creates a dictionary from a plain record. Optional properties are accepted: an absent property
+	 * is skipped, while a present property stored with `undefined` is kept with that value.
 	 *
 	 * @example
 	 * ```ts
 	 * Dict.from.record({ a: 1, b: 2 }); // ReadonlyMap { "a" => 1, "b" => 2 }
 	 * ```
 	 */
-	record: <K extends string, V>(record: Readonly<Record<K, V>>): ReadonlyMap<K, V> => {
-		const recordKeys = Object.keys(record) as K[];
-		const result = new globalThis.Map<K, V>();
+	record: <R extends object>(record: R): ReadonlyMap<`${RecordKeyOf<R>}`, RecordValueOf<R>> => {
+		const recordKeys = Object.keys(record) as (`${RecordKeyOf<R>}`)[];
+		const result = new globalThis.Map<`${RecordKeyOf<R>}`, RecordValueOf<R>>();
 		for (let i = 0; i < recordKeys.length; i++) {
 			const key = recordKeys[i];
-			result.set(key, record[key]);
+			result.set(key, (record as Readonly<Record<string, RecordValueOf<R>>>)[key]);
 		}
 		return result;
 	},
@@ -250,18 +267,31 @@ const remove =
 	};
 
 /**
- * Inserts or updates a key using a callback that receives the existing value if present.
- *
- * When the dictionary's value type is wider than the callback's inferred type, annotate the
- * callback parameter explicitly; the value type is supplied by the second argument.
+ * Inserts or updates a key using a callback that receives the existing value if present. The
+ * dictionary may hold keys beyond the one being written, and those keys stay typed on the result.
+ * The callback's `Maybe` payload comes from the dictionary's value type, so an inline operation
+ * inside `pipe` needs no annotation, a reusable operation (`const bump = Dict.upsert("admin", ...)`)
+ * works when called directly or passed to `pipe`, and a callback that ignores its argument (`() =>
+ * 0`) infers the dictionary's value type from the dictionary itself. Annotate the callback when a
+ * callback parameter type is wider than the dictionary's values, such as an optional property.
  *
  * @see {@link insert} for unconditional key setting.
  */
-const upsert = <K, V>(key: K, update: (existing: Maybe<V>) => V) => (dict: ReadonlyMap<K, V>): ReadonlyMap<K, V> => {
-	const res = new globalThis.Map(dict);
-	const existing = dict.has(key) ? Maybe.make.some(dict.get(key) as V) : Maybe.make.none();
-	res.set(key, update(existing));
-	return res;
+const upsert = <
+	const K,
+	B,
+	M extends ReadonlyMap<unknown, unknown> = never,
+	V = [M] extends [never] ? unknown : UpsertValue<M>,
+>(key: K, update: (existing: Maybe<V>) => B): UpsertOperation<K, M, V, B> => {
+	const run = <N extends ReadonlyMap<unknown, unknown>>(dict: N): ReadonlyMap<MapKey<N> | K, MapValue<N> | B> => {
+		const res = new globalThis.Map<MapKey<N> | K, MapValue<N> | B>(dict as ReadonlyMap<MapKey<N>, MapValue<N>>);
+		const existing = dict.has(key as MapKey<N>)
+			? Maybe.make.some(dict.get(key as MapKey<N>) as MapValue<N>)
+			: Maybe.make.none();
+		res.set(key as MapKey<N> | K, update(existing as Maybe<V>) as MapValue<N> | B);
+		return res;
+	};
+	return run as unknown as UpsertOperation<K, M, V, B>;
 };
 
 /**
@@ -451,7 +481,8 @@ const reduceWithKey =
 
 /**
  * Merges two dictionaries using a combination function on collisions.
- * Supports both uncurried `(first, second)` and curried `(second)(first)` invocation.
+ * Supports both uncurried `(first, second)` and curried `(second)(first)` invocation. The two
+ * dictionaries may have different key types; the result carries the union of both key types.
  *
  * @example
  * ```ts
@@ -465,8 +496,8 @@ const reduceWithKey =
 function mergeWith<V>(
 	combine: (first: V, second: V) => V,
 ): {
-	<K>(first: ReadonlyMap<K, V>, second: ReadonlyMap<K, V>): ReadonlyMap<K, V>;
-	<K>(second: ReadonlyMap<K, V>): (first: ReadonlyMap<K, V>) => ReadonlyMap<K, V>;
+	<K1, K2>(first: ReadonlyMap<K1, V>, second: ReadonlyMap<K2, V>): ReadonlyMap<K1 | K2, V>;
+	<K2>(second: ReadonlyMap<K2, V>): <K1>(first: ReadonlyMap<K1, V>) => ReadonlyMap<K1 | K2, V>;
 } {
 	return (<K>(arg1: ReadonlyMap<K, V>, arg2?: ReadonlyMap<K, V>) => {
 		if (arg2 !== undefined) {
@@ -486,9 +517,9 @@ function mergeWith<V>(
 			}
 			return res;
 		};
-	}) as {
-		<K>(first: ReadonlyMap<K, V>, second: ReadonlyMap<K, V>): ReadonlyMap<K, V>;
-		<K>(second: ReadonlyMap<K, V>): (first: ReadonlyMap<K, V>) => ReadonlyMap<K, V>;
+	}) as unknown as {
+		<K1, K2>(first: ReadonlyMap<K1, V>, second: ReadonlyMap<K2, V>): ReadonlyMap<K1 | K2, V>;
+		<K2>(second: ReadonlyMap<K2, V>): <K1>(first: ReadonlyMap<K1, V>) => ReadonlyMap<K1 | K2, V>;
 	};
 }
 

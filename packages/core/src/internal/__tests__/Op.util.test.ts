@@ -854,3 +854,44 @@ test("poll: executes periodic ticks across all strategy factories", async () => 
 		expect(manager.state).toBeDefined();
 	}
 });
+
+test("managers: every emit skips a listener unsubscribed during the same notification", async () => {
+	const op = Op.make((n: number) => Task.Result.tryCatch(() => Promise.resolve(n * 2), { onError: String }));
+	const mk = makeKeyed(op, (n: number) => String(n), "exclusive");
+	const plainManagers = [
+		makeRestartable(op),
+		makeExclusive(op),
+		makeQueue(op),
+		makeBuffered(op),
+		makeDebounced(op, Duration.milliseconds(5), false),
+		makeThrottled(op, Duration.milliseconds(5), false),
+		makeConcurrent(op, 2, "drop"),
+		makeOnce(op),
+	];
+
+	for (const manager of plainManagers) {
+		const second: string[] = [];
+		const secondSub: { unsubscribe?: () => void; } = {};
+		manager.subscribe(() => {
+			secondSub.unsubscribe?.();
+		});
+		secondSub.unsubscribe = manager.subscribe((state) => second.push(state.kind));
+		await Deferred.to.Promise(manager.run(1));
+
+		expect(second).toStrictEqual([]);
+	}
+
+	const second: string[] = [];
+	const secondSub: { unsubscribe?: () => void; } = {};
+	mk.subscribe(() => {
+		secondSub.unsubscribe?.();
+	});
+	secondSub.unsubscribe = mk.subscribe((snapshot) => {
+		for (const state of snapshot.values()) {
+			second.push(state.kind);
+		}
+	});
+	await Deferred.to.Promise(mk.run(1));
+
+	expect(second).toStrictEqual([]);
+});

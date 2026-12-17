@@ -390,6 +390,18 @@ test("andThen: no-op on set when inner index focus is absent", () => {
 	expect(pipe(wrapper, Optional.set(wrapperFirstOpt)("hello"))).toStrictEqual({ items: [] });
 });
 
+test("andThen: preserves the outer reference when the inner indexed set is a no-op", () => {
+	type ListWrapper = { items?: readonly string[]; };
+	const itemsOpt = Optional.from.property<ListWrapper>()("items");
+	const firstItemOpt = Optional.from.index<string>(0);
+	const wrapperFirstOpt = pipe(itemsOpt, Optional.andThen(firstItemOpt));
+	const empty: ListWrapper = { items: [] };
+	const hole: ListWrapper = { items: new Array<string>(1) };
+
+	expect(pipe(empty, Optional.set(wrapperFirstOpt)("hello"))).toBe(empty);
+	expect(pipe(hole, Optional.set(wrapperFirstOpt)("hello"))).toBe(hole);
+});
+
 // ---------------------------------------------------------------------------
 // andThenLens
 // ---------------------------------------------------------------------------
@@ -487,9 +499,20 @@ test("from.index: a hole has no focus but explicit undefined does", () => {
 	expect(slot.set(1)([undefined])).toStrictEqual([1]);
 });
 
-test("from.property: ignores inherited prototype functions", () => {
-	const toFixedOpt = Optional.from.property<Record<string, number>>()(String("toFixed"));
+test("from.property: ignores inherited prototype members and writes own properties", () => {
+	const toStringOpt = Optional.from.property<Record<string, unknown>>()("toString");
 
-	expect(toFixedOpt.get({})).toStrictEqual(Maybe.make.none());
-	expect(toFixedOpt.get({ toFixed: 1 })).toStrictEqual(Maybe.make.some(1));
+	expect(toStringOpt.get({})).toStrictEqual(Maybe.make.none());
+	expect(toStringOpt.get({ toString: 1 })).toStrictEqual(Maybe.make.some(1));
+
+	const updated = toStringOpt.set("custom")({});
+
+	expect(updated).toStrictEqual({ toString: "custom" });
+	expect(Object.hasOwn(updated, "toString")).toBe(true);
+
+	const inherited: Record<string, unknown> = Object.create({ inherited: 1 });
+	const inheritedOpt = Optional.from.property<Record<string, unknown>>()("inherited");
+
+	expect(inheritedOpt.get(inherited)).toStrictEqual(Maybe.make.none());
+	expect(Object.hasOwn(inheritedOpt.set(2)(inherited), "inherited")).toBe(true);
 });

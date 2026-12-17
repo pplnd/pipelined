@@ -186,6 +186,17 @@ test("struct: ignores prototype properties on fields definition", () => {
 	expect(structCombinable.combine({ count: 5 })({ count: 10 })).toStrictEqual({ count: 15 });
 });
 
+test("struct: empty fold result is frozen and cannot mutate later folds", () => {
+	const c = Combinable.struct({ count: Combinable.sum, tags: Combinable.array<string>() });
+	const first = Combinable.combineAll(c)([]);
+
+	expect(Object.isFrozen(first)).toBe(true);
+	expect(() => {
+		Object.assign(first, { count: 99 });
+	}).toThrow(TypeError);
+	expect(Combinable.combineAll(c)([{ count: 1, tags: [] }])).toStrictEqual({ count: 1, tags: [] });
+});
+
 // --- side-effect isolation ---
 
 test("combineAll: executes side effects during combination", () => {

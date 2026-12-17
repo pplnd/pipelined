@@ -1,4 +1,12 @@
-import type { MatchHandlerReturn, WidenedReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
+import type {
+	KindErrorOf,
+	KindFieldOf,
+	KindValueOf,
+	MatchReturn,
+	WithError,
+	WithKind,
+	WithValue,
+} from "../internal/InternalTypes";
 import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Aborted } from "./Aborted.ts";
@@ -438,28 +446,29 @@ const makeBatcher = <K, E = never, V = never>(
 	return { load, loadMany, flush };
 };
 
-type MatchOutcomeCases<E, V, K> = {
-	readonly ok: (value: V) => unknown;
-	readonly missing: (key: K) => unknown;
-	readonly err: (error: E) => unknown;
-};
-
-type OutcomeErrorOf<S> = S extends Batcher.Err<infer E> ? E : never;
-type OutcomeValueOf<S> = S extends Batcher.Ok<infer V> ? V : never;
-type OutcomeKeyOf<S> = S extends Batcher.Missing<infer K> ? K : never;
+type OutcomeErrorOf<S> = KindErrorOf<S, "BatcherErr">;
+type OutcomeValueOf<S> = KindValueOf<S, "BatcherOk">;
+type OutcomeKeyOf<S> = KindFieldOf<S, "BatcherMissing", "key">;
 
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between variant-only outcomes — infer each handler on its own and widen to the
 // union of their returns. The channels come from the whole input, not from one branch.
+// Each handler return is inferred through `const`, so object-literal discriminants survive, then
+// normalized so arrays stay mutable and top-level primitive literals widen.
 // The input type leads the parameter list, so an explicit `<E, V, K, B>` call fails this
 // overload's constraint and resolves on the shared-return overload below.
-function matchOutcome<S extends Batcher.Outcome<unknown, unknown, unknown>, B1, B2, B3>(
+function matchOutcome<S extends Batcher.Outcome<unknown, unknown, unknown>, const B1, const B2, const B3>(
 	cases: {
 		readonly ok: (value: OutcomeValueOf<S>) => B1;
 		readonly missing: (key: OutcomeKeyOf<S>) => B2;
 		readonly err: (error: OutcomeErrorOf<S>) => B3;
 	},
-): (outcome: S) => WidenedReturn<B1, WidenedReturn<B2, B3>>;
+): (outcome: S) => MatchReturn<[B1, B2, B3]>;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchOutcome<E, V, K, const B1, const B2, const B3>(
+	cases: { readonly ok: (value: V) => B1; readonly missing: (key: K) => B2; readonly err: (error: E) => B3; },
+): (outcome: Batcher.Outcome<E, V, K>) => MatchReturn<[B1, B2, B3]>;
 function matchOutcome<E, V, K, B>(
 	cases: { readonly ok: (value: V) => B; readonly missing: (key: K) => B; readonly err: (error: E) => B; },
 ): (outcome: Batcher.Outcome<E, V, K>) => B;
@@ -467,10 +476,14 @@ function matchOutcome(cases: any): any {
 	return matchOutcomeCases(cases);
 }
 
-function matchValueOutcome<E, V, K, const Cases extends MatchOutcomeCases<E, V, K>>(
-	outcome: Batcher.Outcome<E, V, K>,
-	cases: Cases,
-): MatchHandlerReturn<Cases>;
+function matchValueOutcome<S extends Batcher.Outcome<unknown, unknown, unknown>, const B1, const B2, const B3>(
+	outcome: S,
+	cases: {
+		readonly ok: (value: OutcomeValueOf<S>) => B1;
+		readonly missing: (key: OutcomeKeyOf<S>) => B2;
+		readonly err: (error: OutcomeErrorOf<S>) => B3;
+	},
+): MatchReturn<[B1, B2, B3]>;
 function matchValueOutcome(outcome: Batcher.Outcome<any, any, any>, cases: any): any {
 	return matchOutcomeCases(cases)(outcome);
 }

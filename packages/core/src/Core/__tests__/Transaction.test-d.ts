@@ -1,5 +1,6 @@
 import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
+import { Brand } from "../../Types/Brand.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
@@ -131,6 +132,29 @@ test("run: domain input shaped like options is passed unchanged", () => {
 	expectTypeOf(Transaction.run<SignalInput>({ signal: controller.signal })(tx)).toEqualTypeOf<
 		Deferred<Result<Transaction.Failure<Aborted, never>, { readonly inspect: boolean; }>>
 	>();
+});
+
+test("run: preserves branded and built-in input fields while widening tuples", () => {
+	type UserId = Brand<"UserId", string>;
+	const toUserId = Brand.wrap<"UserId", string>();
+	type Input = { readonly userId: UserId; readonly timeout: Duration; readonly since: Date; readonly tags: string[]; };
+	const inspect = Transaction.stepFactory<Input>()("inspect", ({ ctx }) => {
+		expectTypeOf(ctx.input.userId).toEqualTypeOf<UserId>();
+		expectTypeOf(ctx.input.timeout).toEqualTypeOf<Duration>();
+		expectTypeOf(ctx.input.since).toEqualTypeOf<Date>();
+
+		return Task.Result.make.ok(ctx.input.tags.length);
+	});
+	const tx = Transaction.make(inspect);
+
+	expectTypeOf(
+		Transaction.run({ userId: toUserId("u1"), timeout: Duration.seconds(1), since: new Date(), tags: ["a", "b"] })(tx),
+	).toEqualTypeOf<Deferred<Result<Transaction.Failure<Aborted, never>, { readonly inspect: number; }>>>();
+
+	// @ts-expect-error — tags must be strings
+	Transaction.run({ userId: toUserId("u1"), timeout: Duration.seconds(1), since: new Date(), tags: [1] })(tx);
+	// @ts-expect-error — timeout must be a Duration, not a plain number
+	Transaction.run({ userId: toUserId("u1"), timeout: 5, since: new Date(), tags: ["a"] })(tx);
 });
 
 test("make: combines independent input requirements without losing either", () => {

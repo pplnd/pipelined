@@ -68,24 +68,37 @@ export function tap<A>(f: (a: A) => void) {
  *   tapLog({ label: "Count" }) // logs: [Count]: 42
  * );
  * ```
+ *
+ * A configured helper is generic over the piped value when its options carry no `formatter`
+ * callback, so storing it in a variable preserves the pipeline type:
+ * ```ts
+ * const logUser = tapLog({ label: "User" });
+ * pipe({ id: 1, name: "Alice" }, logUser, (u) => u.name); // u is inferred as { id: number; name: string }
+ * ```
  */
-export const tapLog = <A>(options?: tapLog.Options<A>) => (a: A): A => {
+export function tapLog<A>(options: tapLog.Options<A> & { readonly formatter: (value: A) => string; }): (a: A) => A;
+export function tapLog(
+	options?: { readonly label?: string; readonly logger?: (message: string) => void; },
+): <A>(a: A) => A;
+export function tapLog(options?: tapLog.Options<unknown>): <A>(a: A) => A {
 	const logger = options?.logger ?? console.log;
-	const formatter = options?.formatter ?? ((val: A) => {
+	const formatter = options?.formatter ?? ((val: unknown) => {
 		try {
 			return typeof val === "object" && val !== null ? (JSON.stringify(val) ?? "[unserializable]") : String(val);
 		} catch {
 			return String(val);
 		}
 	});
-	const formatted = formatter(a);
-	if (options?.label !== undefined) {
-		logger(`[${options.label}]: ${formatted}`);
-	} else {
-		logger(formatted);
-	}
-	return a;
-};
+	return <A>(a: A): A => {
+		const formatted = formatter(a);
+		if (options?.label !== undefined) {
+			logger(`[${options.label}]: ${formatted}`);
+		} else {
+			logger(formatted);
+		}
+		return a;
+	};
+}
 
 /**
  * Performs a deep structured inspect formatting on the piped value, returning it unchanged.
@@ -100,7 +113,7 @@ export const tapLog = <A>(options?: tapLog.Options<A>) => (a: A): A => {
  * );
  * ```
  */
-export const tapInspect = <A>(options?: tapInspect.Options) => (a: A): A => {
+export const tapInspect = (options?: tapInspect.Options) => <A>(a: A): A => {
 	const label = options?.label;
 	const depth = options?.depth ?? null;
 	const colors = options?.colors ?? true;
@@ -229,6 +242,7 @@ export namespace tapLog {
 		/**
 		 * A custom formatter function to convert the piped value to a string.
 		 * Defaults to `JSON.stringify` for objects and `String(value)` for primitives.
+		 * Supplying a formatter binds the piped value type to its parameter.
 		 */
 		readonly formatter?: (value: A) => string;
 	};

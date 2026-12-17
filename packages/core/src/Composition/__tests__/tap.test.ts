@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { Deferred } from "../../Core/Deferred.ts";
+import type { Duration } from "../../Types/Duration.ts";
 import { pipe } from "../pipe.ts";
 import { tap, tapAsync, tapInspect, tapLog, tapTime } from "../tap.ts";
 
@@ -271,7 +272,7 @@ test("async: catches promise rejection and routes to onError", async () => {
 // --- tapTime ---
 
 test("time: times synchronous execution and triggers onFinish callback", () => {
-	let finishedDuration: any = null;
+	let finishedDuration: Duration | null = null;
 	const syncFn = (n: number) => n * 2;
 
 	const res = pipe(
@@ -288,7 +289,7 @@ test("time: times synchronous execution and triggers onFinish callback", () => {
 });
 
 test("time: times asynchronous resolution and triggers onFinish callback", async () => {
-	let finishedDuration: any = null;
+	let finishedDuration: Duration | null = null;
 	const asyncFn = async (_n: number) => {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	};
@@ -312,7 +313,7 @@ test("time: times asynchronous resolution and triggers onFinish callback", async
 });
 
 test("time: triggers onFinish callback when function throws", () => {
-	let finishedDuration: any = null;
+	let finishedDuration: Duration | null = null;
 	const throwingFn = () => {
 		throw new Error("sync crash");
 	};
@@ -351,7 +352,7 @@ test("log: handles circular objects gracefully", () => {
 	const logger = (msg: string) => {
 		logged = msg;
 	};
-	const circular: any = {};
+	const circular: Record<string, unknown> = {};
 	circular.self = circular;
 
 	const res = pipe(circular, tapLog({ logger }));
@@ -361,9 +362,9 @@ test("log: handles circular objects gracefully", () => {
 });
 
 test("inspect: handles circular objects with fallback formatting", () => {
-	const builtinSpy = vi.spyOn(process, "getBuiltinModule").mockReturnValue(undefined as any);
+	const builtinSpy = vi.spyOn(process, "getBuiltinModule").mockReturnValue(undefined);
 	const spy = vi.spyOn(console, "log").mockImplementation(() => {});
-	const circular: any = {};
+	const circular: Record<string, unknown> = {};
 	circular.self = circular;
 
 	tapInspect()(circular);
@@ -378,8 +379,8 @@ test("inspect: handles circular objects with fallback formatting", () => {
 });
 
 test("time: triggers onFinish callback when async function rejects", async () => {
-	let finishedDuration: any = null;
-	let capturedPromise: Promise<any> | null = null;
+	let finishedDuration: Duration | null = null;
+	let capturedPromise: Promise<void> | null = null;
 	const asyncRejectFn = (_n: number) => {
 		capturedPromise = (async () => {
 			await new Promise((resolve) => setTimeout(resolve, 10));
@@ -425,7 +426,7 @@ test("async: operates with Deferred tasks", async () => {
 });
 
 test("time: times Deferred function and triggers onFinish asynchronously", async () => {
-	let finishedDuration: any = null;
+	let finishedDuration: Duration | null = null;
 	const deferredFn = (_n: number) => {
 		const p = new Promise<void>((resolve) => setTimeout(resolve, 10));
 		return Deferred.from.Promise(p);
@@ -450,7 +451,7 @@ test("time: times Deferred function and triggers onFinish asynchronously", async
 });
 
 test("log: handles circular objects using fallback formatting", () => {
-	const circular: any = { name: "test" };
+	const circular: Record<string, unknown> = { name: "test" };
 	circular.self = circular;
 
 	let loggedMsg = "";
@@ -480,7 +481,7 @@ test("time: does not log when the function throws synchronously", () => {
 
 test("time: logs to console on async rejection when label config is provided", async () => {
 	const spy = vi.spyOn(console, "log").mockImplementation(() => {});
-	let capturedPromise: Promise<any> | null = null;
+	let capturedPromise: Promise<void> | null = null;
 	const asyncRejectFn = (_n: number) => {
 		capturedPromise = (async () => {
 			await new Promise((resolve) => setTimeout(resolve, 10));
@@ -495,6 +496,66 @@ test("time: logs to console on async rejection when label config is provided", a
 	expect(spy).toHaveBeenCalledWith(expect.any(String));
 
 	spy.mockRestore();
+});
+
+test("tapLog: a pre-bound helper passes the value through a pipeline", () => {
+	let logged = "";
+	const log = tapLog({
+		label: "User",
+		logger: (message) => {
+			logged = message;
+		},
+	});
+	const user = { id: 1, name: "Alice" };
+
+	const result = pipe(user, log, (u) => ({ ...u, name: u.name.toUpperCase() }));
+
+	expect(result).toStrictEqual({ id: 1, name: "ALICE" });
+	expect(logged).toBe('[User]: {"id":1,"name":"Alice"}');
+});
+
+test("tapInspect: a pre-bound helper keeps the value type through a pipeline", () => {
+	const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+	try {
+		const inspect = tapInspect({ label: "Order" });
+		const order = { id: 1, total: 42 };
+
+		const result = pipe(order, inspect, (o) => o.total * 2);
+
+		expect(result).toBe(84);
+		expect(spy).toHaveBeenCalledWith(expect.stringContaining("[Order]:"));
+	} finally {
+		spy.mockRestore();
+	}
+});
+
+test("tapAsync: a pre-bound callback keeps the value type through a pipeline", () => {
+	let calledWith: { n: number; } | null = null;
+	const record = tapAsync((value: { n: number; }) => {
+		calledWith = value;
+		return Promise.resolve();
+	});
+
+	const order = { n: 3 };
+	const result = pipe(order, record, (v) => v.n);
+
+	expect(result).toBe(3);
+	expect(calledWith).toBe(order);
+});
+
+test("tapLog: a formatter-bound helper interprets the piped value with its declared type", () => {
+	let logged = "";
+	const log = tapLog({
+		logger: (message) => {
+			logged = message;
+		},
+		formatter: (value: { value: number; }) => `value is ${value.value}`,
+	});
+
+	const result = pipe({ value: 10 }, log);
+
+	expect(result).toStrictEqual({ value: 10 });
+	expect(logged).toBe("value is 10");
 });
 
 test("tapLog: an object that suppresses its JSON still logs a string", () => {

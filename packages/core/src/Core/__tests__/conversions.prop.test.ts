@@ -71,11 +71,7 @@ test("from.Result: maps Err to failed validation with single error", () => {
 		const v = Validation.from.Result(Result.make.err(e));
 
 		expect(Validation.is.failed(v)).toBe(true);
-
-		const invalid = v as unknown as { errors: string[]; };
-
-		expect(invalid.errors).toHaveLength(1);
-		expect(invalid.errors[0]).toBe(e);
+		expect(v).toStrictEqual(Validation.make.failed(e));
 	}));
 });
 
@@ -90,8 +86,8 @@ test("to.Result: round-trip with Validation.from.Result preserves Valid", () => 
 // ---------------------------------------------------------------------------
 
 test("to.Maybe: maps Valid to Some", () => {
-	fc.assert(fc.property(arbValid, (v) => {
-		expect(Validation.to.Maybe(v)).toStrictEqual(Maybe.make.some((v as { value: number; }).value));
+	fc.assert(fc.property(fc.integer(), (n) => {
+		expect(Validation.to.Maybe(Validation.make.passed(n))).toStrictEqual(Maybe.make.some(n));
 	}));
 });
 

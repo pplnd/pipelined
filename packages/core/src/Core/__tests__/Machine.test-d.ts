@@ -148,6 +148,74 @@ test("match: data-first form infers heterogeneous branch returns", () => {
 	expectTypeOf(result).toEqualTypeOf<string | null>();
 });
 
+test("match: curried form infers state payloads and branch returns in pipe", () => {
+	const state = getAuthState();
+	const piped = pipe(
+		state,
+		Machine.match({
+			loggedOut: () => null,
+			authenticating: (s) => s.value.email,
+			authenticated: (s) => s.value.token,
+			failed: (s) => s.value.error,
+		}),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<string | null>();
+
+	pipe(
+		state,
+		Machine.match({
+			loggedOut: () => null,
+			// @ts-expect-error — handler state payload must match the declared state
+			authenticating: (s: { readonly kind: "authenticating"; readonly value: { readonly email: number; }; }) =>
+				String(s.value.email),
+			authenticated: (s) => s.value.token,
+			failed: (s) => s.value.error,
+		}),
+	);
+
+	pipe(
+		state,
+		// @ts-expect-error — every state kind needs a branch
+		Machine.match({ loggedOut: () => null, authenticating: (s) => s.value.email, authenticated: (s) => s.value.token }),
+	);
+
+	pipe(
+		state,
+		Machine.match({
+			loggedOut: () => null,
+			authenticating: (s) => s.value.email,
+			authenticated: (s) => s.value.token,
+			failed: (s) => s.value.error,
+			// @ts-expect-error — an extra case outside the piped state union is rejected
+			extra: () => "extra",
+		}),
+	);
+});
+
+test("match: stored matcher accepts only the state kinds its cases handle", () => {
+	const single = Machine.match({ idle: () => "idle" });
+
+	expectTypeOf(single).toEqualTypeOf<(state: { readonly kind: "idle"; }) => string>();
+	expectTypeOf(single(Machine.state("idle"))).toEqualTypeOf<string>();
+
+	// @ts-expect-error — stored matcher with only an idle case rejects a missing kind
+	single(Machine.state("missing"));
+
+	const explicit = Machine.match<AuthState, string>({
+		loggedOut: () => "logged-out",
+		authenticating: (s) => s.value.email,
+		authenticated: (s) => s.value.token,
+		failed: (s) => s.value.error,
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(state: AuthState) => string>();
+	expectTypeOf(explicit(Machine.state("loggedOut"))).toEqualTypeOf<string>();
+
+	// @ts-expect-error — explicit matcher rejects a state kind with no handler
+	explicit(Machine.state("missing"));
+});
+
 // =============================================================================
 // 5. Machine.transition & Actor.send Event Verification
 // =============================================================================
@@ -207,6 +275,16 @@ test("interpret: enforces EventBus schema compatibility", () => {
 
 	// @ts-expect-error — incompatible event bus schema
 	Machine.interpret(machine, { initial: Machine.state("loggedOut"), bus: incompatibleBus });
+
+	// An options object held in a variable reaches the same compatibility check.
+	const compatibleOptions = { initial: Machine.state("loggedOut"), bus: compatibleBus };
+
+	expectTypeOf(Machine.interpret(machine, compatibleOptions)).toEqualTypeOf<Machine.Actor<AuthState, AuthEvents>>();
+
+	const incompatibleOptions = { initial: Machine.state("loggedOut"), bus: incompatibleBus };
+
+	// @ts-expect-error — incompatible event bus schema through a variable
+	Machine.interpret(machine, incompatibleOptions);
 });
 
 // =============================================================================
@@ -281,6 +359,26 @@ test("interpret: accepts shared subset EventBus, superset EventBus, and Machine.
 	expectTypeOf(optionalMsg).toMatchTypeOf<Machine.EventMessage<OptionalPayloadEvents>>();
 });
 
+test("message: Machine.EventMessage is assignable to EventBus.Message", () => {
+	type MachineEvents = { readonly PING: void; readonly PONG: undefined; readonly SUBMIT: { readonly email: string; }; };
+
+	const machine = Machine.make<Machine.State<"idle">, MachineEvents>({ idle: {} });
+	const bus = EventBus.make<MachineEvents>();
+
+	const ping: Machine.EventMessage<MachineEvents> = { kind: "PING" };
+	const pong: Machine.EventMessage<MachineEvents> = { kind: "PONG" };
+	const submit: Machine.EventMessage<MachineEvents> = { kind: "SUBMIT", value: { email: "dev@example.com" } };
+
+	expectTypeOf<Machine.EventMessage<MachineEvents>>().toMatchTypeOf<EventBus.Message<MachineEvents>>();
+	expectTypeOf(ping).toMatchTypeOf<EventBus.Message<MachineEvents>>();
+	expectTypeOf(pong).toMatchTypeOf<EventBus.Message<MachineEvents>>();
+	expectTypeOf(submit).toMatchTypeOf<EventBus.Message<MachineEvents>>();
+
+	EventBus.emit(bus, ping);
+
+	expectTypeOf(machine).toEqualTypeOf<Machine<Machine.State<"idle">, MachineEvents>>();
+});
+
 type PaymentState =
 	| Machine.State<"paying", { readonly session: string; }>
 	| Machine.State<"fault", { readonly fault: string; }>;
@@ -301,7 +399,7 @@ const withPayment = <States extends { readonly kind: string; }, Events extends {
 ): Machine<States | PaymentState, Events & PaymentEvents> =>
 	Machine.merge(
 		machine,
-		Machine.fragment<PaymentState, PaymentEvents & { readonly RESET: void; }>({
+		Machine.fragment<PaymentState, PaymentEvents & { readonly RESET: void; }, Machine.State<"halted">>({
 			selecting: { on: { CARD_INSERTED: () => Machine.state("paying", { session: "t-1" }) } },
 			paying: { on: { PAYMENT_APPROVED: () => Machine.state("paying", { session: "approved" }) } },
 			fault: { on: { RESET: () => Machine.state("halted") } },
@@ -393,4 +491,67 @@ test("blocks: fragment payloads are checked against the declared events", () => 
 			{ readonly PAYMENT_APPROVED: { readonly session: string; }; }
 		>
 	>();
+});
+
+test("blocks: fragment owned-state handlers check the returned state payload and kind", () => {
+	type SessionEvents = { readonly APPROVE: { readonly session: string; }; };
+
+	Machine.fragment<PaymentState, SessionEvents>({
+		// @ts-expect-error the returned state must carry the declared payload type
+		paying: { on: { APPROVE: () => Machine.state("paying", { session: 123 }) } },
+		fault: { on: {} },
+	});
+
+	Machine.fragment<PaymentState, SessionEvents>({
+		// @ts-expect-error undeclared state kind is rejected
+		paying: { on: { APPROVE: () => Machine.state("bogus") } },
+		fault: { on: {} },
+	});
+
+	const valid = Machine.fragment<PaymentState, SessionEvents>({
+		paying: { on: { APPROVE: (_state, { session }) => Machine.state("paying", { session }) } },
+		fault: { on: {} },
+	});
+
+	expectTypeOf(valid).toEqualTypeOf<Machine.Fragment<PaymentState, SessionEvents>>();
+});
+
+test("blocks: fragment and block handlers may return earlier-block states named in AllStates", () => {
+	type SessionEvents = { readonly APPROVE: { readonly session: string; }; };
+	type PriorState = Machine.State<"selecting"> | Machine.State<"halted">;
+
+	const withPrior = Machine.fragment<PaymentState, SessionEvents, PriorState>({
+		paying: { on: { APPROVE: () => Machine.state("halted") } },
+		fault: { on: {} },
+	});
+
+	expectTypeOf(withPrior).toEqualTypeOf<Machine.Fragment<PaymentState, SessionEvents, PriorState>>();
+
+	const block = Machine.block<PaymentState, SessionEvents, { readonly RESET: void; }, PriorState>({
+		selecting: { on: { APPROVE: () => Machine.state("paying", { session: "t-1" }) } },
+		paying: { on: { APPROVE: () => Machine.state("paying", { session: "t-1" }) } },
+		fault: { on: { RESET: () => Machine.state("halted") } },
+	});
+	const composed = block(paymentBase);
+
+	expectTypeOf(composed).toEqualTypeOf<
+		Machine<
+			Machine.State<"selecting"> | Machine.State<"halted"> | PaymentState,
+			{ readonly RESET: void; } & SessionEvents
+		>
+	>();
+
+	Machine.block<PaymentState, SessionEvents, { readonly RESET: void; }, PriorState>({
+		selecting: { on: { APPROVE: () => Machine.state("paying", { session: "t-1" }) } },
+		// @ts-expect-error a target outside the fragment's own and declared states is rejected
+		paying: { on: { APPROVE: () => Machine.state("bogus") } },
+		fault: { on: {} },
+	});
+
+	Machine.block<PaymentState, SessionEvents, { readonly RESET: void; }, PriorState>({
+		selecting: { on: { APPROVE: () => Machine.state("paying", { session: "t-1" }) } },
+		// @ts-expect-error a wrong payload is rejected in a block as well
+		paying: { on: { APPROVE: () => Machine.state("paying", { session: 123 }) } },
+		fault: { on: {} },
+	});
 });

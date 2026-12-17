@@ -12,7 +12,15 @@
  *   3,
  *   when(n => n % 2 === 0, n => n * 2)
  * ); // 3
+ *
+ * // Standalone: annotate callback parameters because there is no input type to infer from
+ * const doubleIfEven = when((n: number) => n % 2 === 0, (n: number) => n * 2);
+ * doubleIfEven(4); // 8
  * ```
+ *
+ * Annotate callback parameters when TypeScript cannot infer the input type — the same contract
+ * `unless`, `on`, and `converge` document. Inline use inside `pipe` and `flow` supplies the input
+ * type contextually; a standalone `when(...)` call has no input type to infer from.
  *
  * @see {@link unless} for executing when a predicate is not met
  */

@@ -1,4 +1,5 @@
 import type { WithKind } from "../internal/InternalTypes";
+import { toNonNegativeMs, toOptionalWindowMs } from "../internal/Numbers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Deferred } from "./Deferred.ts";
 import type { Predicate } from "./Predicate.ts";
@@ -156,6 +157,8 @@ export namespace CircuitBreaker {
 
 		/**
 		 * How long the circuit remains `Open` before allowing trial probes in `HalfOpen`.
+		 * Negative values, `NaN`, and `-Infinity` clamp to zero; `Infinity` keeps the circuit
+		 * open indefinitely.
 		 *
 		 * Deliberately not named `cooldown` (the `Op` exclusive strategy's word): this gates
 		 * recovery time after a trip, not minimum spacing between runs.
@@ -172,6 +175,8 @@ export namespace CircuitBreaker {
 		 * Optional sliding time window for tracking failures.
 		 * If specified, only failures within the last `failureWindow` are counted towards `failureThreshold`.
 		 * If omitted, consecutive failures are counted, and any success resets the count to `0`.
+		 * `Infinity` keeps sliding-window accounting with failures that never age out; negative
+		 * values, `NaN`, and `-Infinity` clamp to zero.
 		 */
 		readonly failureWindow?: Duration;
 
@@ -202,19 +207,12 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 	const failureThreshold = Number.isFinite(options.failureThreshold)
 		? Math.max(1, Math.floor(options.failureThreshold))
 		: 1;
-	const rawResetMs = Duration.to.milliseconds(options.resetTimeout);
-	const resetTimeoutMs = Number.isNaN(rawResetMs)
-		? 0
-		: Number.isFinite(rawResetMs)
-		? Math.max(0, Math.floor(rawResetMs))
-		: Number.POSITIVE_INFINITY;
+	const resetTimeoutMs = toNonNegativeMs(Math.floor(Duration.to.milliseconds(options.resetTimeout)));
 	const successThreshold = options.successThreshold !== undefined && Number.isFinite(options.successThreshold)
 		? Math.max(1, Math.floor(options.successThreshold))
 		: 1;
 	const rawWindowMs = options.failureWindow !== undefined ? Duration.to.milliseconds(options.failureWindow) : undefined;
-	const windowMs = rawWindowMs !== undefined && Number.isFinite(rawWindowMs)
-		? Math.max(0, Math.floor(rawWindowMs))
-		: undefined;
+	const windowMs = toOptionalWindowMs(rawWindowMs === undefined ? undefined : Math.floor(rawWindowMs));
 	const shouldTrip = options.shouldTrip ?? (() => true);
 
 	type InternalKind = "Closed" | "Open" | "HalfOpen";

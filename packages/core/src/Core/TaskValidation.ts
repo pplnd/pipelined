@@ -1,10 +1,13 @@
 import {
 	type Awaitable,
 	isNonEmptyArr,
-	type MatchHandlerReturn,
+	type KindErrorsOf,
+	type KindValueOf,
+	type MatchReturn,
 	type NonEmptyArr,
+	type SourceParam,
+	type SourceValue,
 	type TaskValue,
-	type WidenedReturn,
 } from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
@@ -21,10 +24,32 @@ const makeFailedAll = <E>(errors: NonEmptyArr<E>): Task.Validation<E, never> =>
 	Task.make(CoreValidation.make.failedAll(errors));
 
 type FieldKeys<T> = T extends unknown ? keyof T : never;
-type ValidationErrOf<R> = R extends CoreValidation.Failed<infer E> ? E : never;
-type ValidationOkOf<R> = R extends CoreValidation.Passed<infer A> ? A : never;
-type TaskValidationErrOf<T> = ValidationErrOf<TaskValue<T>>;
-type TaskValidationValueOf<T> = ValidationOkOf<TaskValue<T>>;
+type TaskValidationErrOf<T> = KindErrorsOf<TaskValue<T>, "Failed">;
+type TaskValidationValueOf<T> = KindValueOf<TaskValue<T>, "Passed">;
+type TaskValidationValueFor<S extends Task.Validation<unknown, unknown>, A> = SourceValue<
+	S,
+	Task.Validation<unknown, unknown>,
+	TaskValidationValueOf<S>,
+	A
+>;
+type TaskValidationValueParam<S extends Task.Validation<unknown, unknown>, A> = SourceParam<
+	S,
+	Task.Validation<unknown, unknown>,
+	TaskValidationValueOf<S>,
+	A
+>;
+type TaskValidationErrFor<S extends Task.Validation<unknown, unknown>, Fallback> = SourceValue<
+	S,
+	Task.Validation<unknown, unknown>,
+	TaskValidationErrOf<S>,
+	Fallback
+>;
+type TaskValidationErrParam<S extends Task.Validation<unknown, unknown>, E, Fallback> = SourceParam<
+	S,
+	Task.Validation<unknown, unknown>,
+	E & TaskValidationErrOf<S>,
+	Fallback
+>;
 type TaskValidationFieldsOf<T> = T extends object ? T[keyof T] : never;
 export type TaskValidationStructOutput<T> = T extends unknown
 	? StructSimplify<
@@ -46,20 +71,23 @@ const matchTaskValidationCases =
 	<E, A, B>(cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; }) =>
 	(task: Task.Validation<E, A>): Task<Awaited<B>> => Task.map(CoreValidation.match<E, A, B>(cases))(task);
 
-type MatchTaskValidationCases<E, A> = { passed: (value: A) => unknown; failed: (errors: NonEmptyArr<E>) => unknown; };
-
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between a passed-only and a failed-only task — infer each handler on its own
 // and widen to the union of their resolved returns. The channels come from the whole input task,
 // not from one branch.
 // The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
-function matchTaskValidation<S extends Task.Validation<unknown, unknown>, B1, B2>(
+function matchTaskValidation<S extends Task.Validation<unknown, unknown>, const B1, const B2>(
 	cases: {
 		passed: (value: TaskValidationValueOf<S>) => B1;
 		failed: (errors: NonEmptyArr<TaskValidationErrOf<S>>) => B2;
 	},
-): (task: S) => Task<Awaited<WidenedReturn<B1, B2>>>;
+): (task: S) => Task<Awaited<MatchReturn<[B1, B2]>>>;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchTaskValidation<E, A, const B1, const B2>(
+	cases: { passed: (value: A) => B1; failed: (errors: NonEmptyArr<E>) => B2; },
+): (task: Task.Validation<E, A>) => Task<Awaited<MatchReturn<[B1, B2]>>>;
 function matchTaskValidation<E, A, B>(
 	cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; },
 ): (task: Task.Validation<E, A>) => Task<Awaited<B>>;
@@ -67,10 +95,13 @@ function matchTaskValidation(cases: any): any {
 	return matchTaskValidationCases(cases);
 }
 
-function matchValueTaskValidation<E, A, const Cases extends MatchTaskValidationCases<E, A>>(
-	task: Task.Validation<E, A>,
-	cases: Cases,
-): Task<Awaited<MatchHandlerReturn<Cases>>>;
+function matchValueTaskValidation<S extends Task.Validation<unknown, unknown>, const B1, const B2>(
+	task: S,
+	cases: {
+		passed: (value: TaskValidationValueOf<S>) => B1;
+		failed: (errors: NonEmptyArr<TaskValidationErrOf<S>>) => B2;
+	},
+): Task<Awaited<MatchReturn<[B1, B2]>>>;
 function matchValueTaskValidation(task: Task.Validation<any, any>, cases: any): any {
 	return matchTaskValidationCases(cases)(task);
 }
@@ -251,8 +282,14 @@ export const TaskValidation = {
 	 * ); // Task.Validation resolving to Passed(10)
 	 * ```
 	 */
-	map: <A, B>(transform: (value: A) => B) => <E = never>(task: Task.Validation<E, A>): Task.Validation<E, B> =>
-		Task.map(CoreValidation.map<A, B>(transform))(task),
+	map:
+		<A, B, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
+			transform: (value: A & TaskValidationValueOf<S>) => B,
+		) =>
+		<E = never>(task: S & Task.Validation<E, NoInfer<A & TaskValidationValueOf<S>>>): Task.Validation<E, B> =>
+			Task.map(CoreValidation.map<A & TaskValidationValueOf<S>, B>(transform))(
+				task as unknown as Task.Validation<E, A & TaskValidationValueOf<S>>,
+			),
 
 	/**
 	 * Applies a function wrapped in a Task.Validation to a value wrapped in a
@@ -334,8 +371,17 @@ export const TaskValidation = {
 	 * ); // Task resolving to 0
 	 * ```
 	 */
-	getOrElse: <B>(fallback: () => B) => <A = never, E = never>(task: Task.Validation<E, A>): Task<Awaited<A | B>> =>
-		Task.map(CoreValidation.getOrElse<B>(fallback))(task),
+	getOrElse:
+		<B>(fallback: () => B) =>
+		<S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
+			task: S,
+		): Task<Awaited<TaskValidationValueOf<S> | B>> =>
+		(signal) =>
+			Deferred.from.Promise(
+				Deferred.to.Promise((task as unknown as Task.Validation<unknown, TaskValidationValueOf<S>>)(signal)).then(
+					CoreValidation.getOrElse<B>(fallback),
+				),
+			),
 
 	/**
 	 * Executes a side effect on the success value without changing the Task.Validation.
@@ -351,8 +397,16 @@ export const TaskValidation = {
 	 * );
 	 * ```
 	 */
-	tap: <A>(sideEffect: (value: A) => void) => <E = never>(task: Task.Validation<E, A>): Task.Validation<E, A> =>
-		Task.map(CoreValidation.tap<A>(sideEffect))(task),
+	tap:
+		<A, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
+			sideEffect: (value: A & TaskValidationValueOf<S>) => void,
+		) =>
+		<E = never>(
+			task: S & Task.Validation<E, NoInfer<A & TaskValidationValueOf<S>>>,
+		): Task.Validation<E, A & TaskValidationValueOf<S>> =>
+			Task.map(CoreValidation.tap<A & TaskValidationValueOf<S>>(sideEffect))(
+				task as unknown as Task.Validation<E, A & TaskValidationValueOf<S>>,
+			),
 
 	/**
 	 * Recovers from a Failed state by providing a fallback Task.Validation.
@@ -396,15 +450,25 @@ export const TaskValidation = {
 	 * ```
 	 */
 	recoverUnless:
-		<E1, B, E2 = never>(isBlocked: Predicate<E1>, fallback: (errors: NonEmptyArr<E1>) => Task.Validation<E2, B>) =>
-		<A = never>(task: Task.Validation<E1, A>): Task.Validation<E1 | E2, A | B> =>
-			Task.chain((validation: Validation<E1, A>) =>
+		<E1, B, E2 = never, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
+			isBlocked: Predicate<E1 & TaskValidationErrOf<S>>,
+			fallback: (errors: NonEmptyArr<E1 & TaskValidationErrOf<S>>) => Task.Validation<E2, B>,
+		) =>
+		<Ex extends E1 = E1, A = never>(
+			task: S & Task.Validation<TaskValidationErrParam<S, E1, Ex>, TaskValidationValueParam<S, A>>,
+		): Task.Validation<TaskValidationErrFor<S, Ex> | E2, TaskValidationValueFor<S, A> | B> =>
+			Task.chain((validation: Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>) =>
 				CoreValidation.is.passed(validation)
-					? Task.make(validation as Validation<E1 | E2, A | B>)
-					: CoreValidation.is.failed(validation) && !validation.errors.some(isBlocked)
-					? fallback(validation.errors)
-					: Task.make(validation as unknown as Validation<E1 | E2, A | B>)
-			)(task as Task<Validation<E1, A>>),
+					? Task.make(validation as Validation<TaskValidationErrFor<S, Ex> | E2, TaskValidationValueFor<S, A> | B>)
+					: CoreValidation.is.failed(validation)
+							&& !validation.errors.some(isBlocked as (error: TaskValidationErrFor<S, Ex>) => boolean)
+					? fallback(validation.errors as unknown as NonEmptyArr<E1 & TaskValidationErrOf<S>>)
+					: Task.make(
+						validation as unknown as Validation<TaskValidationErrFor<S, Ex> | E2, TaskValidationValueFor<S, A> | B>,
+					)
+			)(
+				task as unknown as Task<Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>>,
+			) as unknown as Task.Validation<TaskValidationErrFor<S, Ex> | E2, TaskValidationValueFor<S, A> | B>,
 
 	/**
 	 * Transforms all accumulated errors inside a Task.Validation.
@@ -419,8 +483,19 @@ export const TaskValidation = {
 	 * ); // Task.Validation(Failed(["OOPS"]))
 	 * ```
 	 */
-	mapError: <E, F>(transform: (error: E) => F) => <A = never>(task: Task.Validation<E, A>): Task.Validation<F, A> =>
-		Task.map(CoreValidation.mapError<E, F>(transform))(task),
+	mapError:
+		<E, F, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
+			transform: (error: E & TaskValidationErrOf<S>) => F,
+		) =>
+		<Ex extends E = E, A = never>(
+			task: S & Task.Validation<TaskValidationErrParam<S, E, Ex>, TaskValidationValueParam<S, A>>,
+		): Task.Validation<F, TaskValidationValueFor<S, A>> =>
+			Task.map<
+				Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>,
+				Validation<F, TaskValidationValueFor<S, A>>
+			>(CoreValidation.mapError<TaskValidationErrFor<S, Ex>, F>(transform as (error: TaskValidationErrFor<S, Ex>) => F))(
+				task as unknown as Task.Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>,
+			),
 
 	/**
 	 * Executes a side effect on the accumulated errors without changing the Task.Validation.
@@ -436,9 +511,17 @@ export const TaskValidation = {
 	 * ```
 	 */
 	tapError:
-		<E>(sideEffect: (errors: NonEmptyArr<E>) => void) =>
-		<A = never>(task: Task.Validation<E, A>): Task.Validation<E, A> =>
-			Task.map(CoreValidation.tapError<E>(sideEffect))(task),
+		<E, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
+			sideEffect: (errors: NonEmptyArr<E & TaskValidationErrOf<S>>) => void,
+		) =>
+		<Ex extends E = E, A = never>(
+			task: S & Task.Validation<TaskValidationErrParam<S, E, Ex>, TaskValidationValueParam<S, A>>,
+		): Task.Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>> =>
+			Task.map(
+				CoreValidation.tapError<TaskValidationErrFor<S, Ex>>(
+					sideEffect as (errors: NonEmptyArr<TaskValidationErrFor<S, Ex>>) => void,
+				),
+			)(task as unknown as Task.Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>),
 
 	/**
 	 * Combines a record of Task.Validations into a single Task.Validation of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
