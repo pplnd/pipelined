@@ -37,9 +37,9 @@ const invoice = pipe(
 );
 ```
 
-Inline inside `pipe` or `flow`, the callback parameters receive the input type contextually. A
-standalone `when(...)` or `unless(...)` call has no input type to infer from, so annotate its
-callback parameters:
+Steps with an upstream type supply the input type contextually: the value passed to `pipe` and
+later steps in `flow` both provide it. A standalone `when(...)` or `unless(...)` call and the first
+step of `flow(...)` have no upstream type to infer from, so annotate their callback parameters:
 
 ```ts
 import { when } from "@pplnd/core";
@@ -218,8 +218,24 @@ const logOrder = tapLog({ label: "Order" });
 pipe(order, logOrder, (o) => o.total); // o is inferred as the order type
 ```
 
-A custom `formatter` callback binds the helper's value type to its parameter, so the returned step
-accepts that type. `tapInspect` has no callback and always stays generic over the piped value.
+A custom `formatter` is checked against the value that reaches it, but the value keeps its own type
+through the step. A formatter that accepts a broader type works for every narrower value, and
+downstream steps still see the original type:
+
+```ts
+const logOrderSummary = tapLog({ formatter: (order: { total: number }) => `Total: ${order.total}` });
+pipe(order, logOrderSummary, (o) => o.customer); // o keeps the full order type
+```
+
+A formatter that requires a narrower type, such as `(value: number) => ...`, rejects values of any
+other type. To restrict an optionless helper to a specific value type, pass a type argument to
+`tapLog`:
+
+```ts
+const logOrder = tapLog<Order>({ label: "Order" });
+```
+
+`tapInspect` has no callback and always stays generic over the piped value.
 
 #### Detailed object inspection with tapInspect
 
@@ -311,7 +327,7 @@ alwaysFive(); // 5
 [1, 2, 3].map(constant("placeholder")); // ["placeholder", "placeholder", "placeholder"]
 ```
 
-`once` ensures a function is only executed on its first invocation, caching and returning that original result for all subsequent calls. If the first invocation throws, the error is cached and rethrown by every later call; the callback does not run again:
+`once` ensures a function is only executed on its first invocation, caching and returning that original result for all subsequent calls. If the first invocation throws, the error is cached and rethrown by every later call; the callback does not run again. A synchronous reentrant call — the callback invoking its `once` wrapper before returning — throws an `Error` instead of re-running the callback:
 
 ```ts
 import { once } from "@pplnd/core";

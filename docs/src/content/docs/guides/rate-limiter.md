@@ -15,8 +15,9 @@ Every admitted call holds a permit until that window has passed.
 - `"wait"` (the default) queues the call and starts it when the oldest admitted call expires.
 - `"reject"` settles immediately with `RateLimiter.LimitError` carrying `retryAfter`.
 - `maxWait` checks the estimated wait at submission, including earlier queued calls and their permit
-  expiry times. A longer estimate gives `"max-wait"`. The refusal's `retryAfter` still describes the
-  next permit expiry. Queued calls have no separate deadline timer.
+  expiry times. A longer estimate gives `"max-wait"`. Omitting it or passing `Infinity` leaves waits
+  unbounded. The refusal's `retryAfter` still describes the next permit expiry. Queued calls have no
+  separate deadline timer.
 - A caller's signal removes a queued call without spending a permit.
 
 The window is a sliding log rather than a token bucket, so "60 per minute" is never 120 between two
@@ -127,11 +128,12 @@ permit. Aborting a call that is already waiting removes it from the queue immedi
 shared timer when no caller is left. Aborting before submission settles immediately without
 queueing.
 
-Non-finite configuration clamps to the safe minimum: a `limit` below one becomes one, and a
-non-finite `window` or `maxWait` becomes zero. A zero window means every permit expires immediately,
-so the limiter admits every call; a zero `maxWait` rejects any call that would wait. `reset` is an
-explicit override: it admits every queued caller and can therefore let more than `limit` calls start
-inside one window.
+Configuration clamps invalid values to the safe minimum: a `limit` below one becomes one, and a
+non-finite `window` becomes zero. For `maxWait`, omitting it or passing `Infinity` means no bound,
+while negative values, `NaN`, and `-Infinity` clamp to zero. A zero window means every permit
+expires immediately, so the limiter admits every call; a zero `maxWait` rejects any call that would
+wait. `reset` is an explicit override: it admits every queued caller and can therefore let more than
+`limit` calls start inside one window.
 
 When the work also needs a deadline, put [`Task.Result.timeout`](/guides/task/) inside the limited
 task. When failures should stop calls entirely, wrap the same task in a

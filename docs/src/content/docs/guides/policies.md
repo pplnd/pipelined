@@ -17,8 +17,9 @@ The library models those three questions as immutable policy data, and the engin
 - **`TimeoutPolicy`** bounds one attempt. `TimeoutPolicy.after({ duration, onTimeout })` settles the
   attempt with the error `onTimeout` produces when the duration elapses.
 - **`RetryPolicy`** governs a retry sequence. `constant` and `exponential` erase the backoff
-  strategy into `getDelay`, `attempts` caps the sequence, `when` filters retriable errors, and
-  `budget` stops the sequence from arming new attempts once its wall-clock budget is spent.
+  strategy into `getDelay`, `attempts` caps the sequence, `when` filters retriable errors, `budget`
+  stops the sequence from arming new attempts once its wall-clock budget is spent, and a non-finite
+  delay never arms another attempt at all.
 - **`RepeatPolicy`** governs a lifetime that continues past success. `spacing` waits `every` after
   each settled attempt; `cadence` aligns attempt starts to fixed multiples of `every` from the
   lifetime's start.
@@ -112,7 +113,7 @@ occasional failure does not exhaust `attempts` over a long lifetime.
 | :---------------------------------------------------- | :------------------------------------- | :------------------------------------------------------- |
 | `RetryPolicy.constant({ attempts, delay, ... })`      | Fixed delay between attempts.          | Non-positive-integer `attempts` means one attempt.       |
 | `RetryPolicy.exponential({ attempts, initial, ... })` | Backoff that grows by `factor`.        | `maxDelay` caps each delay; `jitter` randomizes it.      |
-| `policy.getDelay(attempt)`                            | The delay before the next attempt.     | Called by the engine before arming each backoff.         |
+| `policy.getDelay(attempt)`                            | The delay before the next attempt.     | A non-finite delay stops retrying instead of arming one. |
 | `policy.when`, `policy.onRetry`                       | Retry filter and telemetry.            | `onRetry` fires only when a retry is actually scheduled. |
 | `policy.budget`                                       | Wall-clock cap for the whole sequence. | Exhausted sequences settle with the last error.          |
 
@@ -135,10 +136,17 @@ allows the first attempt and nothing else, while `Infinity` means no budget. `at
 first attempt, so `1` means no retry. `when` decides whether an error is retryable — the budget
 decides whether there is time.
 
-Retry delays share one normalization rule: negative values, `NaN`, and `-Infinity` clamp to zero,
-while `Infinity` stays unbounded on `constant.delay` and `exponential.initial` and removes the cap
-on `exponential.maxDelay`. A non-finite `factor` falls back to its default of `2`, and a negative
-finite `factor` clamps to zero.
+Retry delays share one normalization rule: negative values, `NaN`, and `-Infinity` clamp to zero. A
+non-finite `factor` falls back to its default of `2`, and a negative finite `factor` clamps to zero.
+An exponential delay that overflows into `NaN` — such as zero `initial` multiplied past the exponent
+limit — clamps to zero. `Infinity` on `exponential.maxDelay` removes the cap, while an infinite
+delay — `constant.delay: Infinity`, `exponential.initial: Infinity`, or a computed delay that
+overflows to `+Infinity` — is never scheduled: after the current attempt fails, the engine stops
+retrying and settles with that error instead of arming a timer that would wait forever.
+
+A timeout duration follows the same rule: negative values, `NaN`, and `-Infinity` clamp to zero and
+time out immediately, while `Infinity` arms no timer, so the deadline never fires. A finite duration
+is honored at full length even beyond the platform's single-timer limit.
 
 `RepeatPolicy.spacing` cannot overlap attempts because the delay starts only after the current one
 settles, so the effective interval is at least `every`. `RepeatPolicy.cadence` anchors the grid to

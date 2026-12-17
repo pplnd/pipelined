@@ -261,4 +261,5 @@ running. `abortable` does not convert a rejection caused by an abort into a type
 
 `Task.timeout` and `Task.Result.timeout` call `onTimeout` inside a timer. A throw from that callback
 surfaces as an uncaught exception and no timeout error reaches the caller, so handle expected
-failures before constructing the timeout error.
+failures before constructing the timeout error. A negative, `NaN`, or `-Infinity` duration times out
+immediately; an `Infinity` duration arms no timer, so the deadline never fires.

@@ -8,6 +8,7 @@
 	"license": "BSD-3-Clause",
 	"type": "module",
 	"scripts": {
+		"pretest": "node scripts/check-stray-declarations.ts",
 		"test": "pnpm -r test",
 		"test:watch": "pnpm -r test:watch",
 		"test:types": "pnpm -r test:types",
@@ -38,7 +39,7 @@
 		"check:manifests": "node scripts/check-manifests.ts",
 		"check:stray-declarations": "node scripts/check-stray-declarations.ts",
 		"check:docs": "pnpm format:check && pnpm size:check && pnpm check:public-jsdoc && pnpm check:doc-links && pnpm check:doc-snippets && pnpm check:doc-fixtures && pnpm check:doc-examples && pnpm docs:build && node scripts/check-doc-links.ts --post-build",
-		"check": "pnpm --filter @pplnd/core build && pnpm lint && pnpm format:check && pnpm check:manifests && pnpm check:stray-declarations && pnpm test:types && pnpm typecheck && pnpm typecheck:min",
+		"check": "pnpm check:stray-declarations && pnpm --filter @pplnd/core build && pnpm lint && pnpm format:check && pnpm check:manifests && pnpm test:types && pnpm typecheck && pnpm typecheck:min",
 		"check:pr": "pnpm check && pnpm build && pnpm test:coverage && pnpm test:compiler && pnpm check:docs"
 	},
 	"devDependencies": {

@@ -86,14 +86,14 @@ keyed by a parsed descriptor needs.
 
 ### Creating and Reading
 
-| Signature                                              | What it does                                                               | Result                                                   |
-| :----------------------------------------------------- | :------------------------------------------------------------------------- | :------------------------------------------------------- |
-| `Rec.lookup(key)`                                      | Reads an own key; a literal key outside the record returns `Maybe<never>`. | `Maybe`; `Some(undefined)` for a present undefined value |
-| `Rec.keys` / `Rec.values` / `Rec.entries` / `Rec.size` | Reads own enumerable string keys, values, or the key count.                | Arrays or a count                                        |
-| `Rec.is.empty` / `Rec.is.nonEmpty`                     | Tests for own enumerable keys.                                             | Boolean; `is.nonEmpty` narrows                           |
-| `Rec.from.entries(pairs)`                              | Builds an object from key-value pairs.                                     | `Rec.Sparse<A>`                                          |
-| `Rec.to.Dict(record)`                                  | Converts to a `ReadonlyMap`.                                               | `ReadonlyMap`                                            |
-| `Rec.NonEmpty.from.record(record)`                     | Checks for at least one key.                                               | `Maybe<Rec.NonEmpty<...>>`                               |
+| Signature                                              | What it does                                                                                                | Result                                                   |
+| :----------------------------------------------------- | :---------------------------------------------------------------------------------------------------------- | :------------------------------------------------------- |
+| `Rec.lookup(key)`                                      | Reads an own key; a literal key the record lacks is a compile error, a dynamic key returns the value union. | `Maybe`; `Some(undefined)` for a present undefined value |
+| `Rec.keys` / `Rec.values` / `Rec.entries` / `Rec.size` | Reads own enumerable string keys, values, or the key count.                                                 | Arrays or a count                                        |
+| `Rec.is.empty` / `Rec.is.nonEmpty`                     | Tests for own enumerable keys.                                                                              | Boolean; `is.nonEmpty` narrows                           |
+| `Rec.from.entries(pairs)`                              | Builds an object from key-value pairs.                                                                      | `Rec.Sparse<A>`                                          |
+| `Rec.to.Dict(record)`                                  | Converts to a `ReadonlyMap`.                                                                                | `ReadonlyMap`                                            |
+| `Rec.NonEmpty.from.record(record)`                     | Checks for at least one key.                                                                                | `Maybe<Rec.NonEmpty<...>>`                               |
 
 ### Transforming
 
@@ -107,13 +107,13 @@ keyed by a parsed descriptor needs.
 
 ### Combining and Running
 
-| Signature                              | What it does                                                              | Result                                                |
-| :------------------------------------- | :------------------------------------------------------------------------ | :---------------------------------------------------- |
-| `Rec.merge(other)`                     | Shallow merge; `other` wins collisions.                                   | A new object                                          |
-| `Rec.mergeWith(combine)`               | Merges with a collision callback. Both records must share one value type. | Curried or uncurried; guaranteed fields stay required |
-| `Rec.groupBy(keyBy)`                   | Groups array items under string keys.                                     | `Rec.Sparse<readonly A[]>`                            |
-| `Rec.traverse.Maybe/Result(transform)` | Maps each value into a container.                                         | Stops at the first `None` or `Err`                    |
-| `Rec.sequence.Maybe/Result(record)`    | Combines already-created containers.                                      | The container around an object                        |
+| Signature                              | What it does                                                                             | Result                                                |
+| :------------------------------------- | :--------------------------------------------------------------------------------------- | :---------------------------------------------------- |
+| `Rec.merge(other)`                     | Shallow merge; `other` wins collisions.                                                  | A new object                                          |
+| `Rec.mergeWith(combine)`               | Merges with a collision callback; every value must be assignable to the callback's type. | Curried or uncurried; guaranteed fields stay required |
+| `Rec.groupBy(keyBy)`                   | Groups array items under string keys.                                                    | `Rec.Sparse<readonly A[]>`                            |
+| `Rec.traverse.Maybe/Result(transform)` | Maps each value into a container.                                                        | Stops at the first `None` or `Err`                    |
+| `Rec.sequence.Maybe/Result(record)`    | Combines already-created containers.                                                     | The container around an object                        |
 
 ### Working with Non-Empty Records
 
@@ -132,18 +132,21 @@ read a field present on just one branch and returns `None` when it is absent.
 `Rec.Sparse<A>` is a native record with dynamic keys. Grouping, filtering, compacting, remapping
 keys, building from entries, traversing an open record, and merging dynamic records can leave keys
 absent. A direct read has type `A | undefined`; `Rec.lookup` returns `None` for an absent key and
-`Some(undefined)` when the key is present with that value. A symbol read yields the internal
-present-entry carrier, a value of type `A`, or `undefined` — never a guaranteed entry — and a record
-carrying a symbol property of type `A` is a valid `Rec.Sparse`. `Rec.map` and `Rec.filter` visit
-only present entries. On a record with declared keys, `Rec.map`, `Rec.mapWithKey`, and
-`Rec.traverse` keep those keys on success. Spreading a `Rec.Sparse` into a new object with
-additional fields erases the present-entry tracking, so read such a spread through `Rec.lookup`
-against an explicit record type when an `undefined` value must be distinguished.
+`Some(undefined)` when the key is present with that value. A symbol read is `unknown` — never a
+guaranteed entry — and a record carrying a symbol property of any value type is a valid
+`Rec.Sparse`. `Rec.map` and `Rec.filter` visit only present entries. On a record with declared keys,
+`Rec.map`, `Rec.mapWithKey`, and `Rec.traverse` keep those keys on success. Spreading a `Rec.Sparse`
+into a new object with additional fields erases the present-entry tracking, so read such a spread
+through `Rec.lookup` against an explicit record type when an `undefined` value must be
+distinguished.
 
 `omit("42")` removes the numeric field `42` and skips symbols. `pick` keeps only requested own
 fields. A declared required field stays required, while a key from an open string or numeric
-dictionary stays optional. A runtime list may select just a subset; a key chosen at runtime from a
-union of names, or a dynamic key list, stays optional on the result instead of being removed.
+dictionary stays optional. A dynamic key list may select just a subset, so those keys stay optional
+on the result instead of being removed, and `omit` with a key chosen at runtime from a union of
+names keeps that field optional because another call may retain it. A `pick` with a union of literal
+names produces a union of single-key shapes: `Rec.pick(choice)` with `choice: "email" | "name"` is
+typed `{ email: string } | { name: string }`, so a caller narrows before reading one field.
 Likewise, `NonEmpty.singleton` writes one key, and `mapEntries` can leave possible output keys
 absent. `NonEmpty.map` and `mapWithKey` keep a literal key required on the result, and a choice of
 keys keeps each possible shape. `NonEmpty.keys`, `values`, and `entries` report the key names and
@@ -163,11 +166,13 @@ Rec.lookup("missing")({ present: undefined }); // None
 ```
 
 `merge` is a shallow spread. A nested object is shared with the source, and `mergeWith` receives
-only the two colliding values. `mergeWith(combine)` requires both records to share one value type
-(`combine: (first: A, second: A) => A`); a mixed-type merge is rejected. A dynamic overlay keeps a
-base field required and widens its value when an override is possible, while `mergeWith` keeps
-guaranteed fields required. `mapKeys` and `mapEntries` keep the later entry when two keys collide,
-in enumeration order.
+only the two colliding values. `mergeWith(combine)` requires every value to be assignable to the
+callback's parameter type `A` (`combine: (first: A, second: A) => A`). A union-typed combine such as
+`(a: number | string, b: number | string) => a` accepts records with mixed values and widens their
+fields to that union, while a single-type combine rejects records holding values outside `A`. A
+dynamic overlay keeps a base field required and widens its value when an override is possible, while
+`mergeWith` keeps guaranteed fields required. `mapKeys` and `mapEntries` keep the later entry when
+two keys collide, in enumeration order.
 
 `map`, `filter`, `keys`, `size`, `sequence`, and `compact` use `Object.keys` and `Object.values`, so
 non-enumerable, inherited, and symbol-keyed fields are ignored. An object whose only fields are
