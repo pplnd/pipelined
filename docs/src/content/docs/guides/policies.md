@@ -130,9 +130,15 @@ timeout does not bound a retry sequence, a budget does not bound one slow attemp
 an engine repeat on success. Compose them: `timeout` per attempt, `budget` across attempts, `repeat`
 across successes.
 
-`budget` is a non-negative duration; a negative value clamps to zero, which allows the first attempt
-and nothing else. `attempts` counts the first attempt, so `1` means no retry. `when` decides whether
-an error is retryable — the budget decides whether there is time.
+`budget` is a non-negative duration: negative values, `NaN`, and `-Infinity` clamp to zero, which
+allows the first attempt and nothing else, while `Infinity` means no budget. `attempts` counts the
+first attempt, so `1` means no retry. `when` decides whether an error is retryable — the budget
+decides whether there is time.
+
+Retry delays share one normalization rule: negative values, `NaN`, and `-Infinity` clamp to zero,
+while `Infinity` stays unbounded on `constant.delay` and `exponential.initial` and removes the cap
+on `exponential.maxDelay`. A non-finite `factor` falls back to its default of `2`, and a negative
+finite `factor` clamps to zero.
 
 `RepeatPolicy.spacing` cannot overlap attempts because the delay starts only after the current one
 settles, so the effective interval is at least `every`. `RepeatPolicy.cadence` anchors the grid to

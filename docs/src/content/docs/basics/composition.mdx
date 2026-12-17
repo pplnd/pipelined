@@ -37,6 +37,17 @@ const invoice = pipe(
 );
 ```
 
+Inline inside `pipe` or `flow`, the callback parameters receive the input type contextually. A
+standalone `when(...)` or `unless(...)` call has no input type to infer from, so annotate its
+callback parameters:
+
+```ts
+import { when } from "@pplnd/core";
+
+const doubleIfEven = when((n: number) => n % 2 === 0, (n: number) => n * 2);
+doubleIfEven(4); // 8
+```
+
 ---
 
 ## Reshaping objects: struct
@@ -197,6 +208,19 @@ pipe(
 If an object's `toJSON` suppresses its value, the default formatter sends the string
 `[unserializable]` to the logger. The original object continues through the pipeline.
 
+Configured helpers can be stored in a variable and reused as a pipeline step; the stored step stays
+generic over the piped value instead of erasing its type:
+
+```ts
+import { pipe, tapLog } from "@pplnd/core";
+
+const logOrder = tapLog({ label: "Order" });
+pipe(order, logOrder, (o) => o.total); // o is inferred as the order type
+```
+
+A custom `formatter` callback binds the helper's value type to its parameter, so the returned step
+accepts that type. `tapInspect` has no callback and always stays generic over the piped value.
+
 #### Detailed object inspection with tapInspect
 
 For deeply nested objects, `tapLog` might output truncated representations. `tapInspect` formats objects with infinite depth by default using Node's `util.inspect` engine:
@@ -287,7 +311,7 @@ alwaysFive(); // 5
 [1, 2, 3].map(constant("placeholder")); // ["placeholder", "placeholder", "placeholder"]
 ```
 
-`once` ensures a function is only executed on its first invocation, caching and returning that original result for all subsequent calls:
+`once` ensures a function is only executed on its first invocation, caching and returning that original result for all subsequent calls. If the first invocation throws, the error is cached and rethrown by every later call; the callback does not run again:
 
 ```ts
 import { once } from "@pplnd/core";

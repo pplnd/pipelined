@@ -86,14 +86,14 @@ keyed by a parsed descriptor needs.
 
 ### Creating and Reading
 
-| Signature                                              | What it does                                                | Result                                                   |
-| :----------------------------------------------------- | :---------------------------------------------------------- | :------------------------------------------------------- |
-| `Rec.lookup(key)`                                      | Reads an own key.                                           | `Maybe`; `Some(undefined)` for a present undefined value |
-| `Rec.keys` / `Rec.values` / `Rec.entries` / `Rec.size` | Reads own enumerable string keys, values, or the key count. | Arrays or a count                                        |
-| `Rec.is.empty` / `Rec.is.nonEmpty`                     | Tests for own enumerable keys.                              | Boolean; `is.nonEmpty` narrows                           |
-| `Rec.from.entries(pairs)`                              | Builds an object from key-value pairs.                      | `Rec.Sparse<A>`                                          |
-| `Rec.to.Dict(record)`                                  | Converts to a `ReadonlyMap`.                                | `ReadonlyMap`                                            |
-| `Rec.NonEmpty.from.record(record)`                     | Checks for at least one key.                                | `Maybe<Rec.NonEmpty<...>>`                               |
+| Signature                                              | What it does                                                               | Result                                                   |
+| :----------------------------------------------------- | :------------------------------------------------------------------------- | :------------------------------------------------------- |
+| `Rec.lookup(key)`                                      | Reads an own key; a literal key outside the record returns `Maybe<never>`. | `Maybe`; `Some(undefined)` for a present undefined value |
+| `Rec.keys` / `Rec.values` / `Rec.entries` / `Rec.size` | Reads own enumerable string keys, values, or the key count.                | Arrays or a count                                        |
+| `Rec.is.empty` / `Rec.is.nonEmpty`                     | Tests for own enumerable keys.                                             | Boolean; `is.nonEmpty` narrows                           |
+| `Rec.from.entries(pairs)`                              | Builds an object from key-value pairs.                                     | `Rec.Sparse<A>`                                          |
+| `Rec.to.Dict(record)`                                  | Converts to a `ReadonlyMap`.                                               | `ReadonlyMap`                                            |
+| `Rec.NonEmpty.from.record(record)`                     | Checks for at least one key.                                               | `Maybe<Rec.NonEmpty<...>>`                               |
 
 ### Transforming
 
@@ -107,13 +107,13 @@ keyed by a parsed descriptor needs.
 
 ### Combining and Running
 
-| Signature                              | What it does                            | Result                                                |
-| :------------------------------------- | :-------------------------------------- | :---------------------------------------------------- |
-| `Rec.merge(other)`                     | Shallow merge; `other` wins collisions. | A new object                                          |
-| `Rec.mergeWith(combine)`               | Merges with a collision callback.       | Curried or uncurried; guaranteed fields stay required |
-| `Rec.groupBy(keyBy)`                   | Groups array items under string keys.   | `Rec.Sparse<readonly A[]>`                            |
-| `Rec.traverse.Maybe/Result(transform)` | Maps each value into a container.       | Stops at the first `None` or `Err`                    |
-| `Rec.sequence.Maybe/Result(record)`    | Combines already-created containers.    | The container around an object                        |
+| Signature                              | What it does                                                              | Result                                                |
+| :------------------------------------- | :------------------------------------------------------------------------ | :---------------------------------------------------- |
+| `Rec.merge(other)`                     | Shallow merge; `other` wins collisions.                                   | A new object                                          |
+| `Rec.mergeWith(combine)`               | Merges with a collision callback. Both records must share one value type. | Curried or uncurried; guaranteed fields stay required |
+| `Rec.groupBy(keyBy)`                   | Groups array items under string keys.                                     | `Rec.Sparse<readonly A[]>`                            |
+| `Rec.traverse.Maybe/Result(transform)` | Maps each value into a container.                                         | Stops at the first `None` or `Err`                    |
+| `Rec.sequence.Maybe/Result(record)`    | Combines already-created containers.                                      | The container around an object                        |
 
 ### Working with Non-Empty Records
 
@@ -132,19 +132,28 @@ read a field present on just one branch and returns `None` when it is absent.
 `Rec.Sparse<A>` is a native record with dynamic keys. Grouping, filtering, compacting, remapping
 keys, building from entries, traversing an open record, and merging dynamic records can leave keys
 absent. A direct read has type `A | undefined`; `Rec.lookup` returns `None` for an absent key and
-`Some(undefined)` when the key is present with that value. `Rec.map` and `Rec.filter` visit only
-present entries. On a record with declared keys, `Rec.map`, `Rec.mapWithKey`, and `Rec.traverse`
-keep those keys on success.
+`Some(undefined)` when the key is present with that value. A symbol read yields the internal
+present-entry carrier, a value of type `A`, or `undefined` — never a guaranteed entry — and a record
+carrying a symbol property of type `A` is a valid `Rec.Sparse`. `Rec.map` and `Rec.filter` visit
+only present entries. On a record with declared keys, `Rec.map`, `Rec.mapWithKey`, and
+`Rec.traverse` keep those keys on success. Spreading a `Rec.Sparse` into a new object with
+additional fields erases the present-entry tracking, so read such a spread through `Rec.lookup`
+against an explicit record type when an `undefined` value must be distinguished.
 
 `omit("42")` removes the numeric field `42` and skips symbols. `pick` keeps only requested own
 fields. A declared required field stays required, while a key from an open string or numeric
-dictionary stays optional. A runtime list may select just a subset. Likewise, `NonEmpty.singleton`
-writes one key, and `mapEntries` can leave possible output keys absent. `NonEmpty.map` and
-`mapWithKey` keep a literal key required on the result. `NonEmpty.keys`, `values`, and `entries`
-report the key names and payload values even when the key type is a choice of literals.
+dictionary stays optional. A runtime list may select just a subset; a key chosen at runtime from a
+union of names, or a dynamic key list, stays optional on the result instead of being removed.
+Likewise, `NonEmpty.singleton` writes one key, and `mapEntries` can leave possible output keys
+absent. `NonEmpty.map` and `mapWithKey` keep a literal key required on the result, and a choice of
+keys keeps each possible shape. `NonEmpty.keys`, `values`, and `entries` report the key names and
+payload values even when the key type is a choice of literals, and keep an explicitly stored
+`undefined` in the payload type.
 
 `lookup` checks own properties, so an inherited property is absent. A present key whose value is
-`undefined` is `Some(undefined)`, which differs from a missing key.
+`undefined` is `Some(undefined)`, which differs from a missing key. A literal key absent from a
+closed record types as `Maybe<never>` to catch typos; a `string`-typed dynamic key keeps the value
+union.
 
 ```ts
 import { Rec } from "@pplnd/core";
@@ -154,9 +163,11 @@ Rec.lookup("missing")({ present: undefined }); // None
 ```
 
 `merge` is a shallow spread. A nested object is shared with the source, and `mergeWith` receives
-only the two colliding values. A dynamic overlay keeps a base field required and widens its value
-when an override is possible, while `mergeWith` keeps guaranteed fields required. `mapKeys` and
-`mapEntries` keep the later entry when two keys collide, in enumeration order.
+only the two colliding values. `mergeWith(combine)` requires both records to share one value type
+(`combine: (first: A, second: A) => A`); a mixed-type merge is rejected. A dynamic overlay keeps a
+base field required and widens its value when an override is possible, while `mergeWith` keeps
+guaranteed fields required. `mapKeys` and `mapEntries` keep the later entry when two keys collide,
+in enumeration order.
 
 `map`, `filter`, `keys`, `size`, `sequence`, and `compact` use `Object.keys` and `Object.values`, so
 non-enumerable, inherited, and symbol-keyed fields are ignored. An object whose only fields are
@@ -164,8 +175,10 @@ symbol keys is empty for these operations, and `Rec.is.nonEmpty` returns false.
 
 `updateIn` copies each object along the path and copies an array with `slice`. The callback receives
 `None` when a parent or the leaf is missing and `Some(value)` for an existing leaf, even when its
-value is `undefined`. The result keeps every unaffected field, and the changed path is typed from
-the callback's return value.
+value is `undefined`. Inside `pipe`, the callback's `Maybe` payload is inferred from the record's
+leaf; an optional leaf includes `undefined` because a present `undefined` arrives as
+`Some(undefined)`, so an annotation that omits `undefined` is rejected. The result keeps every
+unaffected field, and the changed path is typed from the callback's return value.
 
 ```ts
 import { Maybe, Rec } from "@pplnd/core";

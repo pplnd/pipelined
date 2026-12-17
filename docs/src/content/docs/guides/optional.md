@@ -90,13 +90,13 @@ pipe(scheduledDelivery, Optional.get(scheduledTimeZone)); // Some("Asia/Yerevan"
 
 ### Reading and Updating
 
-| Signature                            | What it does                         | Result                                                      |
-| :----------------------------------- | :----------------------------------- | :---------------------------------------------------------- |
-| `Optional.get(path)`                 | Reads the focus.                     | `Maybe<A>`.                                                 |
-| `Optional.getOrElse(path)(fallback)` | Reads the focus or calls a fallback. | Focus or fallback value.                                    |
-| `Optional.match(path)(cases)`        | Handles present and absent values.   | Selected handler's result.                                  |
-| `Optional.set(path)(value)`          | Calls the path's setter.             | Updated or unchanged structure, depending on the path.      |
-| `Optional.modify(path)(fn)`          | Transforms a present focus.          | Original structure when absent or unchanged by `Object.is`. |
+| Signature                            | What it does                         | Result                                                       |
+| :----------------------------------- | :----------------------------------- | :----------------------------------------------------------- |
+| `Optional.get(path)`                 | Reads the focus.                     | `Maybe<A>`.                                                  |
+| `Optional.getOrElse(path)(fallback)` | Reads the focus or calls a fallback. | Focus or fallback value.                                     |
+| `Optional.match(path)(cases)`        | Handles present and absent values.   | Selected handler's result, widened to the union of handlers. |
+| `Optional.set(path)(value)`          | Calls the path's setter.             | Updated or unchanged structure, depending on the path.       |
+| `Optional.modify(path)(fn)`          | Transforms a present focus.          | Original structure when absent or unchanged by `Object.is`.  |
 
 ## Failure Behavior and Edge Cases
 
@@ -124,12 +124,16 @@ pipe(schedule, Optional.modify(timeZone)((zone) => zone.trim())); // {}
 ```
 
 A composed setter cannot proceed through an absent intermediate value; it returns the input
-structure. The final property setter still creates its own key when the intermediate segments are
-present.
+structure. It also returns the input structure when an inner indexed set is a no-op, so a composed
+write that changed nothing preserves the outer reference. The final property setter still creates
+its own key when the intermediate segments are present.
 
 `Optional.from.index` requires `Number.isInteger(index)` and `0 <= index < items.length`. A
 fractional, negative, `NaN`, or `Infinity` index reads as `None`, and the setter returns the same
 array reference without copying.
+
+`match` returns the selected handler's result; handlers returning unrelated types widen the result
+to their union.
 
 Absence is not an error. `Optional.get` returns a `Maybe`; when dispatch must reject the request,
 the [`Result.from.Maybe`](/guides/result/) converter turns `None` into `Err`, while a present time

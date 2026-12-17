@@ -132,7 +132,8 @@ const unsubscribe = outbox.subscribe((next) => {
 Subscribers run as the state changes, and the final one runs after the lifetime settles. A listener
 may call `run()` or `abort()` synchronously; when that call changes the state during the
 notification, the listeners after it receive the newer state, and the superseded one is not
-delivered again. Listeners must not throw, and `subscribe` returns an unsubscribe function.
+delivered again. Unsubscribing stops any later notification from reaching that listener, even one
+already in progress. Listeners must not throw, and `subscribe` returns an unsubscribe function.
 [`EventBus`](/guides/event-bus/) is the right tool for broadcasting events to many consumers; this
 listener exists for lifecycle telemetry only.
 
@@ -177,8 +178,10 @@ same window.
 | `supervisor.abort()`                          | Stops the lifetime.                              | `void`; await the lifetime for shutdown |
 
 `restart` is a `RetryPolicy`: `attempts` counts every run, `getDelay` spaces them, `when` filters
-restarted errors, and `onRetry` observes each scheduled restart. A non-positive-integer `attempts`
-means one attempt, matching the rest of the library. `repeat` is a
+restarted errors, and `onRetry` observes each scheduled restart. `budget` bounds one restart
+sequence — a failed attempt and its retries — and starts fresh after each successful repeat, so a
+long-running supervisor does not spend its whole budget on the first cycle. A non-positive-integer
+`attempts` means one attempt, matching the rest of the library. `repeat` is a
 [`RepeatPolicy`](/guides/policies/): `spacing` waits `every` after each settled attempt, `cadence`
 aligns to fixed grid multiples, and both accept `jitter`.
 

@@ -10,7 +10,8 @@ handler emits its own event, the scanner runs again while the first update is ha
 ## Core Behavior
 
 `EventBus<S>` delivers typed messages to subscribers in the same process. Each message is a
-`{ kind, value }` pair whose `value` matches `S[kind]`.
+`{ kind, value }` pair whose `value` matches `S[kind]`; a `void` or `undefined` payload may omit
+`value`.
 
 - `emit` delivers synchronously to the current subscribers in registration order.
 - A subscriber that emits while delivery is in progress queues the new message until the current one

@@ -116,7 +116,7 @@ const banner = (state: InvoiceState): string =>
     notAsked: () => "Select an invoice",
     loading: () => "Loading invoice...",
     failure: (error) => `Unable to display invoice: ${error}`,
-    success: (summary) => summary,
+    success: (invoice) => `Invoice ${invoice.id}: ${(invoice.amountCents / 100).toFixed(2)} USD`,
   });
 ```
 

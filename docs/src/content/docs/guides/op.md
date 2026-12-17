@@ -81,9 +81,9 @@ The two differ when a call is replaced: the caller receives `OpNil` and the mana
 the newer call.
 
 `match` composes in pipes with the outcome last. When the outcome is already in hand — the awaited
-deferred above, a field on some state object — `matchValue` dispatches on it directly. `match`
-requires handlers to share one return type, so give one handler an explicit union annotation when
-they differ; `matchValue` widens unrelated handler returns to their union.
+deferred above, a field on some state object — `matchValue` dispatches on it directly. Both widen
+unrelated handler returns — an async branch beside a sync one, say — to the union of their returns;
+passing `<E, A, B>` explicitly instead shares one return type `B` across every handler.
 
 ```ts
 const settled = await current; // the outcome is already in hand
@@ -159,20 +159,20 @@ unless configured otherwise. Retry and timeout are available for every strategy.
 
 ### Reading and Transforming Outcomes
 
-| Signature                                                    | What it does                                 | Behavior                                         |
-| :----------------------------------------------------------- | :------------------------------------------- | :----------------------------------------------- |
-| `Op.is.idle` / `pending` / `queued` / `retrying` / `settled` | Checks the manager state.                    | Type guard                                       |
-| `Op.Outcome.is.ok` / `err` / `nil`                           | Checks a settled outcome or a manager state. | Type guard                                       |
-| `Op.Outcome.make.ok` / `err` / `nil`                         | Builds an outcome.                           | Returns the selected variant                     |
-| `Op.Outcome.match({ ok, err, nil })`                         | Handles all three cases.                     | Returns the selected handler's result            |
-| `Op.Outcome.matchValue(outcome, { ok, err, nil })`           | Dispatches on a settled outcome in hand.     | The union of the handler results                 |
-| `Op.Outcome.map(fn)` / `chain(fn)`                           | Transforms or replaces a success value.      | Error and nil pass through                       |
-| `Op.Outcome.mapError(fn)` / `recover(fn)`                    | Transforms or replaces an error.             | Success and nil pass through                     |
-| `Op.Outcome.tap(fn)` / `tapError(fn)`                        | Observes success or error.                   | Returns the original outcome                     |
-| `Op.Outcome.getOrElse(fn)`                                   | Reads a success value or calls a fallback.   | The fallback handles both error and nil          |
-| `Op.Outcome.to.Result(onNil)`                                | Converts an outcome to a `Result`.           | `onNil` turns the reason into an error           |
-| `Op.Outcome.to.Maybe(outcome)`                               | Keeps only a success value.                  | Error and nil become `None`                      |
-| `Op.Outcome.from.Result` / `from.Maybe(value, onNone?)`      | Creates an outcome from a container.         | `None` becomes `OpNil`, default reason `dropped` |
+| Signature                                                    | What it does                                 | Behavior                                           |
+| :----------------------------------------------------------- | :------------------------------------------- | :------------------------------------------------- |
+| `Op.is.idle` / `pending` / `queued` / `retrying` / `settled` | Checks the manager state.                    | Type guard                                         |
+| `Op.Outcome.is.ok` / `err` / `nil`                           | Checks a settled outcome or a manager state. | Type guard                                         |
+| `Op.Outcome.make.ok` / `err` / `nil`                         | Builds an outcome.                           | Returns the selected variant                       |
+| `Op.Outcome.match({ ok, err, nil })`                         | Handles all three cases.                     | The selected handler's result, union over handlers |
+| `Op.Outcome.matchValue(outcome, { ok, err, nil })`           | Dispatches on a settled outcome in hand.     | The union of the handler results                   |
+| `Op.Outcome.map(fn)` / `chain(fn)`                           | Transforms or replaces a success value.      | Error and nil pass through                         |
+| `Op.Outcome.mapError(fn)` / `recover(fn)`                    | Transforms or replaces an error.             | Success and nil pass through                       |
+| `Op.Outcome.tap(fn)` / `tapError(fn)`                        | Observes success or error.                   | Returns the original outcome                       |
+| `Op.Outcome.getOrElse(fn)`                                   | Reads a success value or calls a fallback.   | The fallback handles both error and nil            |
+| `Op.Outcome.to.Result(onNil)`                                | Converts an outcome to a `Result`.           | `onNil` turns the reason into an error             |
+| `Op.Outcome.to.Maybe(outcome)`                               | Keeps only a success value.                  | Error and nil become `None`                        |
+| `Op.Outcome.from.Result` / `from.Maybe(value, onNone?)`      | Creates an outcome from a container.         | `None` becomes `OpNil`, default reason `dropped`   |
 
 ## Failure Behavior and Edge Cases
 
@@ -225,4 +225,5 @@ aborts only that key — including an `undefined` key when the key type allows i
 
 The retry predicate, `onRetry` callback, timeout handler, key function, and subscribers must not
 throw. Subscriber callbacks run inside the manager's state transition, so a throw can skip the rest
-of that transition and surface as an unhandled rejection.
+of that transition and surface as an unhandled rejection. Unsubscribing a listener stops any later
+notification from reaching it, including one already in progress when the unsubscribe ran.

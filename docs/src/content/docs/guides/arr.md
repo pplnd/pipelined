@@ -112,28 +112,28 @@ untyped data.
 
 ### Reading and Searching
 
-| Signature                                                                           | What it does                                         | Result                                          |
-| :---------------------------------------------------------------------------------- | :--------------------------------------------------- | :---------------------------------------------- |
-| `Arr.head` / `Arr.last` / `Arr.tail` / `Arr.init`                                   | Reads an end or the remaining items.                 | `Maybe`; `head` and `last` need an own end slot |
-| `Arr.at(index)`                                                                     | Reads an index; negative indices count from the end. | `Maybe`; `None` for a bad index or a hole       |
-| `Arr.findFirst(predicate)` / `Arr.findLast(predicate)` / `Arr.findIndex(predicate)` | Finds an item or its index.                          | `Maybe`; holes are skipped                      |
-| `Arr.findMap(transform)`                                                            | Finds the first `Some` produced by the callback.     | `Maybe`                                         |
-| `Arr.is.empty` / `Arr.is.nonEmpty` / `Arr.size`                                     | Checks emptiness or reads the length.                | Boolean or count; `is.nonEmpty` narrows         |
-| `Arr.some(predicate)` / `Arr.every(predicate)`                                      | Tests items; stops at the first decisive item.       | Boolean                                         |
+| Signature                                                                           | What it does                                           | Result                                          |
+| :---------------------------------------------------------------------------------- | :----------------------------------------------------- | :---------------------------------------------- |
+| `Arr.head` / `Arr.last` / `Arr.tail` / `Arr.init`                                   | Reads an end or the remaining items.                   | `Maybe`; `head` and `last` need an own end slot |
+| `Arr.at(index)`                                                                     | Reads an index; negative indices count from the end.   | `Maybe`; `None` for a bad index or a hole       |
+| `Arr.findFirst(predicate)` / `Arr.findLast(predicate)` / `Arr.findIndex(predicate)` | Finds an item or its index.                            | `Maybe`; holes are skipped                      |
+| `Arr.findMap(transform)`                                                            | Finds the first `Some` produced by the callback.       | `Maybe`                                         |
+| `Arr.is.empty` / `Arr.is.nonEmpty` / `Arr.size`                                     | Checks zero length / endpoint presence / reads length. | Boolean or count; `is.nonEmpty` narrows         |
+| `Arr.some(predicate)` / `Arr.every(predicate)`                                      | Tests items; stops at the first decisive item.         | Boolean                                         |
 
 ### Transforming
 
-| Signature                                                                                                              | What it does                                                 | Result                                                               |
-| :--------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------- | :------------------------------------------------------------------- |
-| `Arr.map(transform)` / `Arr.mapWithIndex(transform)`                                                                   | Transforms items; the indexed form receives `(index, item)`. | A new array                                                          |
-| `Arr.filter(predicate)` / `Arr.filterMap(transform)`                                                                   | Keeps matching items / `Some` results.                       | A new array                                                          |
-| `Arr.compact(items)`                                                                                                   | Unwraps a `Maybe` array and drops `None`.                    | Array of values                                                      |
-| `Arr.partition(predicate)` / `Arr.partitionMap(transform)` / `Arr.partitionMaybe(transform)` / `Arr.separate(items)`   | Splits into two arrays.                                      | `partition` puts matches first; the others put failures first        |
-| `Arr.uniq` / `Arr.uniqBy(keyBy)` / `Arr.uniqWith(areEqual)` / `Arr.dedupeAdjacent()`                                   | Removes duplicates.                                          | `uniq` uses same-value equality; `dedupeAdjacent` compares neighbors |
-| `Arr.sortBy(compare)` / `Arr.reverse`                                                                                  | Reorders items.                                              | A new sorted array                                                   |
-| `Arr.take(count)` / `Arr.drop(count)` / `Arr.takeWhile(predicate)` / `Arr.dropWhile(predicate)` / `Arr.splitAt(index)` | Selects a portion.                                           | An array or a pair of arrays                                         |
-| `Arr.insertAt(index, item)` / `Arr.removeAt(index)`                                                                    | Inserts or removes one item.                                 | A new array, or the input for an invalid index                       |
-| `Arr.scan(initial, reducer)`                                                                                           | Records every intermediate accumulator.                      | One entry per item                                                   |
+| Signature                                                                                                              | What it does                                                 | Result                                                                 |
+| :--------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------- | :--------------------------------------------------------------------- |
+| `Arr.map(transform)` / `Arr.mapWithIndex(transform)`                                                                   | Transforms items; the indexed form receives `(index, item)`. | A new array                                                            |
+| `Arr.filter(predicate)` / `Arr.filterMap(transform)`                                                                   | Keeps matching items / `Some` results.                       | A new array                                                            |
+| `Arr.compact(items)`                                                                                                   | Unwraps a `Maybe` array and drops `None`.                    | Array of values                                                        |
+| `Arr.partition(predicate)` / `Arr.partitionMap(transform)` / `Arr.partitionMaybe(transform)` / `Arr.separate(items)`   | Splits into two arrays.                                      | `partition` puts matches first; the others put failures first          |
+| `Arr.uniq` / `Arr.uniqBy(keyBy)` / `Arr.uniqWith(areEqual)` / `Arr.dedupeAdjacent()`                                   | Removes duplicates.                                          | `uniq`/`uniqBy` use SameValueZero; `dedupeAdjacent` compares neighbors |
+| `Arr.sortBy(compare)` / `Arr.reverse`                                                                                  | Reorders items.                                              | A new sorted array                                                     |
+| `Arr.take(count)` / `Arr.drop(count)` / `Arr.takeWhile(predicate)` / `Arr.dropWhile(predicate)` / `Arr.splitAt(index)` | Selects a portion.                                           | An array or a pair of arrays                                           |
+| `Arr.insertAt(index, item)` / `Arr.removeAt(index)`                                                                    | Inserts or removes one item.                                 | A new array, or the input for an invalid index                         |
+| `Arr.scan(initial, reducer)`                                                                                           | Records every intermediate accumulator.                      | One entry per item                                                     |
 
 ### Combining, Grouping, and Running
 
@@ -151,7 +151,7 @@ untyped data.
 
 | Signature                                                                             | What it does                                         | Result                                |
 | :------------------------------------------------------------------------------------ | :--------------------------------------------------- | :------------------------------------ |
-| `Arr.is.nonEmpty(items)` / `Arr.NonEmpty.from.array(items)`                           | Refines an array whose endpoints exist.              | Type guard / `Maybe<Arr.NonEmpty<A>>` |
+| `Arr.is.nonEmpty(items)` / `Arr.NonEmpty.from.array(items)`                           | Refines an array with own first and last slots.      | Type guard / `Maybe<Arr.NonEmpty<A>>` |
 | `Arr.NonEmpty.singleton(item)`                                                        | Creates a one-item array.                            | `Arr.NonEmpty<A>`                     |
 | `Arr.NonEmpty.head(items)` / `Arr.NonEmpty.last(items)` / `Arr.NonEmpty.tail(items)`  | Reads an end or the remaining items without `Maybe`. | Item or array; `tail` may be empty    |
 | `Arr.NonEmpty.map(transform)` / `mapWithIndex` / `intersperse` / `concat` / `reverse` | Transforms a non-empty array.                        | `Arr.NonEmpty`                        |
@@ -161,8 +161,10 @@ untyped data.
 
 Use dense arrays for transformations and non-empty array operations. `head`, `last`, and `at` return
 `None` for a hole; `findFirst`, `findLast`, and `findIndex` skip holes. An element explicitly set to
-`undefined` gives `Some(undefined)`. The non-empty check requires both endpoints to exist and skips
-scanning the interior.
+`undefined` gives `Some(undefined)`. `Arr.is.empty` checks only `length === 0`; `Arr.is.nonEmpty`
+checks that both endpoint slots exist and skips scanning the interior. They are not negations: a
+sparse array with a missing first or last slot has a positive length and fails `is.nonEmpty`, so
+both guards return `false`.
 
 Each existing group has a first element. A requested group may be missing, so use
 `Rec.lookup(container)` to get a `Maybe` before reading its head.
@@ -196,8 +198,9 @@ overlapping windows are allowed when the step is smaller than the size.
 
 `partition` keeps the input order in both outputs; `partitionMaybe` puts the original failures first
 and the unwrapped successes second. `groupBy` takes string keys and preserves item order inside each
-group. `uniq` compares with same-value equality and `dedupeAdjacent` with `Object.is` unless a
-custom equality is supplied. `indexBy` keeps the last item for a repeated key.
+group. `uniq` and `uniqBy` compare keys with SameValueZero (the rule `Set` uses), so `NaN` collapses
+to one entry and `0` and `-0` are treated as equal. `dedupeAdjacent` compares neighbors with
+`Object.is` unless a custom equality is supplied. `indexBy` keeps the last item for a repeated key.
 
 `traverse.Result` stops at the first `Err` and `traverse.Maybe` at the first `None`;
 `traverse.Validation` collects errors from every item before it fails, as

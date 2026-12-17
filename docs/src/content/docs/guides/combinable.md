@@ -115,7 +115,10 @@ pipe(["slow", "retry"], Combinable.combineAll(Combinable.string)); // "slowretry
 Combinable.string.combine("retry")("slow"); // "slowretry"
 ```
 
-`combineAll` returns `empty` for an empty array and never calls `combine`.
+`combineAll` returns `empty` for an empty array and never calls `combine`. Both `Combinable.array`
+and `Combinable.struct` freeze their empty value, so an attempt to mutate the result of an empty
+fold throws instead of corrupting later folds. The `struct` freeze is shallow: a custom field
+combinable whose own `empty` is mutable is still shared by reference.
 
 `struct` captures its rule keys when it is built and writes only those keys into the result. Fields
 on an input that the rule does not list are absent from the combined record; the rule does not start

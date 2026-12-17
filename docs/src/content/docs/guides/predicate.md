@@ -18,7 +18,8 @@ combines those functions without running them until a value arrives.
 - `all` and `any` check a list in order and stop at the first decisive result; an empty list passes
   `all` and fails `any`.
 - `using` adapts a field check to the enclosing value; `match` calls the handler of the first
-  passing branch and the fallback only when none pass.
+  passing branch and the fallback only when none pass. A branch pairing a `Refinement` with its
+  handler narrows the handler's argument to the refined type.
 - `from.Refinement` exposes a type guard as a predicate and drops its narrowing without runtime
   work.
 
@@ -99,9 +100,9 @@ error-carrying results.
 
 ### Choosing a Branch
 
-| Signature                   | What it does                                                  | Return type                                                                           |
-| :-------------------------- | :------------------------------------------------------------ | :------------------------------------------------------------------------------------ |
-| `match(branches, fallback)` | Runs the handler of the first passing check, or the fallback. | Handler and fallback results unify into one type; divergent returns widen to a union. |
+| Signature                   | What it does                                                  | Return type                                                                                                                       |
+| :-------------------------- | :------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `match(branches, fallback)` | Runs the handler of the first passing check, or the fallback. | Handler and fallback results unify into one type; divergent returns widen to a union; `Refinement` branches narrow their handler. |
 
 ## Failure Behavior and Edge Cases
 

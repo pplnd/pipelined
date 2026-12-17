@@ -134,10 +134,11 @@ work.
 and the rejection is unhandled. Handle the failure before wrapping, as `readStatus` does with
 `.catch`, or use [`Task.Result.tryCatch`](/guides/task/) for work that can fail.
 
-`Deferred.race([])` stays pending because no value can resolve it. A race does not cancel its other
-inputs after one resolves; cancelling the work is the producer's job, through the `AbortSignal`
-given to the [`Task`](/guides/task/) or [`Op`](/guides/op/) that started it.
-[Aborted](/guides/aborted/) covers what that signal does to work that observes it.
+`Deferred.race` requires at least one input: an empty race has no value to settle with, so an empty
+array is rejected at compile time. A race does not cancel its other inputs after one resolves;
+cancelling the work is the producer's job, through the `AbortSignal` given to the
+[`Task`](/guides/task/) or [`Op`](/guides/op/) that started it. [Aborted](/guides/aborted/) covers
+what that signal does to work that observes it.
 
 Callbacks passed to `map`, `chain`, and `tap` must not throw. A throw rejects the internal promise,
 which has no rejection handler, so the returned value stays pending instead of surfacing an error.

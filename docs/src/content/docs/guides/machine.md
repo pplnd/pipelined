@@ -140,13 +140,13 @@ sequence matching.
 
 ### Defining and Inspecting
 
-| Signature                         | What it does                                         | Return type or behavior              |
-| :-------------------------------- | :--------------------------------------------------- | :----------------------------------- |
-| `Machine.state(kind, value?)`     | Creates a state, optionally with a payload.          | A state with a `kind` discriminator. |
-| `Machine.make(states)`            | Defines a state transition table.                    | `Machine<States, Events>`            |
-| `Machine.is(kind)`                | Checks a state's kind.                               | A curried type guard.                |
-| `Machine.match(state, cases)`     | Handles each state kind and infers the return union. | The matching handler's result.       |
-| `Machine.match<States, R>(cases)` | Curried form for `pipe`; requires explicit types.    | The matching handler's result.       |
+| Signature                     | What it does                                                  | Return type or behavior              |
+| :---------------------------- | :------------------------------------------------------------ | :----------------------------------- |
+| `Machine.state(kind, value?)` | Creates a state, optionally with a payload.                   | A state with a `kind` discriminator. |
+| `Machine.make(states)`        | Defines a state transition table.                             | `Machine<States, Events>`            |
+| `Machine.is(kind)`            | Checks a state's kind.                                        | A curried type guard.                |
+| `Machine.match(state, cases)` | Handles each state kind and infers the return union.          | The matching handler's result.       |
+| `Machine.match(cases)`        | Curried form for `pipe`; infers state and return from `pipe`. | The matching handler's result.       |
 
 ### Transitioning and Running
 
@@ -161,8 +161,9 @@ sequence matching.
 
 `Machine.State<Kind, Data, AllowedTargets>` restricts which state kinds a transition handler may
 return; returning the current state is always allowed. `Machine.is` is curried:
-`Machine.is("uploading")(state)`. The data-first `Machine.match` infers payloads and the union of
-branch results; the curried form needs both type arguments because it cannot see the state value.
+`Machine.is("uploading")(state)`. Both `Machine.match` forms infer payloads and the union of branch
+results. The curried form reads its state type from the value it is piped with; called standalone it
+needs explicit `<States, R>` type arguments because no state value is present.
 
 `Machine.transition(machine, event)(state)` is data-last. `Machine.to.reducer` is uncurried and fits
 `useReducer` directly. `Machine.interpret` runs the initial entry immediately, so an entry effect
@@ -170,21 +171,26 @@ that fetches starts before the first `send`.
 
 ### Composing Machines From Blocks
 
-| Signature                          | What it does                                                      | Behavior                                                  |
-| :--------------------------------- | :---------------------------------------------------------------- | :-------------------------------------------------------- |
-| `Machine.fragment(states, events)` | Types a partial table for one block of a larger machine.          | Handler payloads are checked against the declared events. |
-| `Machine.merge(machine, fragment)` | Applies a fragment: per-state `on` handlers merge into the table. | Prior handlers on the same state are preserved.           |
+| Signature                                        | What it does                                                      | Behavior                                          |
+| :----------------------------------------------- | :---------------------------------------------------------------- | :------------------------------------------------ |
+| `Machine.fragment(states, events, priorStates?)` | Types a partial table for one block of a larger machine.          | Handler payloads and returned states are checked. |
+| `Machine.merge(machine, fragment)`               | Applies a fragment: per-state `on` handlers merge into the table. | Prior handlers on the same state are preserved.   |
 
 Large machines compose from blocks chained through `pipe`. Each block owns the events it provides
 and may attach their handlers onto any state — new or prior — so a base machine never
 forward-references states that do not exist yet. A builder constrains the events earlier steps must
 have provided: omit a step and the pipe fails to compile at that position, naming the missing event.
 
+A handler on a state the fragment owns must return a state the fragment declares, or one passed as
+the third type argument (`priorStates`) when it transitions back to a state an earlier block
+provided:
+
 ```ts
 const withPayment = Machine.block<
 	PayingState | FaultState,
 	PaymentEvents,
-	{ readonly RESET: void }
+	{ readonly RESET: void },
+	Machine.State<"halted">
 >({
 	selecting: { on: { CARD_INSERTED: () => Machine.state("paying", { session: "t-1" }) } },
 	paying: { on: { PAYMENT_APPROVED: () => Machine.state("paying", { session: "approved" }) } },

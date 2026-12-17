@@ -119,8 +119,8 @@ covers strategies and retry state.
 `failureThreshold` sets the number of failures that opens the circuit. `resetTimeout` sets the
 cooldown. `successThreshold` sets the successful probes needed to close and defaults to one.
 `shouldTrip` selects which errors count, and it defaults to every error. With `failureWindow`,
-qualifying failures are counted over that duration; without it, consecutive failures are counted and
-a success resets the count.
+qualifying failures are counted over that duration (`Infinity` keeps all of them without aging out);
+without it, consecutive failures are counted and a success resets the count.
 
 ### Reading State and Errors
 
@@ -169,6 +169,8 @@ its caller and does not count toward the failure threshold. [Aborted](/guides/ab
 the cancellation value that `Graph`, `Transaction`, and `Batcher` return instead.
 
 A non-finite `failureThreshold` becomes 1, and a fractional one rounds down. A `resetTimeout` of
-`Duration.milliseconds(0)` makes the circuit ready for a probe on the next call, while an infinite
-timeout keeps it open indefinitely. A listener that throws interrupts the notification loop; keep
-observers free of exceptions.
+`Duration.milliseconds(0)`, a negative value, `NaN`, or `-Infinity` makes the circuit ready for a
+probe on the next call, while an infinite timeout keeps it open indefinitely. A `failureWindow` of
+`Infinity` keeps sliding-window accounting and never ages failures out; negative values, `NaN`, and
+`-Infinity` clamp to zero. Only omitting `failureWindow` selects consecutive-failure accounting. A
+listener that throws interrupts the notification loop; keep observers free of exceptions.

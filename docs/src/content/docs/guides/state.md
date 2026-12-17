@@ -128,6 +128,9 @@ A function `(state: S) => readonly [A, S]` can also be used directly.
 the typed accumulator; use `map` to update an existing field. When the key is chosen at runtime,
 check which field exists before reading it.
 
+A step returned by `assign` can be applied directly to a concrete state outside `pipe`. Annotate the
+transform's accumulator parameter in that form so the callback still sees the existing fields.
+
 `evaluate` and `execute` each run the computation. Calling both separately repeats every step; use
 `run` when both the value and the final state are needed.
 

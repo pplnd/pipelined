@@ -154,7 +154,7 @@ options.
 | Signature                                 | What it does                                                   | Behavior                                                                                    |
 | :---------------------------------------- | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
 | `Task.all(tasks, { concurrency })`        | Runs tasks in parallel and collects a tuple.                   | Nonpositive or non-integer `concurrency` clamps to 1; omitted runs unbounded.               |
-| `Task.race(tasks)`                        | Settles with the first task to resolve.                        | Aborts the other tasks' signals.                                                            |
+| `Task.race(tasks)`                        | Settles with the first task to resolve.                        | Requires a non-empty list; aborts the other tasks' signals.                                 |
 | `Task.apply(argument)`                    | Applies a task-wrapped function to a task-wrapped value.       | Both tasks run in parallel.                                                                 |
 | `Task.Result.all(tasks, { concurrency })` | Runs fallible tasks in parallel.                               | The first `Err` cancels active work; a caller abort settles as `Aborted`.                   |
 | `Task.Result.any(tasks)`                  | Hedges fallible tasks in parallel and takes the first success. | Aborts the losers; every task failing settles with a frozen tuple of errors in input order. |
@@ -229,10 +229,11 @@ settles with the first task to *settle*, so a fast failure beats a slow success.
 loop; `Task.Result.retry` repeats work that failed. Compose them when both apply: the retry sits
 inside the polled task and covers one attempt, while the poll decides when the value is final.
 
-`Task.race([])` never resolves. `Task.memoize` shares the first invocation and ignores every
-caller's signal; later callers do not start new work. For fallible, keyed lookups with expiry and
-eviction, use [`Cache`](/guides/cache/) instead. `Task.all` forwards the call-site signal to every
-task, including tasks that start later.
+`Task.race` requires a non-empty list: an empty race has no value to settle with, so a dynamic array
+is rejected at compile time until it is narrowed with `Arr.is.nonEmpty`. `Task.memoize` shares the
+first invocation and ignores every caller's signal; later callers do not start new work. For
+fallible, keyed lookups with expiry and eviction, use [`Cache`](/guides/cache/) instead. `Task.all`
+forwards the call-site signal to every task, including tasks that start later.
 
 `Task.all` clamps a nonpositive or non-integer `concurrency` to 1. `Task.repeat` floors a finite
 `times` and returns an empty array for a non-finite or nonpositive count; aborting it returns the

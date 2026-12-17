@@ -132,8 +132,13 @@ The `value` and `log` properties can also be read directly.
 
 ## Failure Behavior and Edge Cases
 
-`assignTo` and `assign` write one field per step. When the key is chosen at runtime, check which
-field exists before reading it.
+`assignTo` and `assign` write one field per step. `assign` rejects a key that may already exist on
+the typed accumulator; use `map` to update an existing field. When the key is chosen at runtime,
+check which field exists before reading it.
+
+A step returned by `assign` can be reused across pipelines or applied directly to a `Logged` value.
+Annotate the transform's accumulator parameter in the direct form so the callback still sees
+existing fields.
 
 `mapLog` transforms entries present at that point in the pipeline. Entries appended by later `chain`
 or `assign` steps are not transformed retroactively. Apply `mapLog` after those steps when all

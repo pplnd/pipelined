@@ -14,7 +14,8 @@ traffic.
 equality. No operation modifies the input map.
 
 - `lookup` distinguishes a missing key from a present key holding `undefined`.
-- `upsert` receives the previous value as `Maybe` and writes the callback's result.
+- `upsert` receives the previous value as `Maybe` and writes the callback's result, keeping the
+  map's other keys on the result type.
 - `union` takes the supplied map's values on collisions; `intersection` and `difference` keep the
   input map's values.
 - `groupBy` returns a map whose values are non-empty arrays.
@@ -130,7 +131,8 @@ identity ends at the conversion: the record has string keys only.
 `Dict.to.record` returns a `Rec.Sparse` record: only keys present in the map are written, and a
 direct read yields `V | undefined`. `Rec.lookup` returns `None` for an absent key and
 `Some(undefined)` for a key stored with that value. A reusable `mapKeys` transform keeps the value
-type of each map you pass to it.
+type of each map you pass to it. `Dict.from.record` accepts records with optional properties: an
+absent property is skipped, while a present property stored with `undefined` is kept.
 
 Map keys follow same-value equality: object keys compare by reference, `NaN` matches `NaN`, and `-0`
 and `0` name the same entry. Looking up an equivalent descriptor requires the same object, or a
@@ -145,7 +147,7 @@ input and the result is possible; `insert` and `upsert` always copy. `union` ret
 map when the input is empty and the input map when the supplied one is empty.
 
 `mapKeys` and `mapEntries` keep the later entry when two keys collide. `mergeWith(combine)` calls
-`combine` with the input map's value first and the supplied map's value second. `intersection` and
-`difference` keep the input map's values for the keys they retain. `Dict.to.record` accepts string
-keys only and writes a `__proto__` key as an own property; [`Rec`](/guides/rec/) covers the
-resulting object.
+`combine` with the input map's value first and the supplied map's value second; the two maps may
+have different key types and the result carries the union of both. `intersection` and `difference`
+keep the input map's values for the keys they retain. `Dict.to.record` accepts string keys only and
+writes a `__proto__` key as an own property; [`Rec`](/guides/rec/) covers the resulting object.
