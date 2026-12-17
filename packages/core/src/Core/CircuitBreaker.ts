@@ -218,6 +218,11 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 	type InternalKind = "Closed" | "Open" | "HalfOpen";
 
 	let currentKind: InternalKind = "Closed";
+	// State accounting generation: bumped whenever a transition starts a new accounting period so
+	// in-flight tasks and policy callbacks from an earlier period cannot mutate the breaker.
+	let stateEpoch = 0;
+	// Notification generation: bumped once per subscriber pass. A nested notify starts a newer
+	// generation and stops the outer pass; transitions that do not notify never touch it.
 	let epoch = 0;
 	let consecutiveFailures = 0;
 	let failureTimestamps: number[] = [];
@@ -273,12 +278,16 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 	};
 
 	const notifySubscribers = (): void => {
+		// Start a new generation for this pass. A listener that re-enters and notifies starts a
+		// newer generation, so the outer pass stops instead of delivering its stale snapshot.
+		const snapshotEpoch = ++epoch;
 		if (subscribers.size === 0) { return; }
-		const snapshotEpoch = epoch;
 		const snapshot = getState();
 		for (const listener of Array.from(subscribers)) {
-			// A listener may re-enter and transition the state (e.g. reset()); the nested notify
-			// already delivered the newer state to every listener, so stop the stale pass.
+			// A listener unsubscribed earlier in this pass must not be invoked.
+			if (!subscribers.has(listener)) { continue; }
+			// A listener may re-enter and transition the state (e.g. reset() or a new probe); the
+			// nested notify already delivered the newer state to every listener, so stop the stale pass.
 			if (snapshotEpoch !== epoch) { return; }
 			listener(snapshot);
 		}
@@ -291,7 +300,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 			pruneWindowFailures(now, windowMs);
 			if (failureTimestamps.length >= failureThreshold) {
 				currentKind = "Open";
-				epoch++;
+				stateEpoch++;
 				openedAt = now;
 				lastError = err;
 				consecutiveFailures = 0;
@@ -303,7 +312,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 		consecutiveFailures++;
 		if (consecutiveFailures >= failureThreshold) {
 			currentKind = "Open";
-			epoch++;
+			stateEpoch++;
 			openedAt = now;
 			lastError = err;
 			consecutiveFailures = 0;
@@ -317,7 +326,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 		signal?: AbortSignal,
 	): Deferred<Result<EIn | CircuitBreaker.OpenError<E>, A>> =>
 		Deferred.from.Promise(new Promise<Result<EIn | CircuitBreaker.OpenError<E>, A>>((resolve) => {
-			const startEpoch = epoch;
+			const startEpoch = stateEpoch;
 			const deferred = task(signal);
 
 			deferred.then((result) => {
@@ -326,7 +335,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 					return;
 				}
 
-				if (epoch !== startEpoch || currentKind !== "Closed") {
+				if (stateEpoch !== startEpoch || currentKind !== "Closed") {
 					resolve(result);
 					return;
 				}
@@ -338,11 +347,11 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 				}
 
 				const err = result.error;
-				const policyEpoch = epoch;
+				const policyEpoch = stateEpoch;
 				const trips = shouldTrip(err as E);
 				// A policy callback that resets the breaker starts a fresh accounting period; a
 				// decision made for the previous period must not reopen it.
-				if (epoch !== policyEpoch) {
+				if (stateEpoch !== policyEpoch) {
 					resolve(result);
 					return;
 				}
@@ -364,6 +373,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 			const onAbort = () => {
 				if (activeProbe === probe) {
 					activeProbe = undefined;
+					stateEpoch++;
 					notifySubscribers();
 				}
 			};
@@ -392,30 +402,29 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 					consecutiveSuccesses++;
 					if (consecutiveSuccesses >= successThreshold) {
 						currentKind = "Closed";
-						epoch++;
 						consecutiveFailures = 0;
 						failureTimestamps = [];
 						lastError = undefined;
 						consecutiveSuccesses = 0;
 					}
+					stateEpoch++;
 					resolve(result);
 					notifySubscribers();
 					return;
 				}
 
 				const err = result.error;
-				const policyEpoch = epoch;
+				const policyEpoch = stateEpoch;
 				const trips = shouldTrip(err as E);
 
 				// A policy callback that resets the breaker ends this probe's accounting period.
-				if (epoch !== policyEpoch || activeProbe !== undefined) {
+				if (stateEpoch !== policyEpoch || activeProbe !== undefined) {
 					resolve(result);
 					return;
 				}
 
 				if (trips) {
 					currentKind = "Open";
-					epoch++;
 					openedAt = Date.now();
 					lastError = err as E;
 					consecutiveSuccesses = 0;
@@ -423,7 +432,6 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 					consecutiveSuccesses++;
 					if (consecutiveSuccesses >= successThreshold) {
 						currentKind = "Closed";
-						epoch++;
 						consecutiveFailures = 0;
 						failureTimestamps = [];
 						lastError = undefined;
@@ -431,6 +439,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 					}
 				}
 
+				stateEpoch++;
 				resolve(result);
 				notifySubscribers();
 			});
@@ -460,7 +469,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 			}
 
 			currentKind = "HalfOpen";
-			epoch++;
+			stateEpoch++;
 			consecutiveSuccesses = 0;
 		}
 
@@ -480,6 +489,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 
 		const probe = {};
 		activeProbe = probe;
+		stateEpoch++;
 		notifySubscribers();
 		return executeProbe(task, probe, signal);
 	};
@@ -487,7 +497,7 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 	const reset = (): void => {
 		const wasClosed = currentKind === "Closed" && consecutiveFailures === 0 && failureTimestamps.length === 0;
 		currentKind = "Closed";
-		epoch++;
+		stateEpoch++;
 		consecutiveFailures = 0;
 		failureTimestamps = [];
 		openedAt = 0;

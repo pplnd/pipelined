@@ -5,6 +5,7 @@ import { EventBus } from "./EventBus.ts";
 // Phantom Brand Symbols
 // =============================================================================
 declare const _targetsBrand: unique symbol;
+declare const _statesBrand: unique symbol;
 
 // =============================================================================
 // Types
@@ -89,17 +90,11 @@ type MachineFragmentStateConfig<
 };
 
 type MachineFragmentAttachConfig<
-	LocalStates extends AnyMachineState,
 	Events extends Record<string, unknown>,
-	AllStates extends AnyMachineState,
+	Attached extends AnyMachineState,
+	Targets extends AnyMachineState,
 > = {
-	readonly on?: {
-		readonly [
-			// `state` is never: a block attaching handlers onto a state it does not own cannot rely
-			// on that state's payload, so the param accepts any handler's state annotation.
-			E in keyof Events & string
-		]?: (state: never, payload: Events[E]) => LocalStates | AllStates;
-	};
+	readonly on?: { readonly [E in keyof Events & string]?: (state: Attached, payload: Events[E]) => Targets; };
 	// Lifecycle hooks a fragment may carry for its own states; never-typed params keep any
 	// real hook assignable when the same key is checked against the owned-state config.
 	readonly entry?: (state: never, context: never) => void | (() => void);
@@ -225,6 +220,11 @@ type CompatibleBus<Events extends Record<string, unknown>, BusEvents extends Rec
 export type Machine<States extends AnyMachineState, Events extends Record<string, unknown>> = {
 	readonly [Symbol.toStringTag]?: string;
 	readonly states: Machine.TransitionTable<States, Events>;
+	// Contravariant witness of the machine's state union. A fragment requirement written as
+	// `RequiresStates<AllStates>` is satisfied only when every requested state is one of `States`,
+	// and the witness survives generic wrappers where a conditional subset test cannot defer.
+	// `NoInfer` keeps a requirement-driven call from inferring `States` off the witness itself.
+	readonly [_statesBrand]?: (state: NoInfer<States>) => void;
 };
 
 // =============================================================================
@@ -254,18 +254,20 @@ export namespace Machine {
 	 *
 	 * A fragment declares handlers for the events its block provides, attached onto its own
 	 * states (full state and payload typing) or onto states provided by earlier blocks
-	 * (payload-typed `on` handlers; the prior state's payload is not readable from a block
-	 * that does not own it). Owned-state handlers return only the fragment's states or states
-	 * listed in `AllStates`; a block that transitions to a state provided by an earlier block
-	 * names those target states in `AllStates`. Fragments are combined with `Machine.merge`
-	 * and chained through `pipe` — each builder constrains the accumulated machine's events,
-	 * so omitting an earlier step fails at that pipe position.
+	 * (payload-typed `on` handlers; a prior state's payload is readable when it is listed in
+	 * `AllStates`, and an attach handler may always return its own state to self-loop). Owned-state
+	 * handlers return only the fragment's states or states listed in `AllStates`; a block that
+	 * transitions to a state provided by an earlier block names those target states in `AllStates`,
+	 * and `Machine.merge`/`Machine.block` reject a fragment naming a state the accumulated machine
+	 * does not provide. Fragments are combined with `Machine.merge` and chained through `pipe` —
+	 * each builder constrains the accumulated machine's events and required states, so omitting an
+	 * earlier step fails at that pipe position.
 	 *
 	 * @see {@link Machine.merge} to apply a fragment to a machine.
 	 * @example
 	 * ```ts
 	 * const withPayment = <States extends Machine.State<string>, Events extends { readonly RESET: void }>(
-	 *   machine: Machine<States, Events>,
+	 *   machine: Machine<States, Events> & Machine.RequiresStates<Machine.State<"halted">>,
 	 * ): Machine<States | PayingState | FaultState, Events & PaymentEvents> =>
 	 *   Machine.merge(
 	 *     machine,
@@ -294,7 +296,27 @@ export namespace Machine {
 				AllStates
 			>;
 		}
-		& { readonly [K in string]?: MachineFragmentAttachConfig<LocalStates, Events, AllStates>; };
+		// Attach handlers on a prior state named in `AllStates` receive that state and its payload.
+		& {
+			readonly [K in Exclude<AllStates["kind"], LocalStates["kind"]>]?: MachineFragmentAttachConfig<
+				Events,
+				Extract<AllStates, { readonly kind: K; }>,
+				LocalStates | AllStates
+			>;
+		}
+		// Any other attached state keeps `state: never`, and may self-loop by returning its own kind.
+		& { readonly [K in string]?: MachineFragmentAttachConfig<Events, never, LocalStates | AllStates | MachineState<K>>; };
+
+	/**
+	 * Machine-side precondition for composing a fragment whose handlers transition back to states an
+	 * earlier block provided: every state in the fragment's `AllStates` must be a state the
+	 * accumulated machine already provides. `Machine.merge` and `Machine.block` impose this on the
+	 * fragment they receive; name it on the machine parameter when typing a generic builder that
+	 * calls `Machine.merge` directly.
+	 */
+	export type RequiresStates<AllStates extends AnyMachineState> = {
+		readonly [_statesBrand]?: (state: NoInfer<AllStates>) => void;
+	};
 
 	/** A machine event value, discriminated by its `kind` with the payload under `value`. */
 	export type EventMessage<Events extends Record<string, unknown>> = MachineEventMessage<Events>;
@@ -585,11 +607,14 @@ function interpretMachine<
  * Composition chains through `pipe`: each builder constrains the accumulated machine's events,
  * so omitting an earlier step fails at that pipe position.
  *
+ * The fragment's `AllStates` targets must all exist in the accumulated machine: a fragment naming
+ * a state the machine does not provide fails to compile at the composition site.
+ *
  * @see {@link Machine.fragment} to type a fragment.
  * @example
  * ```ts
  * const withPayment = <States extends Machine.State<string>, Events extends { readonly RESET: void }>(
- *   machine: Machine<States, Events>,
+ *   machine: Machine<States, Events> & Machine.RequiresStates<Machine.State<"halted">>,
  * ): Machine<States | PayingState | FaultState, Events & PaymentEvents> =>
  *   Machine.merge(machine, paymentFragment);
  * ```
@@ -599,9 +624,10 @@ function mergeMachine<
 	LocalStates extends AnyMachineState,
 	Events extends Record<string, unknown>,
 	FragmentEvents extends Record<string, unknown>,
+	AllStates extends AnyMachineState = never,
 >(
-	machine: Machine<States, Events>,
-	fragment: Machine.Fragment<LocalStates, FragmentEvents, AnyMachineState>,
+	machine: Machine<States, Events> & Machine.RequiresStates<AllStates>,
+	fragment: Machine.Fragment<LocalStates, FragmentEvents, AllStates>,
 ): Machine<States | LocalStates, Events & FragmentEvents> {
 	const table = machine.states as Record<
 		string,
@@ -631,9 +657,11 @@ const fragmentMachine = <
  * Builds a pipe-compatible machine block from a typed fragment. The returned builder consumes
  * the accumulated machine and returns it widened by the block's states and events.
  *
- * `Requires` is the contract: the accumulated machine's events must include every event the
- * fragment reacts to, so omitting an earlier step from the pipe fails to compile at that
- * position, naming the missing event.
+ * `Requires` is the contract for events: the accumulated machine's events must include every event
+ * the fragment reacts to, so omitting an earlier step from the pipe fails to compile at that
+ * position, naming the missing event. `AllStates` is the contract for states: every state the
+ * fragment transitions back to must already exist in the accumulated machine, so composing onto a
+ * base that does not provide it fails to compile at the composition site.
  *
  * @see {@link Machine.fragment} to type a fragment standalone.
  * @example
@@ -660,10 +688,11 @@ function blockMachine<
 >(
 	fragment: Machine.Fragment<LocalStates, LocalEvents & Requires, AllStates>,
 ): <States extends AnyMachineState, Events extends Requires>(
-	machine: Machine<States, Events>,
+	machine: Machine<States, Events> & Machine.RequiresStates<AllStates>,
 ) => Machine<States | LocalStates, Events & LocalEvents> {
-	return (machine) =>
-		Machine.merge(machine, fragment as unknown as Machine.Fragment<LocalStates, LocalEvents, AnyMachineState>);
+	return <States extends AnyMachineState, Events extends Requires>(
+		machine: Machine<States, Events> & Machine.RequiresStates<AllStates>,
+	): Machine<States | LocalStates, Events & LocalEvents> => Machine.merge(machine, fragment);
 }
 
 export const Machine = {
@@ -744,8 +773,10 @@ export const Machine = {
 	 *
 	 * Both forms infer state payloads and the union of branch return values. The curried form
 	 * takes its state type from the value it is piped with and requires a case for every state in
-	 * that union while rejecting keys outside it. Called standalone, it needs explicit
-	 * `<States, R>` type arguments because the state value is supplied later.
+	 * that union while rejecting keys outside it. Called standalone, it accepts only the state
+	 * kinds its cases handle; pass explicit `<States, R>` type arguments to pin or widen that
+	 * union. A helper generic over the state union cannot infer through the cases type — annotate
+	 * the state type there instead of relying on the piped value.
 	 *
 	 * @example
 	 * ```ts
@@ -851,7 +882,9 @@ export const Machine = {
 	 * type parameters drive handler payload and transition-target checking at authoring time.
 	 *
 	 * Pass states provided by earlier blocks as the third type argument so a fragment handler
-	 * may transition back to them.
+	 * may transition back to them. Naming a prior state there also types the `state` parameter of
+	 * attach handlers on that state; without naming it, an attach handler may still return the
+	 * state it is attached to (a self-loop) but its `state` parameter is `never`.
 	 *
 	 * @see {@link Machine.merge} to apply a fragment to a machine.
 	 * @example

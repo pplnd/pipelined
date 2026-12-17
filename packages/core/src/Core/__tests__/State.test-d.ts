@@ -218,3 +218,14 @@ test("assign: a direct call with an annotated accumulator reads existing fields"
 	// @ts-expect-error — the piped state already has an age field
 	pipe(fullerState, colliding);
 });
+
+test("assign: an unannotated direct call sees the opaque accumulator", () => {
+	const state: State<number, { name: string; }> = State.make({ name: "Joe" });
+
+	// @ts-expect-error — a direct call cannot infer the accumulator, so `accumulator` is `object` here
+	State.assign("visits", (accumulator) => State.make(accumulator.name.length))(state);
+
+	const piped = pipe(state, State.assign("visits", (accumulator) => State.make(accumulator.name.length)));
+
+	expectTypeOf(piped).toEqualTypeOf<State<number, { name: string; } & { visits: number; }>>();
+});

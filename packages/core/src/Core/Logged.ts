@@ -225,8 +225,11 @@ export const Logged = {
 	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
 	 * may already exist on the accumulator.
 	 * The returned function infers the log channel and accumulator types from the Logged value it
-	 * receives, so a step defined once can be reused across pipelines and applied directly;
-	 * annotate the transform's accumulator parameter when it reads existing fields outside `pipe`.
+	 * receives, so a step defined once can be reused across pipelines and applied directly.
+	 * A direct call cannot infer the transform's accumulator from the Logged value passed later: an
+	 * unannotated transform sees `{}` and reading an existing field fails to compile
+	 * (`Logged.assign("b", (acc) => Logged.make(acc.a + 1))(logged)`). Annotate the parameter
+	 * (`(acc: { a: number }) => ...`) or use `pipe`, which supplies the accumulator contextually.
 	 *
 	 * @see {@link Logged.assignTo} to initiate the accumulator object.
 	 * @example

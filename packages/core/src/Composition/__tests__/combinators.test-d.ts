@@ -104,6 +104,35 @@ describe("composition combinators type-level tests", () => {
 	});
 });
 
+test("unless: infers callback parameters inline in pipe like when", () => {
+	const unlessHomogeneous = pipe(4, unless((n) => n % 2 === 0, (n) => n * 2));
+
+	expectTypeOf(unlessHomogeneous).toEqualTypeOf<number>();
+
+	const unlessWidened = pipe(4, unless((n) => n % 2 === 0, (n) => n.toString()));
+
+	expectTypeOf(unlessWidened).toEqualTypeOf<number | string>();
+
+	const contextual = pipe(
+		4,
+		unless((n) => {
+			expectTypeOf(n).toEqualTypeOf<number>();
+
+			return n % 2 === 0;
+		}, (n) => {
+			expectTypeOf(n).toEqualTypeOf<number>();
+
+			return n * 2;
+		}),
+	);
+
+	expectTypeOf(contextual).toEqualTypeOf<number>();
+
+	const whenInline = pipe(4, when((n) => n % 2 === 0, (n) => n * 2));
+
+	expectTypeOf(whenInline).toEqualTypeOf<number>();
+});
+
 test("struct: accepts shared alternatives and requires independent fields together", () => {
 	const label = struct({
 		name: (item: string | number) => String(item),

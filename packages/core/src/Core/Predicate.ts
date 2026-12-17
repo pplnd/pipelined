@@ -31,11 +31,16 @@ export type Predicate<A> = (value: A) => boolean;
 
 const fromRefinement = <A, B extends A>(refinement: Refinement<A, B>): Predicate<A> => refinement;
 
+type MatchInput<P, A> = P extends Refinement<any, infer B> ? B : A;
+type MatchBranch<A, P extends Predicate<A>, R> = readonly [P & Predicate<A>, (value: MatchInput<P, A>) => R];
+
 /**
  * Performs declarative conditional branching over `[predicate, handler]` pairs,
  * returning the handler result of the first matching predicate or evaluating the fallback.
  * Handlers returning unrelated types widen the result to the union of their returns, and a
  * branch pairing a `Refinement` with its handler narrows the handler's argument to the refined type.
+ * Both hold for up to four branches; five or more branches need one shared handler return type and
+ * lose the per-branch narrowing.
  *
  * @example
  * ```ts
@@ -49,9 +54,6 @@ const fromRefinement = <A, B extends A>(refinement: Refinement<A, B>): Predicate
  * classifyNumber(-5); // "negative"
  * ```
  */
-type MatchInput<P, A> = P extends Refinement<any, infer B> ? B : A;
-type MatchBranch<A, P extends Predicate<A>, R> = readonly [P & Predicate<A>, (value: MatchInput<P, A>) => R];
-
 function match<A, const P1 extends Predicate<A>, R1, R2>(
 	branches: readonly [MatchBranch<A, P1, R1>],
 	fallback: (value: A) => R2,

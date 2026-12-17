@@ -61,14 +61,11 @@ const matchTaskMaybeCases =
 	<A, B>(cases: { none: () => B; some: (value: A) => B; }) => (task: Task.Maybe<A>): Task<Awaited<B>> =>
 		Task.map(CoreMaybe.match(cases))(task);
 
-// Handlers that cannot share one return type — an async branch beside a sync one, or an input
-// that is a choice between a Some-only and a None-only task — infer each handler on its own and
-// widen to the union of their resolved returns. The payload comes from the whole input task.
-// Each handler return is inferred on its own and resolved, so a sync branch beside an async one
-// widens to their union. The payload comes from the whole input task, so a choice between a
-// Some-only and a None-only task reaches the handler instead of handing it `never`.
-// The input type leads the parameter list, so an explicit `<A, B>` call fails this overload's
-// constraint and resolves on the shared-return overload below.
+// Handlers that cannot share one return type — an async branch beside a sync one, or a choice
+// between a Some-only and a None-only task — infer each handler on its own and widen to the union
+// of their resolved returns. The payload comes from the whole input task, so the handler sees
+// every branch. The input type leads the parameter list, so an explicit `<A, B>` call fails this
+// overload's constraint and resolves on the shared-return overload below.
 function matchTaskMaybe<S extends Task.Maybe<unknown>, const B1, const B2>(
 	cases: { none: () => B1; some: (value: TaskMaybeValueOf<S>) => B2; },
 ): (task: S) => Task<Awaited<MatchReturn<[B1, B2]>>>;

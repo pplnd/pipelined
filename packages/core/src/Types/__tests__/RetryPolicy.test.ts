@@ -159,6 +159,35 @@ test("exponential: normalizes non-finite factors and attempts", () => {
 	expect(Duration.to.milliseconds(overflow.getDelay(2_000))).toBe(Number.POSITIVE_INFINITY);
 });
 
+test("exponential: multiplicative overflow that yields NaN clamps to zero", () => {
+	const zeroTimesInfinity = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(0), factor: 2 });
+
+	expect(Duration.to.milliseconds(zeroTimesInfinity.getDelay(1024))).toBe(0);
+	expect(Duration.to.milliseconds(zeroTimesInfinity.getDelay(1025))).toBe(0);
+
+	const zeroFactorInfinity = RetryPolicy.exponential({
+		attempts: 2,
+		initial: Duration.milliseconds(Number.POSITIVE_INFINITY),
+		factor: 0,
+	});
+
+	expect(Duration.to.milliseconds(zeroFactorInfinity.getDelay(2))).toBe(0);
+
+	const jittered = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(0), factor: 2, jitter: true });
+
+	expect(Duration.to.milliseconds(jittered.getDelay(1025))).toBe(0);
+});
+
+test("exponential: keeps a large finite attempt count finite or unbounded without NaN", () => {
+	const zeroInitial = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(0), factor: 2 });
+
+	expect(Duration.to.milliseconds(zeroInitial.getDelay(1_000_000))).toBe(0);
+
+	const growing = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), factor: 2 });
+
+	expect(Duration.to.milliseconds(growing.getDelay(1_000_000))).toBe(Number.POSITIVE_INFINITY);
+});
+
 test("exponential: jitter keeps a non-finite overflow delay unbounded", () => {
 	const policy = RetryPolicy.exponential({ attempts: 2, initial: Duration.milliseconds(100), jitter: true });
 

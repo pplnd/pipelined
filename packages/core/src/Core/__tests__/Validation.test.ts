@@ -862,7 +862,7 @@ test("tryCatch: returns Passed when thunk succeeds", () => {
 test("tryCatch: returns Failed when thunk throws", () => {
 	const res = Validation.tryCatch(() => {
 		throw new Error("BOOM");
-	}, { onError: (e) => (e as Error).message });
+	}, { onError: (e) => (e instanceof Error ? e.message : String(e)) });
 
 	expect(res).toStrictEqual(Validation.make.failed("BOOM"));
 });

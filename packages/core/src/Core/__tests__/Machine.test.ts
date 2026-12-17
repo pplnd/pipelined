@@ -1210,7 +1210,7 @@ test("fragment: attaches provided-event handlers onto prior states and keeps pri
 	});
 
 	const withPayment = <States extends { readonly kind: string; }, Events extends { readonly RESET: void; }>(
-		machine: Machine<States, Events>,
+		machine: Machine<States, Events> & Machine.RequiresStates<Machine.State<"selecting"> | Machine.State<"halted">>,
 	): Machine<States | PayingState | FaultState, Events & PaymentEvents> =>
 		Machine.merge(
 			machine,
@@ -1257,7 +1257,7 @@ test("fragment: new states can react to prior events", () => {
 	});
 
 	const withPaying = <States extends { readonly kind: string; }, Events extends { readonly RESET: void; }>(
-		machine: Machine<States, Events>,
+		machine: Machine<States, Events> & Machine.RequiresStates<Machine.State<"halted">>,
 	): Machine<States | PayingState, Events & { readonly ENTER_PAYING: void; }> =>
 		Machine.merge(
 			machine,

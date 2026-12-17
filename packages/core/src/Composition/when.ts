@@ -18,9 +18,10 @@
  * doubleIfEven(4); // 8
  * ```
  *
- * Annotate callback parameters when TypeScript cannot infer the input type — the same contract
- * `unless`, `on`, and `converge` document. Inline use inside `pipe` and `flow` supplies the input
- * type contextually; a standalone `when(...)` call has no input type to infer from.
+ * Steps with an upstream type supply the input type contextually: the value passed to `pipe` and
+ * later steps in `flow`. A standalone `when(...)` call or the first step of `flow(...)` has no
+ * input type to infer from, so annotate its callback parameters — the same contract `unless`,
+ * `on`, and `converge` document.
  *
  * @see {@link unless} for executing when a predicate is not met
  */

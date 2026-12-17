@@ -165,3 +165,14 @@ test("assign: a reusable step receives an annotated accumulator directly", () =>
 
 	expectTypeOf(direct).toEqualTypeOf<Logged<never, { name: string; } & { visits: number; }>>();
 });
+
+test("assign: an unannotated direct call sees the opaque accumulator", () => {
+	const logged: Logged<never, { name: string; }> = Logged.make({ name: "Joe" });
+
+	// @ts-expect-error — a direct call cannot infer the accumulator, so `accumulator` is `{}` here
+	Logged.assign("visits", (accumulator) => Logged.make(accumulator.name.length))(logged);
+
+	const piped = pipe(logged, Logged.assign("visits", (accumulator) => Logged.make(accumulator.name.length)));
+
+	expectTypeOf(piped).toEqualTypeOf<Logged<never, { name: string; } & { visits: number; }>>();
+});

@@ -395,7 +395,7 @@ const paymentBase = Machine.make<Machine.State<"selecting"> | Machine.State<"hal
 });
 
 const withPayment = <States extends { readonly kind: string; }, Events extends { readonly RESET: void; }>(
-	machine: Machine<States, Events>,
+	machine: Machine<States, Events> & Machine.RequiresStates<Machine.State<"halted">>,
 ): Machine<States | PaymentState, Events & PaymentEvents> =>
 	Machine.merge(
 		machine,
@@ -554,4 +554,115 @@ test("blocks: fragment and block handlers may return earlier-block states named 
 		paying: { on: { APPROVE: () => Machine.state("paying", { session: 123 }) } },
 		fault: { on: {} },
 	});
+});
+
+test("blocks: a fragment naming a prior state the machine provides still composes", () => {
+	type SessionEvents = { readonly APPROVE: { readonly session: string; }; };
+
+	const fragment = Machine.fragment<PaymentState, SessionEvents, Machine.State<"halted">>({
+		paying: { on: { APPROVE: () => Machine.state("halted") } },
+		fault: { on: {} },
+	});
+
+	const composed = Machine.merge(paymentBase, fragment);
+	const actor = Machine.interpret(composed, { initial: Machine.state("selecting") });
+	const next = actor.send({ kind: "APPROVE", value: { session: "s-1" } });
+
+	expectTypeOf(next.kind).toEqualTypeOf<"selecting" | "halted" | "paying" | "fault">();
+});
+
+test("blocks: a fragment naming a prior state the machine does not provide fails to compose", () => {
+	const renamedBase = Machine.make<Machine.State<"selecting"> | Machine.State<"stopped">, { readonly RESET: void; }>({
+		selecting: { on: { RESET: () => Machine.state("stopped") } },
+		stopped: { on: {} },
+	});
+	type SessionEvents = { readonly APPROVE: { readonly session: string; }; };
+
+	const haltedFragment = Machine.fragment<PaymentState, SessionEvents, Machine.State<"halted">>({
+		paying: { on: { APPROVE: () => Machine.state("halted") } },
+		fault: { on: {} },
+	});
+
+	// @ts-expect-error the base machine provides "stopped", not "halted", so the fragment cannot compose
+	Machine.merge(renamedBase, haltedFragment);
+
+	const haltedBlock = Machine.block<PaymentState, SessionEvents, { readonly RESET: void; }, Machine.State<"halted">>({
+		paying: { on: { APPROVE: () => Machine.state("halted") } },
+		fault: { on: { RESET: () => Machine.state("halted") } },
+	});
+
+	expectTypeOf(pipe(paymentBase, haltedBlock)).not.toBeNever();
+
+	// @ts-expect-error the block returns "halted", which the base machine does not provide
+	pipe(renamedBase, haltedBlock);
+});
+
+test("blocks: an attach handler may self-loop on a prior state without naming it in AllStates", () => {
+	const fragment = Machine.fragment<PaymentState, { readonly CANCEL: void; }>({
+		selecting: {
+			on: {
+				CANCEL: (state) => {
+					expectTypeOf(state).toEqualTypeOf<never>();
+
+					return Machine.state("selecting");
+				},
+			},
+		},
+		paying: {},
+		fault: {},
+	});
+
+	expectTypeOf(fragment).toEqualTypeOf<Machine.Fragment<PaymentState, { readonly CANCEL: void; }>>();
+});
+
+test("blocks: an attach handler on a prior state listed in AllStates reads its payload and returns a new value", () => {
+	type SelectingState = Machine.State<"selecting", { readonly step: number; }>;
+
+	const fragment = Machine.fragment<PaymentState, { readonly TICK: void; }, SelectingState>({
+		selecting: {
+			on: {
+				TICK: (state) => {
+					expectTypeOf(state).toEqualTypeOf<SelectingState>();
+					expectTypeOf(state.value.step).toEqualTypeOf<number>();
+
+					return Machine.state("selecting", { step: state.value.step + 1 });
+				},
+			},
+		},
+		paying: {},
+		fault: {},
+	});
+
+	expectTypeOf(fragment).toEqualTypeOf<Machine.Fragment<PaymentState, { readonly TICK: void; }, SelectingState>>();
+
+	Machine.fragment<PaymentState, { readonly TICK: void; }, SelectingState>({
+		// @ts-expect-error the prior state's payload type is checked on the returned value
+		selecting: { on: { TICK: () => Machine.state("selecting", { step: "wrong" }) } },
+		paying: {},
+		fault: {},
+	});
+});
+
+test("blocks: owned-state handler rules stay enforced alongside attach handlers", () => {
+	Machine.fragment<PaymentState, { readonly CANCEL: void; }>({
+		selecting: { on: { CANCEL: () => Machine.state("selecting") } },
+		// @ts-expect-error an owned-state handler must return the declared payload type
+		paying: { on: { CANCEL: () => Machine.state("paying", { session: 123 }) } },
+		fault: {},
+	});
+
+	Machine.fragment<PaymentState, { readonly CANCEL: void; }>({
+		selecting: { on: { CANCEL: () => Machine.state("selecting") } },
+		// @ts-expect-error an owned-state handler cannot return an undeclared state kind
+		paying: { on: { CANCEL: () => Machine.state("bogus") } },
+		fault: {},
+	});
+
+	const valid = Machine.fragment<PaymentState, { readonly CANCEL: void; }>({
+		selecting: { on: { CANCEL: () => Machine.state("selecting") } },
+		paying: { on: { CANCEL: () => Machine.state("paying", { session: "s-1" }) } },
+		fault: {},
+	});
+
+	expectTypeOf(valid).toEqualTypeOf<Machine.Fragment<PaymentState, { readonly CANCEL: void; }>>();
 });

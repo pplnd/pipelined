@@ -209,8 +209,11 @@ export const Reader = {
 	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
 	 * may already exist on the accumulator.
 	 * The returned function infers the environment and accumulator types from the Reader it
-	 * receives, so a step defined once can be reused across pipelines and applied directly;
-	 * annotate the transform's accumulator parameter when it reads existing fields outside `pipe`.
+	 * receives, so a step defined once can be reused across pipelines and applied directly.
+	 * A direct call cannot infer the transform's accumulator from the Reader passed later: an
+	 * unannotated transform sees `object` and reading an existing field fails to compile
+	 * (`Reader.assign("b", (acc) => Reader.make(acc.a + 1))(reader)`). Annotate the parameter
+	 * (`(acc: { a: number }) => ...`) or use `pipe`, which supplies the accumulator contextually.
 	 *
 	 * @see {@link assignTo} to initialize the accumulator record.
 	 *

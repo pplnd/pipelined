@@ -469,6 +469,44 @@ test("timeout: returns Err when task exceeds timeout", async () => {
 	expect(result).toStrictEqual({ kind: "Err", error: "timed out" });
 });
 
+test("timeout: Infinity duration never fires", async () => {
+	const never = fromPromise<number>(() => new Promise<number>(() => {}));
+	const outcome = pipe(
+		never,
+		Task.timeout(
+			TimeoutPolicy.after({ duration: Duration.milliseconds(Number.POSITIVE_INFINITY), onTimeout: () => "timed out" }),
+		),
+	)();
+	let settled = false;
+	void Deferred.to.Promise(outcome).then(() => {
+		settled = true;
+	});
+
+	await new Promise((resolve) => setTimeout(resolve, 30));
+
+	expect(settled).toBe(false);
+});
+
+test("timeout: NaN duration times out immediately", async () => {
+	const never = fromPromise<number>(() => new Promise<number>(() => {}));
+	const result = await pipe(
+		never,
+		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(Number.NaN), onTimeout: () => "timed out" })),
+	)();
+
+	expect(result).toStrictEqual({ kind: "Err", error: "timed out" });
+});
+
+test("timeout: finite duration still times out a pending task", async () => {
+	const never = fromPromise<number>(() => new Promise<number>(() => {}));
+	const result = await pipe(
+		never,
+		Task.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timed out" })),
+	)();
+
+	expect(result).toStrictEqual({ kind: "Err", error: "timed out" });
+});
+
 test("timeout: uses onTimeout return value as error", async () => {
 	const slow = fromPromise<number>(() => new Promise((r) => setTimeout(() => r(42), 200)));
 	const error = new Error("request timed out");

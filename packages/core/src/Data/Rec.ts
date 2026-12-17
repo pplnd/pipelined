@@ -10,19 +10,27 @@ import { Dict } from "./Dict.ts";
 // =============================================================================
 // Types
 // =============================================================================
+// The brand payload carries the value type on a private marker so an open record's value type
+// stays exact: the `Partial` index alone cannot tell `A` apart from `A | undefined`. The marker is
+// required so conditional inference keeps an explicit `undefined` in `A`.
+declare const nonEmptyValueBrand: unique symbol;
 /**
  * A branded type representing a record with at least one key-value pair.
  */
 type NonEmptyRecord<A, K extends string = string> = Brand<
 	InternalNonEmpty<"Rec">,
-	string extends K ? Readonly<Partial<Record<string, A>>> : Readonly<Record<K, A>>
+	(string extends K ? Readonly<Partial<Record<string, A>>> : Readonly<Record<K, A>>) & {
+		readonly [nonEmptyValueBrand]: A;
+	}
 >;
+type NonEmptyBrand = Brand<InternalNonEmpty<"Rec">, object>;
+// The value type comes from the brand payload rather than from reading through the open
+// (`Partial`) index, which would add `undefined` even when the source type does not include it.
+type NonEmptyPayload<T> = T extends NonEmptyRecord<infer A, any> ? A : never;
 // A present key may hold an explicit undefined, so values and entries preserve the possibility
 // whenever the record's value type allows it.
-type NonEmptyValue<T> = RecordValue<T>;
-type NonEmptyBrand = Brand<InternalNonEmpty<"Rec">, object>;
-type NonEmptyPayload<T> = T extends NonEmptyRecord<infer A, any> ? A : never;
-type NonEmptyMapped<T, B> = T extends NonEmptyRecord<any, infer K> ? NonEmptyRecord<B, K> : never;
+type NonEmptyValue<T> = NonEmptyPayload<T>;
+type NonEmptyMapped<T, B> = T extends NonEmptyBrand ? NonEmptyRecord<B, `${RecKey<T>}`> : never;
 // The payload union collects the value type of every branch, so the check requires all branches
 // to fit the callback's input instead of letting one conforming branch hide the others.
 type NonEmptyGuard<T, A> = unknown extends NonEmptyPayload<T> ? unknown
@@ -38,14 +46,15 @@ type NonEmptyMapOperation<R extends NonEmptyBrand, A, B> = [R] extends [never] ?
 		(record: R & NonEmptyGuard<R, A>): NonEmptyMapped<R, B>;
 	};
 
-// Generated dictionaries carry a present-entry marker on a symbol index so a value stored with
-// `undefined` stays distinguishable from an absent key. The symbol index also admits values of the
-// record's value type so an ordinary record with a symbol property satisfies the type, and it is
-// optional because an arbitrary symbol lookup is absent on every record.
-type Entry<A> = { readonly present: A; };
-type IsSparse<T> = T extends unknown
-	? symbol extends keyof T ? [Extract<T[symbol], Entry<unknown>>] extends [never] ? false : true : false
-	: never;
+// Generated dictionaries carry a present-entry marker on a private symbol so a value stored with
+// `undefined` stays distinguishable from an absent key without colliding with a domain value that
+// happens to have a field of the same name. The marker is optional because an ordinary record has
+// no entry at the carrier key, and the symbol index admits arbitrary symbol properties so a record
+// carrying unrelated symbols still satisfies the type.
+declare const entryBrand: unique symbol;
+type Entry<A> = { readonly [entryBrand]: A; };
+type EntryOf<T> = typeof entryBrand extends keyof T ? Extract<T[typeof entryBrand], Entry<unknown>> : never;
+type IsSparse<T> = T extends unknown ? [EntryOf<T>] extends [never] ? false : true : never;
 type EntriesOf<T extends object, A> = T & (RecordValue<T> extends A ? unknown : never);
 type MappedRecord<T, B> = T extends unknown
 	? IsSparse<T> extends true ? Rec.Sparse<B, RecKey<T> & string>
@@ -67,19 +76,26 @@ type RecKey<T> = T extends unknown ? keyof T & (string | number) : never;
 type KnownFields<T> = { [P in keyof T as {} extends Record<P, unknown> ? never : P]: T[P]; };
 type StringFields<T> = { [P in keyof T as P extends string | number ? `${P}` : never]: T[P]; };
 type Named<T> = StringFields<KnownFields<T>>;
-type Present<T> = symbol extends keyof T
-	? [Extract<T[symbol], Entry<unknown>>] extends [never] ? T[RecKey<T>]
-	: Extract<T[symbol], Entry<unknown>> extends Entry<infer V> ? V
-	: T[RecKey<T>]
-	: T[RecKey<T>];
+type Present<T> = [EntryOf<T>] extends [never] ? T[RecKey<T>] : EntryOf<T> extends Entry<infer V> ? V : T[RecKey<T>];
 type RecordValue<T> = T extends unknown ? Present<T> : never;
 type Lookup<T, K extends string> = T extends unknown
 	? symbol extends keyof T ? Present<T> : K extends keyof StringFields<T> ? StringFields<T>[K] : never
 	: never;
-// A literal key absent from a closed record can only miss; an arbitrary string key keeps the value
-// union because the record cannot prove membership.
+// A literal key absent from a closed record is rejected at the application site; an arbitrary
+// string key keeps the value union because the record cannot prove membership.
 type LookupValue<T, K extends string> = string extends K ? RecordValue<T>
-	: K extends `${RecKey<T>}` ? Lookup<T, K> : never;
+	: [K] extends [`${RecKey<T>}`] ? Lookup<T, K> : never;
+type MissingLookupKey<T, K extends string> = {
+	readonly __missingKey: { readonly key: K; readonly recordKeys: `${RecKey<T>}`; };
+};
+type LookupGuard<T, K extends string> = string extends K ? unknown
+	: [K] extends [`${RecKey<T>}`] ? unknown : MissingLookupKey<T, K>;
+// `Record<K, unknown>` satisfies the check for a generic wrapper whose constraint already declares
+// the key, where the conditional check stays deferred. Concrete records, union branches, optional
+// fields, and open dictionaries match the guard directly; a typo matches neither.
+type LookupRecord<T, K extends string> = T & (Record<K, unknown> | LookupGuard<T, K>);
+type LookupOperation<K extends string> = string extends K ? <T extends object>(record: T) => CoreMaybe<RecordValue<T>>
+	: <T extends object>(record: LookupRecord<T, K>) => CoreMaybe<LookupValue<T, K>>;
 
 type Selection<T, K extends string> = T extends unknown
 	? IsSparse<T> extends true ? Rec.Sparse<RecordValue<T>, K>
@@ -543,18 +559,22 @@ const filterWithKey =
 
 /**
  * Looks up an own key, returning `Maybe`. A missing or inherited key returns `None`; an own key
- * stored with `undefined` returns `Some(undefined)`.
+ * stored with `undefined` returns `Some(undefined)`. A literal key that a closed record does not
+ * declare is a compile error at the call site; a dynamic `string` key keeps the record's value
+ * union because membership cannot be proven from the type.
  *
  * @example
  * ```ts
  * pipe({ a: 1, b: 2 }, Rec.lookup("a")); // Some(1)
- * pipe({ a: 1, b: 2 }, Rec.lookup("c")); // None
+ * const open: Readonly<Record<string, number>> = { a: 1, b: 2 };
+ * pipe(open, Rec.lookup("c")); // None
  * ```
  */
-const lookup = <K extends string>(key: K) => <T extends object>(record: T): CoreMaybe<LookupValue<T, K>> =>
-	Object.hasOwn(record, key)
-		? CoreMaybe.make.some((record as Record<string, unknown>)[key] as LookupValue<T, K>)
-		: CoreMaybe.make.none();
+const lookup = <K extends string>(key: K): LookupOperation<K> =>
+	((record: object): CoreMaybe<unknown> =>
+		Object.hasOwn(record, key)
+			? CoreMaybe.make.some((record as Record<string, unknown>)[key])
+			: CoreMaybe.make.none()) as LookupOperation<K>;
 
 /**
  * Returns enumerable string keys, including numeric keys converted to strings.
@@ -928,8 +948,7 @@ const RecTo = {
 	 * Rec.to.Dict({ a: 1, b: 2 }); // ReadonlyMap { "a" => 1, "b" => 2 }
 	 * ```
 	 */
-	Dict: <T extends object>(record: T): ReadonlyMap<`${RecKey<T>}`, RecordValue<T>> =>
-		Dict.from.record(record) as unknown as ReadonlyMap<`${RecKey<T>}`, RecordValue<T>>,
+	Dict: <T extends object>(record: T): ReadonlyMap<`${RecKey<T>}`, RecordValue<T>> => Dict.from.entries(entries(record)),
 };
 
 const RecNonEmpty = {
@@ -1087,11 +1106,13 @@ export namespace Rec {
 	/**
 	 * A native record with dynamic keys. Only entries that exist have a value of type A: a direct
 	 * read yields `A | undefined`, and `Rec.lookup` separates an absent key from a present `undefined`.
-	 * A symbol read yields the present-entry carrier, a value of type A, or `undefined`; it never
-	 * promises a present entry.
+	 * The present-entry marker lives on a private symbol, so a domain value with a field named
+	 * `present` is not mistaken for a marker, and an arbitrary symbol property is admitted as
+	 * `unknown` because it may carry any value.
 	 */
 	export type Sparse<A, K extends string = string> = Readonly<Partial<Record<K, A>>> & {
-		readonly [key: symbol]: Entry<A> | A | undefined;
+		readonly [entryBrand]?: Entry<A>;
+		readonly [key: symbol]: unknown;
 	};
 	/** A non-empty record: at least one key is present. */
 	export type NonEmpty<A, K extends string = string> = NonEmptyRecord<A, K>;

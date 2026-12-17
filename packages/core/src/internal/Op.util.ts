@@ -10,7 +10,7 @@ import { Duration } from "../Types/Duration.ts";
 import type { RetryPolicy } from "../Types/RetryPolicy.ts";
 import type { TimeoutPolicy } from "../Types/TimeoutPolicy.ts";
 import { toPositiveInteger } from "./Numbers.ts";
-import { isBudgetExhausted, normalizeBudgetMs } from "./RetryBudget.ts";
+import { normalizeBudgetMs, shouldStopRetrying } from "./RetryBudget.ts";
 import { MAX_TIMER_MS, scheduleTimer } from "./timers.ts";
 import { waitForDelay } from "./waitForDelay.ts";
 
@@ -139,7 +139,7 @@ export const cancellableWait = (duration: Duration, signal: AbortSignal): Promis
 
 /**
  * Runs the factory with retry logic. Calls `onRetrying` before each retry delay.
- * Stops on Ok, Nil (null), abort, or exhausted attempts.
+ * Stops on Ok, Nil (null), abort, exhausted attempts, an exhausted budget, or a non-finite delay.
  */
 export const runWithRetry = <Args extends readonly unknown[], E, A>(
 	op: Op<Args, E, A>,
@@ -167,7 +167,7 @@ export const runWithRetry = <Args extends readonly unknown[], E, A>(
 		const attemptNumber = attempts - left + 1;
 		const delayDuration = policy.getDelay(attemptNumber);
 		const ms = getMs(delayDuration);
-		if (isBudgetExhausted(startedAt, ms, budgetMs)) { return result; }
+		if (shouldStopRetrying(startedAt, ms, budgetMs)) { return result; }
 		if (signal.aborted) { return null; }
 		onRetrying({
 			kind: "Retrying",

@@ -1,6 +1,7 @@
 import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
+import { Arr } from "../../Data/Arr.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
 import type { Deferred } from "../Deferred.ts";
@@ -198,6 +199,16 @@ test("race: requires a non-empty task list", () => {
 	Task.race([]);
 
 	expectTypeOf(Task.race([Task.make(1)])).toEqualTypeOf<Task<number>>();
+});
+
+test("race: keeps the element type for a list narrowed by Arr.is.nonEmpty", () => {
+	const candidates: Task<number>[] = [Task.make(1)];
+
+	if (!Arr.is.nonEmpty(candidates)) {
+		throw new Error("expected a non-empty task list");
+	}
+
+	expectTypeOf(Task.race(candidates)).toEqualTypeOf<Task<number>>();
 });
 
 test("make and map: report the awaited value the consumer receives", () => {

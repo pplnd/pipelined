@@ -69,17 +69,27 @@ export function tap<A>(f: (a: A) => void) {
  * );
  * ```
  *
- * A configured helper is generic over the piped value when its options carry no `formatter`
- * callback, so storing it in a variable preserves the pipeline type:
+ * A configured helper is generic over the piped value, so storing it in a variable preserves
+ * the pipeline type:
  * ```ts
  * const logUser = tapLog({ label: "User" });
  * pipe({ id: 1, name: "Alice" }, logUser, (u) => u.name); // u is inferred as { id: number; name: string }
  * ```
+ *
+ * A custom `formatter` is checked against the piped value but does not replace its type: a
+ * formatter accepting a broader type works for narrower values, and downstream steps still see
+ * the original value type. Passing a type argument restricts the helper to that value type:
+ * ```ts
+ * const logBase = tapLog({ formatter: (value: { id: number; }) => String(value.id) });
+ * pipe({ id: 1, name: "Alice" }, logBase, (user) => user.name); // user keeps `{ id: number; name: string }`
+ *
+ * const logUser = tapLog<{ id: number; name: string }>({ label: "User" }); // accepts only that type
+ * ```
+ *
+ * The conditional parameter keeps the piped value's own type through the step while rejecting
+ * values the formatter cannot accept; it also lets contextual typing reach the formatter callback.
  */
-export function tapLog<A>(options: tapLog.Options<A> & { readonly formatter: (value: A) => string; }): (a: A) => A;
-export function tapLog(
-	options?: { readonly label?: string; readonly logger?: (message: string) => void; },
-): <A>(a: A) => A;
+export function tapLog<A = unknown>(options?: tapLog.Options<A>): <V>(value: V extends A ? V : A) => V;
 export function tapLog(options?: tapLog.Options<unknown>): <A>(a: A) => A {
 	const logger = options?.logger ?? console.log;
 	const formatter = options?.formatter ?? ((val: unknown) => {
@@ -242,7 +252,8 @@ export namespace tapLog {
 		/**
 		 * A custom formatter function to convert the piped value to a string.
 		 * Defaults to `JSON.stringify` for objects and `String(value)` for primitives.
-		 * Supplying a formatter binds the piped value type to its parameter.
+		 * The formatter must accept the piped value type; the piped value keeps its own type
+		 * through the step.
 		 */
 		readonly formatter?: (value: A) => string;
 	};

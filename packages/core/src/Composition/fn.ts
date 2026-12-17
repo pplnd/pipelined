@@ -25,6 +25,8 @@ export const constant = <A>(a: A) => (): A => a;
  * Creates a function that executes at most once.
  * The first call caches either its result or the error it throws: later calls return the cached
  * result, or rethrow the same error without calling the callback again.
+ * A synchronous reentrant call — the callback invoking this wrapper before it returns — throws an
+ * `Error` instead of running the callback again.
  *
  * @example
  * ```ts
@@ -36,10 +38,11 @@ export const constant = <A>(a: A) => (): A => a;
  * ```
  */
 export const once = <A>(f: () => A): () => A => {
-	let state: { readonly kind: "pending"; } | { readonly kind: "ok"; readonly value: A; } | {
-		readonly kind: "error";
-		readonly error: unknown;
-	} = { kind: "pending" };
+	let state:
+		| { readonly kind: "pending"; }
+		| { readonly kind: "running"; }
+		| { readonly kind: "ok"; readonly value: A; }
+		| { readonly kind: "error"; readonly error: unknown; } = { kind: "pending" };
 	return () => {
 		if (state.kind === "ok") {
 			return state.value;
@@ -47,6 +50,12 @@ export const once = <A>(f: () => A): () => A => {
 		if (state.kind === "error") {
 			throw state.error;
 		}
+		if (state.kind === "running") {
+			throw new Error(
+				"once: reentrant call while the wrapped function is still running — await the first call instead of calling the wrapper again",
+			);
+		}
+		state = { kind: "running" };
 		try {
 			const value = f();
 			state = { kind: "ok", value };

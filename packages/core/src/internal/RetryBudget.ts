@@ -9,8 +9,13 @@ export const normalizeBudgetMs = (policy: { readonly budget?: Duration; }): numb
 	policy.budget === undefined ? undefined : toNonNegativeMs(Duration.to.milliseconds(policy.budget));
 
 /**
- * Whether scheduling one more attempt after `nextDelayMs` would push the retry sequence past
- * its budget, measured from `startedAt`. A missing budget never exhausts.
+ * Whether the retry sequence must stop with the current error instead of scheduling another
+ * attempt after `nextDelayMs`. A non-finite delay — `Infinity` from an unbounded delay or an
+ * exponential overflow, `NaN`, or `-Infinity` — never schedules a timer, so the caller settles
+ * with the current failure. Otherwise scheduling stops once the time spent since `startedAt`
+ * plus the next delay would exceed the budget. A missing or infinite budget never exhausts; a
+ * zero budget is exhausted before any retry, even at zero delay in the starting millisecond.
  */
-export const isBudgetExhausted = (startedAt: number, nextDelayMs: number, budgetMs: number | undefined): boolean =>
-	budgetMs !== undefined && Date.now() - startedAt + nextDelayMs > budgetMs;
+export const shouldStopRetrying = (startedAt: number, nextDelayMs: number, budgetMs: number | undefined): boolean =>
+	!Number.isFinite(nextDelayMs)
+	|| (budgetMs !== undefined && (budgetMs === 0 || Date.now() - startedAt + nextDelayMs > budgetMs));

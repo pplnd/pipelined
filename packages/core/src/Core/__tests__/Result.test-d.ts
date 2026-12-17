@@ -841,6 +841,44 @@ test("map, chain, tap and tapError: a hoisted zero-argument callback keeps the s
 	expectTypeOf(tapErrorHoisted(source)).toEqualTypeOf<Result<"offline", number>>();
 });
 
+test("chain: a generic wrapper keeps both error channels and generic callbacks resolve", () => {
+	type AppError = "NOT_FOUND" | "UNAUTHORIZED";
+	type User = { readonly name: string; };
+	const source: Result<AppError, User> = constTruthyBool()
+		? Result.make.ok({ name: "Ada" })
+		: Result.make.err("NOT_FOUND");
+
+	function chainWrap<E, A, B, E2>(result: Result<E, A>, next: (a: A) => Result<E2, B>) {
+		return pipe(result, Result.chain(next));
+	}
+
+	const readName = (user: User): Result<"INVALID_NAME", string> => Result.make.ok(user.name);
+	const wrapped = chainWrap(source, readName);
+
+	expectTypeOf(wrapped).toEqualTypeOf<Result<AppError | "INVALID_NAME", string>>();
+
+	const parseName = <X extends User>(user: X) => Result.make.ok(user.name);
+	const piped = pipe(source, Result.chain(parseName));
+
+	expectTypeOf(piped).toEqualTypeOf<Result<AppError, string>>();
+
+	const step = Result.chain(parseName);
+
+	expectTypeOf(step(source)).toEqualTypeOf<Result<AppError, string>>();
+	expectTypeOf(pipe(source, step)).toEqualTypeOf<Result<AppError, string>>();
+
+	const offline = <X>(_value: X): Result<"OFFLINE", string> => Result.make.err("OFFLINE");
+	const failed = pipe(source, Result.chain(offline));
+
+	expectTypeOf(failed).toEqualTypeOf<Result<AppError | "OFFLINE", string>>();
+
+	function chainWrapPolymorphic<E, A, B, E2>(result: Result<E, A>, next: <X extends A>(a: X) => Result<E2, B>) {
+		return pipe(result, Result.chain(next));
+	}
+
+	expectTypeOf(chainWrapPolymorphic(source, offline)).toEqualTypeOf<Result<AppError | "OFFLINE", string>>();
+});
+
 test("matchValue: a frozen readonly tuple handler return is widened to a mutable array", () => {
 	const frozen = Object.freeze(["draft"] as const);
 	const source: Result<"offline", number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("offline");

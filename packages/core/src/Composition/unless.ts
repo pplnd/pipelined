@@ -14,12 +14,14 @@
  * ); // 4
  * ```
  *
- * Annotate the predicate's parameter when TypeScript cannot infer the input type — the same
- * contract `on` and `converge` document.
+ * Steps with an upstream type supply the input type contextually: the value passed to `pipe` and
+ * later steps in `flow`. A standalone `unless(...)` call or the first step of `flow(...)` has no
+ * input type to infer from, so annotate its callback parameters — the same contract `when`, `on`,
+ * and `converge` document.
  *
  * @see {@link when} for executing when a predicate is met
  */
-export function unless<A, B extends A, C>(
+export function unless<A, B extends A = never, C = A>(
 	predicate: (value: A) => value is B,
 	onFalse: (value: Exclude<A, B>) => C,
 ): (value: A) => B | C;

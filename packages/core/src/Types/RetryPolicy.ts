@@ -80,8 +80,9 @@ export const RetryPolicy = {
 		 */
 		readonly attempts: number;
 		/**
-		 * Delay between attempts. Negative values, `NaN`, and `-Infinity` clamp to zero;
-		 * `Infinity` is an unbounded delay.
+		 * Delay between attempts. Negative values, `NaN`, and `-Infinity` clamp to zero; an
+		 * infinite delay never schedules another attempt, so the sequence settles with the
+		 * current error after the failing attempt.
 		 */
 		readonly delay: Duration;
 		readonly budget?: Duration;
@@ -103,9 +104,10 @@ export const RetryPolicy = {
 	 * An optional `factor` (default 2) controls the growth rate.
 	 * An optional `jitter` (default false) adds randomized variance to prevent thundering herd problems.
 	 * An optional `maxDelay` caps the maximum duration between retry attempts.
-	 * Delays clamp negative values, `NaN`, and `-Infinity` to zero; `Infinity` keeps a delay
-	 * unbounded, while `maxDelay: Infinity` removes the cap. A non-finite `factor` falls back to
-	 * its default of `2`.
+	 * Delays clamp negative values, `NaN`, and `-Infinity` to zero; an infinite delay — supplied
+	 * directly or produced by overflow — never schedules another attempt, so the sequence settles
+	 * with the current error instead of waiting, while `maxDelay: Infinity` removes the cap. A
+	 * non-finite `factor` falls back to its default of `2`.
 	 * An optional `budget` caps the total wall-clock time for the whole retry sequence, including
 	 * backoff delays; retrying stops — settling with the last error — once it would be exceeded.
 	 * An optional `when` predicate filters which errors qualify for retry.
@@ -131,7 +133,8 @@ export const RetryPolicy = {
 		readonly attempts: number;
 		/**
 		 * Backoff delay before the second attempt. Negative values, `NaN`, and `-Infinity` clamp
-		 * to zero; `Infinity` stays unbounded.
+		 * to zero; an infinite delay never schedules another attempt, so the sequence settles with
+		 * the current error after the failing attempt.
 		 */
 		readonly initial: Duration;
 		/**
@@ -163,7 +166,8 @@ export const RetryPolicy = {
 				const safeAttempt = Number.isFinite(attempt) ? Math.max(0, attempt) : 1;
 				const rawMs = initialMs * (factor ** Math.max(0, safeAttempt - 1));
 				const cappedMs = maxMs !== undefined ? Math.min(rawMs, maxMs) : rawMs;
-				const finalMs = jitter ? (Number.isFinite(cappedMs) ? Math.random() * cappedMs : cappedMs) : cappedMs;
+				const safeMs = toNonNegativeMs(cappedMs);
+				const finalMs = jitter ? (Number.isFinite(safeMs) ? Math.random() * safeMs : safeMs) : safeMs;
 				return Duration.milliseconds(finalMs);
 			},
 			...(options.budget !== undefined ? { budget: options.budget } : {}),

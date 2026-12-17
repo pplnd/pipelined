@@ -27,7 +27,9 @@ const otherArr = Array.from({ length: 10_000 }, (_, i) => i + 1);
 const shuffled = [...data10k].toReversed();
 const words = Array.from({ length: 10_000 }, (_, i) => `word${i % 100}`);
 const maybeSome = Maybe.make.some;
+const maybeNone = Maybe.make.none;
 const resultOk = Result.make.ok;
+const resultErr = Result.make.err;
 const toSome = (n: number): Maybe<number> => maybeSome(n * 2);
 const toSome2 = (n: number): Maybe<number> => maybeSome(n * 2);
 const toOk = (n: number): Result<never, number> => resultOk(n * 2);
@@ -308,6 +310,73 @@ const twoLoopSplit = (items: readonly number[]) => {
 		right[i] = items[index + i];
 	}
 	return [left, right];
+};
+const arrSeparate = Arr.separate;
+const arrPartitionMap = Arr.partitionMap;
+const arrPartitionMaybe = Arr.partitionMaybe;
+const arrWindowed = Arr.windowed;
+const resultArr10k = Array.from(
+	{ length: 10_000 },
+	(_, i): Result<string, number> => (i % 3 === 0 ? resultErr(`odd:${i}`) : resultOk(i)),
+);
+const toResultPartition = (n: number): Result<string, number> => n % 2 === 0 ? resultOk(n * 2) : resultErr(`odd:${n}`);
+const toMaybePartition = (n: number): Maybe<number> => (n % 2 === 0 ? maybeSome(n * 2) : maybeNone());
+const currentSeparate = (items: readonly Result<string, number>[]) => pipeFn(items, arrSeparate);
+const forOfSeparate = (items: readonly Result<string, number>[]) => {
+	const errors: string[] = [];
+	const successes: number[] = [];
+	for (const item of items) {
+		if (item.kind === "Ok") {
+			successes.push(item.value);
+		} else {
+			errors.push(item.error);
+		}
+	}
+	return [errors, successes];
+};
+const currentPartitionMap = (items: readonly number[]) => pipeFn(items, arrPartitionMap(toResultPartition));
+const pushPartitionMap = (items: readonly number[]) => {
+	const errors: string[] = [];
+	const successes: number[] = [];
+	const n = items.length;
+	for (let i = 0; i < n; i++) {
+		const mapped = toResultPartition(items[i]);
+		if (mapped.kind === "Ok") {
+			successes.push(mapped.value);
+		} else {
+			errors.push(mapped.error);
+		}
+	}
+	return [errors, successes];
+};
+const currentPartitionMaybe = (items: readonly number[]) => pipeFn(items, arrPartitionMaybe(toMaybePartition));
+const pushPartitionMaybe = (items: readonly number[]) => {
+	const failures: number[] = [];
+	const successes: number[] = [];
+	for (let i = 0; i < items.length; i++) {
+		const res = toMaybePartition(items[i]);
+		if (res.kind === "Some") {
+			successes.push(res.value);
+		} else {
+			failures.push(items[i]);
+		}
+	}
+	return [failures, successes];
+};
+const currentWindowed = (items: readonly number[]) => pipeFn(items, arrWindowed(2));
+const pushWindowed = (windowSize: number, options?: { step?: number; }) => (items: readonly number[]) => {
+	const size = Number.isInteger(windowSize) && windowSize > 0 ? windowSize : undefined;
+	const step = options?.step === undefined
+		? 1
+		: Number.isInteger(options.step) && options.step > 0
+		? options.step
+		: undefined;
+	if (size === undefined || step === undefined || items.length < size) { return []; }
+	const result: number[][] = [];
+	for (let i = 0; i <= items.length - size; i += step) {
+		result.push(items.slice(i, i + size));
+	}
+	return result;
 };
 
 // =============================================================================
@@ -609,5 +678,37 @@ test("splitAt-approaches-10k", async ({ bench }) => {
 	await bench.compare(
 		bench("1. (current) splitAt two .slice 10k", () => twoSliceSplit(data10k)),
 		bench("2. splitAt two pre-alloc loops 10k", () => twoLoopSplit(data10k)),
+	);
+});
+
+test("separate-approaches-10k", async ({ bench }) => {
+	assertEquivalent("separate-approaches-10k", currentSeparate(resultArr10k), forOfSeparate(resultArr10k));
+	await bench.compare(
+		bench("1. separate for-of push 10k", () => forOfSeparate(resultArr10k)),
+		bench("2. (current) separate pre-alloc 10k", () => currentSeparate(resultArr10k)),
+	);
+});
+
+test("partitionMap-approaches-10k", async ({ bench }) => {
+	assertEquivalent("partitionMap-approaches-10k", currentPartitionMap(data10k), pushPartitionMap(data10k));
+	await bench.compare(
+		bench("1. partitionMap index push 10k", () => pushPartitionMap(data10k)),
+		bench("2. (current) partitionMap pre-alloc 10k", () => currentPartitionMap(data10k)),
+	);
+});
+
+test("partitionMaybe-approaches-10k", async ({ bench }) => {
+	assertEquivalent("partitionMaybe-approaches-10k", currentPartitionMaybe(data10k), pushPartitionMaybe(data10k));
+	await bench.compare(
+		bench("1. partitionMaybe index push 10k", () => pushPartitionMaybe(data10k)),
+		bench("2. (current) partitionMaybe pre-alloc 10k", () => currentPartitionMaybe(data10k)),
+	);
+});
+
+test("windowed-approaches-10k", async ({ bench }) => {
+	assertEquivalent("windowed-approaches-10k", currentWindowed(data10k), pushWindowed(2)(data10k));
+	await bench.compare(
+		bench("1. windowed push 10k", () => pushWindowed(2)(data10k)),
+		bench("2. (current) windowed pre-alloc 10k", () => currentWindowed(data10k)),
 	);
 });

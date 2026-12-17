@@ -481,11 +481,16 @@ test("omit: runtime-chosen keys and dynamic key lists stay optional", () => {
 	expectTypeOf(dynamic.email).toEqualTypeOf<string | undefined>();
 });
 
-test("lookup: a literal typo yields never while a dynamic string keeps the value union", () => {
+test("lookup: a literal key absent from a closed record is rejected while a dynamic string keeps the value union", () => {
 	const profile = { id: 1, name: "Ada", email: "ada@example.com" };
 
 	expectTypeOf(Rec.lookup("id")(profile)).toEqualTypeOf<Maybe<number>>();
-	expectTypeOf(Rec.lookup("emial")(profile)).toEqualTypeOf<Maybe<never>>();
+
+	// @ts-expect-error — a typo of a declared key is rejected at the application site
+	Rec.lookup("emial")(profile);
+
+	// @ts-expect-error — the same mistyped key is rejected through pipe
+	pipe(profile, Rec.lookup("emial"));
 
 	const dynamicKey: string = constTruthyBool() ? "id" : "name";
 
@@ -507,10 +512,25 @@ test("filter: grouped records visit only present entries", () => {
 test("NonEmpty.singleton: a key chosen at runtime does not promise every field", () => {
 	const single = Rec.NonEmpty.singleton(String("id"), 1);
 
-	expectTypeOf(Rec.NonEmpty.values(single)[0]).toEqualTypeOf<number | undefined>();
+	expectTypeOf(Rec.NonEmpty.values(single)[0]).toEqualTypeOf<number>();
 
 	// @ts-expect-error — the key chosen at runtime may not exist
 	single.missing.toFixed();
+});
+
+test("NonEmpty: open records keep their value type without spurious undefined", () => {
+	const open: Readonly<Record<string, number>> = { a: 1 };
+	const fromOpen = Rec.NonEmpty.from.record(open);
+
+	if (fromOpen.kind === "Some") {
+		expectTypeOf(Rec.NonEmpty.values(fromOpen.value)[0]).toEqualTypeOf<number>();
+		expectTypeOf(Rec.NonEmpty.entries(fromOpen.value)[0]).toEqualTypeOf<readonly [string, number]>();
+	}
+
+	if (Rec.is.nonEmpty(open)) {
+		expectTypeOf(Rec.NonEmpty.values(open)[0]).toEqualTypeOf<number>();
+		expectTypeOf(Rec.NonEmpty.entries(open)[0]).toEqualTypeOf<readonly [string, number]>();
+	}
 });
 
 test("NonEmpty: values and entries keep an explicit undefined in the payload type", () => {
@@ -606,14 +626,40 @@ test("sparse output: an explicitly stored undefined survives a spread", () => {
 });
 
 test("sparse: a symbol read may be absent and a symbol-keyed record is assignable", () => {
-	const sparse: Rec.Sparse<number> = { a: 1, [Symbol("meta")]: 2 };
+	const meta = Symbol("meta");
+	const sparse: Rec.Sparse<number> = { a: 1, [meta]: 2 };
 
 	expectTypeOf(sparse.a).toEqualTypeOf<number | undefined>();
-	expectTypeOf(sparse[Symbol("meta")]).toEqualTypeOf<number | { readonly present: number; } | undefined>();
+	expectTypeOf(sparse[meta]).toEqualTypeOf<unknown>();
+});
+
+test("sparse: a domain value with a present field is not mistaken for a present-entry carrier", () => {
+	type Attendee = { readonly name: string; readonly present: boolean; };
+	const attendee: Attendee = { name: "Ada", present: true };
+	const roster: Rec.Sparse<Attendee> = { alice: attendee };
+
+	expectTypeOf(Rec.values(roster)).toEqualTypeOf<readonly Attendee[]>();
+	expectTypeOf(Rec.lookup("alice")(roster)).toEqualTypeOf<Maybe<Attendee>>();
+
+	const mapped = Rec.map((value: Attendee) => value.name)(roster);
+
+	expectTypeOf(mapped).toEqualTypeOf<Rec.Sparse<string>>();
+
+	const plain = { alice: attendee };
+
+	expectTypeOf(Rec.values(plain)).toEqualTypeOf<readonly Attendee[]>();
+});
+
+test("sparse: an arbitrary symbol property whose value is not A is assignable", () => {
+	const meta = Symbol("meta");
+	const tagged: Rec.Sparse<number> = { a: 1, [meta]: "meta" };
+
+	expectTypeOf(tagged.a).toEqualTypeOf<number | undefined>();
 });
 
 test("updateIn: a pipeline infers the leaf type and accepts an optional leaf annotation", () => {
-	const user = { id: 1, nickname: undefined as string | undefined };
+	const nickname: string | undefined = constTruthyBool() ? "Ada" : undefined;
+	const user = { id: 1, nickname };
 
 	const bumped = pipe(user, Rec.updateIn(["id"], (value) => (value.kind === "Some" ? value.value + 1 : 0)));
 

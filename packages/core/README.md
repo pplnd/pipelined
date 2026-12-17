@@ -24,8 +24,8 @@ work reads top to bottom in a `pipe`.
 
 <!-- BUNDLE_OVERVIEW:START -->
 
-It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.25 kB
-gzipped for individual modules and 30.75 kB for the entire package.
+It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.33 kB
+gzipped for individual modules and 30.94 kB for the entire package.
 
 <!-- BUNDLE_OVERVIEW:END -->
 
@@ -341,7 +341,7 @@ These measurements include each listed import and its dependencies, minified and
 | `flow`           | **158 B**          |
 | `Brand`          | **27 B**           |
 | `Duration`       | **150 B**          |
-| `RetryPolicy`    | **508 B**          |
+| `RetryPolicy`    | **510 B**          |
 | `RepeatPolicy`   | **386 B**          |
 | `TimeoutPolicy`  | **50 B**           |
 | `Maybe`          | **1.71 kB**        |
@@ -364,18 +364,18 @@ These measurements include each listed import and its dependencies, minified and
 | `EventBus`       | **1.62 kB**        |
 | `Batcher`        | **3.35 kB**        |
 | `Cache`          | **2.64 kB**        |
-| `CircuitBreaker` | **3.04 kB**        |
-| `RateLimiter`    | **2.84 kB**        |
+| `CircuitBreaker` | **3.06 kB**        |
+| `RateLimiter`    | **2.88 kB**        |
 | `Resource`       | **2.67 kB**        |
 | `Pool`           | **3.54 kB**        |
 | `Graph`          | **2.92 kB**        |
-| `Task`           | **5.13 kB**        |
+| `Task`           | **5.21 kB**        |
 | `Transaction`    | **2.80 kB**        |
-| `Op`             | **6.92 kB**        |
-| `Supervisor`     | **3.15 kB**        |
+| `Op`             | **6.93 kB**        |
+| `Supervisor`     | **3.16 kB**        |
 | `Optional`       | **2.07 kB**        |
 | `Lens`           | **233 B**          |
-| `Arr`            | **7.25 kB**        |
+| `Arr`            | **7.33 kB**        |
 | `Rec`            | **3.52 kB**        |
 | `Dict`           | **2.62 kB**        |
 | `Uniq`           | **2.19 kB**        |

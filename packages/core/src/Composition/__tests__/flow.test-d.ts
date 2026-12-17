@@ -1,4 +1,4 @@
-import { describe, expectTypeOf, it } from "vitest";
+import { describe, expectTypeOf, it, test } from "vitest";
 import { Deferred } from "../../Core/Deferred.ts";
 import type { Awaitable } from "../../internal/InternalTypes";
 import { flow } from "../flow.ts";
@@ -74,4 +74,14 @@ describe("flow and flowAsync type-level tests", () => {
 			(value: string | number | boolean) => string
 		>();
 	});
+});
+
+test("flow: a first-step when has no upstream type to infer callback parameters", () => {
+	const annotated = flow(when((n: number) => n % 2 === 0, (n: number) => n * 2));
+
+	expectTypeOf(annotated(4)).toEqualTypeOf<number>();
+	expectTypeOf(annotated).toMatchTypeOf<(value: number) => number>();
+
+	// @ts-expect-error — the first step of flow has no upstream type, so when's callback parameters need annotations
+	flow(when((n) => n % 2 === 0, (n) => n * 2));
 });

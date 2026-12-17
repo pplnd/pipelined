@@ -1,4 +1,4 @@
-import { assert, expect, test } from "vitest";
+import { assert, expect, test, vi } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { CircuitBreaker } from "../CircuitBreaker.ts";
@@ -971,6 +971,112 @@ test("subscribe: a re-entrant reset inside a subscriber does not deliver a stale
 
 	expect(breaker.state().kind).toBe("Closed");
 	expect(seen).toStrictEqual(["Closed"]);
+});
+
+test("subscribe: a re-entrant reset on an already-clean breaker keeps delivering to later subscribers", async () => {
+	const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.milliseconds(0) });
+	await breaker.run(makeErrTask("trip"));
+
+	const kinds: string[] = [];
+	let reset = false;
+	breaker.subscribe((state) => {
+		if (!reset && state.kind === "Closed") {
+			reset = true;
+			// The breaker is already clean Closed here; reset() must not abort the pass.
+			breaker.reset();
+		}
+	});
+	breaker.subscribe((state) => kinds.push(state.kind));
+
+	await breaker.run(makeOkTask("recovered"));
+
+	expect(reset).toBe(true);
+	expect(kinds).toStrictEqual(["HalfOpen", "Closed"]);
+});
+
+test("subscribe: a re-entrant run that reaches HalfOpen and early-returns keeps delivering to later subscribers", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(0);
+	try {
+		const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.milliseconds(10) });
+		const controller = new AbortController();
+		controller.abort();
+
+		const kinds: string[] = [];
+		let reentered = false;
+		breaker.subscribe((state) => {
+			if (!reentered && state.kind === "Open") {
+				reentered = true;
+				// Cross the cooldown inside the pass so run() transitions Open -> HalfOpen and then
+				// returns early because the signal is already aborted.
+				vi.setSystemTime(10);
+				void breaker.run(makeOkTask("ignored"), { signal: controller.signal });
+			}
+		});
+		breaker.subscribe((state) => kinds.push(state.kind));
+
+		await breaker.run(makeErrTask("err"));
+
+		expect(reentered).toBe(true);
+		expect(kinds).toStrictEqual(["Open"]);
+		expect(CircuitBreaker.is.halfOpen(breaker.state())).toBe(true);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test("subscribe: a listener unsubscribed during a notification is skipped", async () => {
+	const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.milliseconds(50) });
+	const second: string[] = [];
+	const secondSub: { unsubscribe?: () => void; } = {};
+	breaker.subscribe((state) => {
+		if (state.kind === "Open") { secondSub.unsubscribe?.(); }
+	});
+	secondSub.unsubscribe = breaker.subscribe((state) => second.push(state.kind));
+	await breaker.run(makeErrTask("err"));
+
+	expect(second).toStrictEqual([]);
+});
+
+test("subscribe: a probe started inside a notification never delivers a stale snapshot to later listeners", async () => {
+	const breaker = CircuitBreaker.make<string>({
+		failureThreshold: 1,
+		resetTimeout: Duration.milliseconds(0),
+		successThreshold: 2,
+	});
+	await breaker.run(makeErrTask("trip"));
+
+	const first = makeControlledTask<string, number>();
+	const second = makeControlledTask<string, number>();
+	const secondStates: CircuitBreaker.State<string>[] = [];
+	let nestedStarted = false;
+	let secondCall: Deferred<Result<string | CircuitBreaker.OpenError<string>, number>> | undefined;
+	breaker.subscribe((state) => {
+		if (!nestedStarted && state.kind === "HalfOpen" && !state.probeInFlight) {
+			nestedStarted = true;
+			// Re-enters during the probe-success notification and starts a new probe.
+			secondCall = breaker.run(second.task);
+		}
+	});
+	breaker.subscribe((state) => secondStates.push(state));
+
+	const firstCall = breaker.run(first.task);
+	first.complete(Result.make.ok(1));
+	await firstCall;
+
+	// The nested probe notification reached the second listener with probeInFlight: true. The outer
+	// pass started with probeInFlight: false and must not deliver that older snapshot afterwards.
+	expect(nestedStarted).toBe(true);
+	expect(secondStates.filter((state) => state.kind === "HalfOpen")).toStrictEqual([
+		{ kind: "HalfOpen", probeInFlight: true, consecutiveSuccesses: 0 },
+		{ kind: "HalfOpen", probeInFlight: true, consecutiveSuccesses: 1 },
+	]);
+
+	second.complete(Result.make.ok(2));
+	assert(secondCall !== undefined);
+	await secondCall;
+
+	expect(breaker.state()).toStrictEqual({ kind: "Closed", failures: 0 });
 });
 
 test("shouldTrip: a reset inside the policy callback is not overwritten by stale accounting", async () => {

@@ -864,6 +864,46 @@ test("timeout: resolves to Err(onTimeout()) when task exceeds duration", async (
 	expect(res).toStrictEqual(Result.make.err("timed_out"));
 });
 
+test("timeout: Infinity duration never fires", async () => {
+	const never: Task.Result<string, number> = () => Deferred.from.Promise(new Promise<Result<string, number>>(() => {}));
+	const outcome = pipe(
+		never,
+		Task.Result.timeout(
+			TimeoutPolicy.after({ duration: Duration.milliseconds(Number.POSITIVE_INFINITY), onTimeout: () => "timed_out" }),
+		),
+	)();
+	let settled = false;
+	void Deferred.to.Promise(outcome).then(() => {
+		settled = true;
+	});
+
+	await new Promise((resolve) => setTimeout(resolve, 30));
+
+	expect(settled).toBe(false);
+});
+
+test("timeout: NaN duration times out immediately", async () => {
+	const never: Task.Result<string, number> = () => Deferred.from.Promise(new Promise<Result<string, number>>(() => {}));
+	const res = await pipe(
+		never,
+		Task.Result.timeout(
+			TimeoutPolicy.after({ duration: Duration.milliseconds(Number.NaN), onTimeout: () => "timed_out" }),
+		),
+	)();
+
+	expect(res).toStrictEqual(Result.make.err("timed_out"));
+});
+
+test("timeout: finite duration still times out a pending task", async () => {
+	const never: Task.Result<string, number> = () => Deferred.from.Promise(new Promise<Result<string, number>>(() => {}));
+	const res = await pipe(
+		never,
+		Task.Result.timeout(TimeoutPolicy.after({ duration: Duration.milliseconds(10), onTimeout: () => "timed_out" })),
+	)();
+
+	expect(res).toStrictEqual(Result.make.err("timed_out"));
+});
+
 test("timeout: handles pre-aborted signal", async () => {
 	const controller = new AbortController();
 	controller.abort();
@@ -1628,6 +1668,89 @@ test("retry: onRetry is not fired on a phantom budget delay", async () => {
 
 	expect(result).toStrictEqual(Result.make.err("offline"));
 	expect(retryEvents).toBe(0);
+});
+
+test("retry: a zero budget with zero delay performs exactly one attempt", async () => {
+	let attempts = 0;
+	const failing = (): Task.Result<"offline", number> => () => {
+		attempts++;
+		return Deferred.from.Promise(Promise.resolve(Result.make.err("offline")));
+	};
+	const policy = RetryPolicy.constant<"offline">({
+		attempts: 5,
+		delay: Duration.milliseconds(0),
+		budget: Duration.milliseconds(0),
+	});
+
+	const result = await Task.Result.retry(policy)(failing())();
+
+	expect(result).toStrictEqual(Result.make.err("offline"));
+	expect(attempts).toBe(1);
+});
+
+test("retry: a NaN budget with zero delay performs exactly one attempt", async () => {
+	let attempts = 0;
+	const failing = (): Task.Result<"offline", number> => () => {
+		attempts++;
+		return Deferred.from.Promise(Promise.resolve(Result.make.err("offline")));
+	};
+	const policy = RetryPolicy.constant<"offline">({
+		attempts: 5,
+		delay: Duration.milliseconds(0),
+		budget: Duration.milliseconds(Number.NaN),
+	});
+
+	const result = await Task.Result.retry(policy)(failing())();
+
+	expect(result).toStrictEqual(Result.make.err("offline"));
+	expect(attempts).toBe(1);
+});
+
+test("retry: an infinite constant delay performs exactly one attempt and settles with the first error", async () => {
+	let attempts = 0;
+	let retryEvents = 0;
+	const failing = (): Task.Result<"offline", number> => () => {
+		attempts++;
+		return Deferred.from.Promise(Promise.resolve(Result.make.err("offline")));
+	};
+	const policy = RetryPolicy.constant<"offline">({
+		attempts: 5,
+		delay: Duration.milliseconds(Number.POSITIVE_INFINITY),
+		onRetry: () => {
+			retryEvents++;
+		},
+	});
+
+	const result = await Task.Result.retry(policy)(failing())();
+
+	expect(result).toStrictEqual(Result.make.err("offline"));
+	expect(attempts).toBe(1);
+	expect(retryEvents).toBe(0);
+});
+
+test("retry: an exponential delay that overflows to +Infinity stops instead of arming a timer", async () => {
+	let attempts = 0;
+	let retryEvents = 0;
+	const failing = (): Task.Result<"offline", number> => () => {
+		attempts++;
+		return Deferred.from.Promise(Promise.resolve(Result.make.err("offline")));
+	};
+	// Delay 1 and delay 2 are sub-millisecond and fire immediately; delay 3 overflows to
+	// +Infinity (Number.MIN_VALUE * 1e308 ** 2) and must stop the sequence instead of waiting.
+	const policy = RetryPolicy.exponential<"offline">({
+		attempts: 10,
+		initial: Duration.milliseconds(Number.MIN_VALUE),
+		factor: 1e308,
+		onRetry: () => {
+			retryEvents++;
+		},
+	});
+
+	const result = await Task.Result.retry(policy)(failing())();
+
+	expect(result).toStrictEqual(Result.make.err("offline"));
+	expect(attempts).toBe(3);
+	expect(retryEvents).toBe(2);
 });
 
 // ---------------------------------------------------------------------------

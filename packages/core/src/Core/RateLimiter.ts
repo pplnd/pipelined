@@ -1,5 +1,5 @@
 import type { WithKind } from "../internal/InternalTypes";
-import { toPositiveInteger } from "../internal/Numbers";
+import { toOptionalTimerMs, toPositiveInteger } from "../internal/Numbers";
 import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Aborted } from "./Aborted.ts";
@@ -99,7 +99,8 @@ export namespace RateLimiter {
 
 		/**
 		 * Longest wait the `"wait"` strategy accepts. A call whose estimated wait exceeds it settles
-		 * with reason `"max-wait"` instead of joining the queue. Omit it to wait without a bound.
+		 * with reason `"max-wait"` instead of joining the queue. Omit it or pass `Infinity` to wait
+		 * without a bound; negative values, `NaN`, and `-Infinity` clamp to zero.
 		 */
 		readonly maxWait?: Duration;
 	};
@@ -114,7 +115,9 @@ const makeRateLimiter = (options: RateLimiter.Options): RateLimiter => {
 	const limit = toPositiveInteger(options.limit) ?? 1;
 	const windowMs = normalizeMs(options.window);
 	const strategy = options.strategy === "reject" ? "reject" : "wait";
-	const maxWaitMs = options.maxWait === undefined ? undefined : normalizeMs(options.maxWait);
+	const maxWaitMs = toOptionalTimerMs(
+		options.maxWait === undefined ? undefined : Math.floor(Duration.to.milliseconds(options.maxWait)),
+	);
 
 	const admitted: number[] = [];
 	// A cancelled caller keeps its entry until its turn is reached, so `reset` and `admitWaiting`

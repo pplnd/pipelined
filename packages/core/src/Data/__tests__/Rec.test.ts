@@ -169,7 +169,8 @@ test("lookup: returns Some for existing key", () => {
 });
 
 test("lookup: returns None for missing key", () => {
-	const result = pipe({ a: 1, b: 2 }, Rec.lookup("z"));
+	const record: { readonly a: number; readonly b: number; readonly z?: number; } = { a: 1, b: 2 };
+	const result = pipe(record, Rec.lookup("z"));
 
 	expect(result).toStrictEqual(Maybe.make.none());
 });

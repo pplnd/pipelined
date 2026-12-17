@@ -315,6 +315,56 @@ test("runWithRetry: works with direct RetryPolicy object", async () => {
 	expect(events[0].error).toBe("policy_fail");
 });
 
+test("runWithRetry: an infinite delay stops after the first failure without scheduling a retry", async () => {
+	let calls = 0;
+	let retryEvents = 0;
+	const op = Op.make((_: number) =>
+		Task.Result.tryCatch(() => {
+			calls++;
+			return Promise.reject(new Error("offline"));
+		}, { onError: () => "offline" })
+	);
+	const retrying: Op.Retrying<string>[] = [];
+	const result = await runWithRetry(
+		op,
+		[1],
+		new AbortController().signal,
+		RetryPolicy.constant({
+			attempts: 5,
+			delay: Duration.milliseconds(Number.POSITIVE_INFINITY),
+			onRetry: () => {
+				retryEvents++;
+			},
+		}),
+		(r) => retrying.push(r),
+	);
+
+	expect(result).toStrictEqual(Result.make.err("offline"));
+	expect(calls).toBe(1);
+	expect(retrying).toHaveLength(0);
+	expect(retryEvents).toBe(0);
+});
+
+test("runWithRetry: an exponential delay that overflows to +Infinity stops instead of waiting", async () => {
+	let calls = 0;
+	const op = Op.make((_: number) =>
+		Task.Result.tryCatch(() => {
+			calls++;
+			return Promise.reject(new Error("offline"));
+		}, { onError: () => "offline" })
+	);
+	const result = await runWithRetry(
+		op,
+		[1],
+		new AbortController().signal,
+		RetryPolicy.exponential({ attempts: 10, initial: Duration.milliseconds(Number.MIN_VALUE), factor: 1e308 }),
+		() => {},
+	);
+
+	expect(result).toStrictEqual(Result.make.err("offline"));
+	expect(calls).toBe(3);
+});
+
 // ---------------------------------------------------------------------------
 // execute
 // ---------------------------------------------------------------------------

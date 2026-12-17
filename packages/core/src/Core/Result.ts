@@ -129,17 +129,26 @@ function mapResult(transform: (value: any) => any): (result: Result<any, any>) =
 	return (result) => isOk(result) ? makeOk(transform(result.value)) : result;
 }
 
+// A callback that takes no argument cannot narrow its input, so the zero-argument overload comes
+// first. The source-capture overload captures every branch of a union input, but an unresolved
+// generic source has an `unknown` error channel and cannot supply `StructValueOf<S>`, so it is
+// skipped for the final overload, which reads a generic callback's input from `Parameters<F>`.
 function chainResult<F extends (...args: any[]) => any>(
 	transform: F & (Parameters<F> extends [] ? unknown : never),
 ): <E1 = never, A = never>(
 	result: Result<E1, A>,
 ) => Result<E1 | StructErrorOf<ReturnType<F>>, StructValueOf<ReturnType<F>>>;
 function chainResult<S extends Result<unknown, unknown>, T extends Result<unknown, unknown>>(
-	transform: (value: StructValueOf<S>) => T,
+	transform: ((value: StructValueOf<S>) => T) & (unknown extends StructErrorOf<S> ? never : unknown),
 ): (result: S) => Result<StructErrorOf<S> | StructErrorOf<T>, StructValueOf<T>>;
 function chainResult<A = unknown, T extends Result<unknown, unknown> = Result<unknown, unknown>>(
 	transform: (value: A) => T,
 ): <E1 = never>(result: Result<E1, A>) => Result<E1 | StructErrorOf<T>, StructValueOf<T>>;
+function chainResult<F extends (value: any) => Result<unknown, unknown>>(
+	transform: F,
+): <E1 = never>(
+	result: Result<E1, Parameters<F>[0]>,
+) => Result<E1 | StructErrorOf<ReturnType<F>>, StructValueOf<ReturnType<F>>>;
 function chainResult(transform: (value: any) => Result<any, any>): (result: Result<any, any>) => Result<any, any> {
 	return (result) => isOk(result) ? transform(result.value) : result;
 }

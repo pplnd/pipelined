@@ -1,6 +1,6 @@
 import type { WithKind } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers";
-import { isBudgetExhausted, normalizeBudgetMs } from "../internal/RetryBudget.ts";
+import { normalizeBudgetMs, shouldStopRetrying } from "../internal/RetryBudget.ts";
 import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import type { RepeatPolicy } from "../Types/RepeatPolicy.ts";
@@ -261,9 +261,10 @@ const makeSupervisor = <E = never>(
 			if (!active(current)) { return; }
 			const delay = policy.getDelay(attempt);
 			if (!active(current)) { return; }
-			// The budget bounds the whole restart sequence: once the time spent since it started
-			// plus the next backoff would exceed it, the lifetime settles with the last error instead.
-			if (isBudgetExhausted(current.retryStartedAt, Duration.to.milliseconds(delay), budgetMs)) {
+			// A non-finite delay is never scheduled, and the budget bounds the whole restart
+			// sequence: once the time spent since it started plus the next backoff would exceed it,
+			// the lifetime settles with the last error instead.
+			if (shouldStopRetrying(current.retryStartedAt, Duration.to.milliseconds(delay), budgetMs)) {
 				fail(current, error, attempt);
 				return;
 			}

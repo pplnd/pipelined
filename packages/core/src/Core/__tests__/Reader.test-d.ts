@@ -162,12 +162,29 @@ test("assign: a reusable step preserves the accumulator and rejects colliding ke
 	dynamicColliding(reader);
 });
 
+test("assign: an unannotated direct call sees the opaque accumulator", () => {
+	const reader: Reader<never, { name: string; }> = Reader.make({ name: "Joe" });
+
+	// @ts-expect-error — a direct call cannot infer the accumulator, so `accumulator` is `object` here
+	Reader.assign("visits", (accumulator) => Reader.make(accumulator.name.length))(reader);
+
+	const piped = pipe(reader, Reader.assign("visits", (accumulator) => Reader.make(accumulator.name.length)));
+
+	expectTypeOf(piped).toEqualTypeOf<Reader<never, { name: string; } & { visits: number; }>>();
+});
+
 test("assign: a reusable step combines the reader environment with its transform environment", () => {
-	const reader: Reader<{ port: number; }, { name: string; }> = Reader.make({ name: "Joe" });
-	const step = Reader.assign("visits", (accumulator: { name: string; }) => Reader.make(accumulator.name.length));
+	type ReaderEnv = { port: number; };
+	type TransformEnv = { prefix: string; };
+	const reader: Reader<ReaderEnv, { name: string; }> = Reader.make({ name: "Joe" });
+	const step = Reader.assign(
+		"visits",
+		(accumulator: { name: string; }): Reader<TransformEnv, number> => (env) =>
+			env.prefix.length + accumulator.name.length,
+	);
 	const piped = pipe(reader, step);
 	const direct = step(reader);
 
-	expectTypeOf(piped).toEqualTypeOf<Reader<{ port: number; }, { name: string; } & { visits: number; }>>();
-	expectTypeOf(direct).toEqualTypeOf<Reader<{ port: number; }, { name: string; } & { visits: number; }>>();
+	expectTypeOf(piped).toEqualTypeOf<Reader<ReaderEnv & TransformEnv, { name: string; } & { visits: number; }>>();
+	expectTypeOf(direct).toEqualTypeOf<Reader<ReaderEnv & TransformEnv, { name: string; } & { visits: number; }>>();
 });

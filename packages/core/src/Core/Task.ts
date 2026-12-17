@@ -2,7 +2,7 @@
 // Imports
 // =============================================================================
 import type { AssignedField, Awaitable, FreshKey, NonEmptyArr, TaskValue, Thenable } from "../internal/InternalTypes";
-import { toPositiveInteger } from "../internal/Numbers.ts";
+import { toOptionalTimerMs, toPositiveInteger } from "../internal/Numbers.ts";
 import { scheduleTimer } from "../internal/timers.ts";
 import { waitForDelay } from "../internal/waitForDelay.ts";
 import { Duration } from "../Types/Duration.ts";
@@ -101,9 +101,7 @@ const getMs = (duration: Duration): number => Duration.to.milliseconds(duration)
 const makeTask = <A>(value: A): Task<Awaited<A>> => () => Deferred.from.Promise(globalThis.Promise.resolve(value));
 const syncTask = <A>(fn: () => A): Task<Awaited<A>> => () => Deferred.from.Promise(globalThis.Promise.resolve(fn()));
 
-type NonEmptyTasks = readonly [Task<unknown>, ...Task<unknown>[]];
-
-const raceTask = (<T extends NonEmptyTasks>(tasks: readonly [...T]): Task<unknown> => {
+const raceTask = (<T extends NonEmptyArr<Task<unknown>>>(tasks: T): Task<unknown> => {
 	const len = tasks.length;
 	return fromPromise((outerSignal) => {
 		const controllers = new Array<AbortController>(len);
@@ -144,9 +142,7 @@ const raceTask = (<T extends NonEmptyTasks>(tasks: readonly [...T]): Task<unknow
 		}
 		return Promise.race(promises);
 	});
-}) as
-	& (<T extends NonEmptyTasks>(tasks: readonly [...T]) => Task<TaskValue<T[number]>>)
-	& (<A = never>(tasks: NonEmptyArr<Task<A>>) => Task<A>);
+}) as <T extends NonEmptyArr<Task<unknown>>>(tasks: T) => Task<TaskValue<T[number]>>;
 
 export const Task = {
 	/**
@@ -483,6 +479,7 @@ export const Task = {
 	timeout: <const E>(policy: TimeoutPolicy<E>) => <A>(task: Task<A>): Task<CoreResult<E, A>> =>
 		fromPassThrough((outerSignal) => {
 			const { duration, onTimeout } = policy;
+			const timeoutMs = toOptionalTimerMs(getMs(duration));
 			const controller = new AbortController();
 			let cancelTimer: (() => void) | undefined;
 
@@ -504,19 +501,18 @@ export const Task = {
 				}
 			}
 
-			return Promise.race([
-				toPromise(task, controller.signal).then((a): CoreResult<E, A> => {
+			const taskPromise = toPromise(task, controller.signal).then((a): CoreResult<E, A> => {
+				cleanUp();
+				return CoreResult.make.ok(a);
+			});
+			const deadlinePromise = timeoutMs === undefined ? undefined : new Promise<CoreResult<E, A>>((res) => {
+				cancelTimer = scheduleTimer(timeoutMs, () => {
 					cleanUp();
-					return CoreResult.make.ok(a);
-				}),
-				new Promise<CoreResult<E, A>>((res) => {
-					cancelTimer = scheduleTimer(getMs(duration), () => {
-						cleanUp();
-						res(CoreResult.make.err(onTimeout()));
-						controller.abort();
-					});
-				}),
-			]);
+					res(CoreResult.make.err(onTimeout()));
+					controller.abort();
+				});
+			});
+			return deadlinePromise === undefined ? taskPromise : Promise.race([taskPromise, deadlinePromise]);
 		}),
 
 	/**

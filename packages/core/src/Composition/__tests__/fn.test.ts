@@ -163,6 +163,57 @@ test("once: caches a thrown error and does not execute the callback again", () =
 	expect(calls).toBe(1);
 });
 
+test("once: a synchronous reentrant call throws instead of re-running the callback", () => {
+	let calls = 0;
+	const init: () => number = once(() => {
+		calls++;
+		return init();
+	});
+
+	expect(() => init()).toThrow(/reentrant/iu);
+	expect(calls).toBe(1);
+	// The reentrancy error propagates out of the callback and is cached like any other failure.
+	expect(() => init()).toThrow(/reentrant/iu);
+	expect(calls).toBe(1);
+});
+
+test("once: a reentrant call throws even when the callback catches it", () => {
+	let calls = 0;
+	let caught: unknown;
+	const init: () => string = once(() => {
+		calls++;
+		try {
+			init();
+		} catch (error) {
+			caught = error;
+		}
+		return "outer";
+	});
+
+	expect(init()).toBe("outer");
+	expect(calls).toBe(1);
+	expect(String(caught)).toMatch(/reentrant/iu);
+});
+
+test("once: an async callback reentering after returning its promise shares the cached promise", async () => {
+	let calls = 0;
+	let reentered: Promise<number> | undefined;
+	const init: () => Promise<number> = once(async () => {
+		calls++;
+		await Promise.resolve();
+		reentered = init();
+		return 7;
+	});
+
+	const first = init();
+	const second = init();
+
+	expect(second).toBe(first);
+	await expect(first).resolves.toBe(7);
+	expect(reentered).toBe(first);
+	expect(calls).toBe(1);
+});
+
 // --- tuple & untuple ---
 
 test("tuple: converts multi-argument function into tuple function", () => {

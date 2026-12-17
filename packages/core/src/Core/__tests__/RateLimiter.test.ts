@@ -217,17 +217,49 @@ test("make: clamps the limit and treats a non-finite window as zero", async () =
 	});
 });
 
-test("make: treats a non-finite maxWait as zero", async () => {
+test("make: treats NaN, -Infinity, and negative maxWait as zero", async () => {
 	await withFakeTimers(async () => {
-		const limiter = RateLimiter.make({
-			limit: 1,
-			window: Duration.milliseconds(100),
-			maxWait: Duration.milliseconds(Number.NaN),
-		});
-		await limiter.run(Task.Result.make.ok(1));
-		const rejected = await limiter.run(Task.Result.make.ok(2));
+		for (const maxWait of [Number.NaN, Number.NEGATIVE_INFINITY, -5]) {
+			const limiter = RateLimiter.make({
+				limit: 1,
+				window: Duration.milliseconds(100),
+				maxWait: Duration.milliseconds(maxWait),
+			});
+			await limiter.run(Task.Result.make.ok(1));
+			const rejected = await limiter.run(Task.Result.make.ok(2));
 
-		expect(rejected).toStrictEqual(Result.make.err({ kind: "RateLimitExceeded", retryAfter: 100, reason: "max-wait" }));
+			expect(rejected).toStrictEqual(Result.make.err({ kind: "RateLimitExceeded", retryAfter: 100, reason: "max-wait" }));
+		}
+	});
+});
+
+test("make: an infinite maxWait waits without a bound like an omitted maxWait", async () => {
+	await withFakeTimers(async () => {
+		const limiters = [
+			RateLimiter.make({ limit: 1, window: Duration.milliseconds(100) }),
+			RateLimiter.make({
+				limit: 1,
+				window: Duration.milliseconds(100),
+				maxWait: Duration.milliseconds(Number.POSITIVE_INFINITY),
+			}),
+		];
+		for (const limiter of limiters) {
+			await limiter.run(Task.Result.make.ok(1));
+			let settled = false;
+			const queued = limiter.run(Task.Result.make.ok(2)).then((result) => {
+				settled = true;
+				return result;
+			});
+
+			await vi.advanceTimersByTimeAsync(99);
+
+			expect(settled).toBe(false);
+			expect(limiter.available()).toBe(0);
+
+			await vi.advanceTimersByTimeAsync(1);
+
+			await expect(queued).resolves.toStrictEqual(Result.make.ok(2));
+		}
 	});
 });
 

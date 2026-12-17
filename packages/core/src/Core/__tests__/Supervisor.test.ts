@@ -114,6 +114,55 @@ test("run: settles with the error when the restart budget is exhausted", async (
 	expect(supervisor.state()).toStrictEqual({ kind: "SupervisorFailed", attempts: 1, error: "boom" });
 });
 
+test("run: settles with the error when the restart delay is infinite", async () => {
+	await withFakeTimers(async () => {
+		let calls = 0;
+		let retryEvents = 0;
+		const task = Task.from.sync(() => {
+			calls++;
+			return Result.make.err("boom");
+		});
+		const supervisor = Supervisor.make(task, {
+			restart: CoreRetryPolicy.constant({
+				attempts: 5,
+				delay: Duration.milliseconds(Number.POSITIVE_INFINITY),
+				onRetry: () => {
+					retryEvents++;
+				},
+			}),
+		});
+		const lifetime = supervisor.run();
+		await vi.advanceTimersByTimeAsync(0);
+
+		await expect(lifetime).resolves.toStrictEqual(Result.make.err("boom"));
+		expect(calls).toBe(1);
+		expect(retryEvents).toBe(0);
+		expect(supervisor.state()).toStrictEqual({ kind: "SupervisorFailed", attempts: 1, error: "boom" });
+		expect(vi.getTimerCount()).toBe(0);
+	});
+});
+
+test("run: an exponential delay that overflows to +Infinity stops instead of arming a timer", async () => {
+	let calls = 0;
+	const task = Task.from.sync(() => {
+		calls++;
+		return Result.make.err("boom");
+	});
+	const supervisor = Supervisor.make(task, {
+		restart: CoreRetryPolicy.exponential({
+			attempts: 10,
+			initial: Duration.milliseconds(Number.MIN_VALUE),
+			factor: 1e308,
+		}),
+	});
+
+	// Sub-millisecond delays 1 and 2 fire immediately; delay 3 overflows to +Infinity and must
+	// stop the lifetime instead of arming the platform-capped infinite timer.
+	await expect(supervisor.run()).resolves.toStrictEqual(Result.make.err("boom"));
+	expect(calls).toBe(3);
+	expect(supervisor.state()).toStrictEqual({ kind: "SupervisorFailed", attempts: 3, error: "boom" });
+});
+
 test("run: repeats after success when a repeat policy is set", async () => {
 	await withFakeTimers(async () => {
 		let calls = 0;

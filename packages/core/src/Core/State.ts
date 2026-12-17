@@ -260,8 +260,11 @@ export const State = {
 	 * The key must not already exist on the accumulator — use `map` to update an existing field.
 	 * When the accumulator type is known, a key chosen at runtime is rejected if any alternative
 	 * may already exist on the accumulator. The returned function infers the state type from the
-	 * State computation it receives, so it can be applied to a concrete state outside a pipeline;
-	 * annotate the transform's accumulator parameter when it reads existing fields outside `pipe`.
+	 * State computation it receives, so it can be applied to a concrete state outside a pipeline.
+	 * A direct call cannot infer the transform's accumulator from the State passed later: an
+	 * unannotated transform sees `object` and reading an existing field fails to compile
+	 * (`State.assign("b", (acc) => State.make(acc.a + 1))(state)`). Annotate the parameter
+	 * (`(acc: { a: number }) => ...`) or use `pipe`, which supplies the accumulator contextually.
 	 *
 	 * @see {@link assignTo} to initialize the accumulator record.
 	 *
