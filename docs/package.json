@@ -15,8 +15,8 @@
 		"typecheck": "node scripts/sync-api-docs.ts --if-missing && astro sync && tsc --noEmit"
 	},
 	"dependencies": {
-		"@astrojs/mdx": "8.1.6",
-		"astro": "7.4.14",
+		"@astrojs/mdx": "8.2.0",
+		"astro": "7.5.1",
 		"typedoc": "0.28.20",
 		"typedoc-plugin-markdown": "4.14.1"
 	},
