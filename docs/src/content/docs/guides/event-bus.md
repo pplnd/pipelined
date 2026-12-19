@@ -9,9 +9,11 @@ handler emits its own event, the scanner runs again while the first update is ha
 
 ## Core Behavior
 
-`EventBus<S>` delivers typed messages to subscribers in the same process. Each message is a
-`{ kind, value }` pair whose `value` matches `S[kind]`; a `void` or `undefined` payload may omit
-`value`.
+`EventBus<S>` delivers typed messages to subscribers in the same process. `EventBus.emit` takes a
+`{ kind, value }` pair whose `value` matches `S[kind]`; for a `void` or `undefined` payload the
+caller may omit `value`. Subscribers always receive a delivered message with a `value` property —
+`undefined` when the emit omitted it — so a callback reads `msg.value` directly without checking for
+an absent property.
 
 - `emit` delivers synchronously to the current subscribers in registration order.
 - A subscriber that emits while delivery is in progress queues the new message until the current one
@@ -134,6 +136,10 @@ kind has appeared at least once. `forward` with `only` can bridge buses with dif
 the selected payload types are compatible.
 
 ## Failure Behavior and Edge Cases
+
+When an emit omits `value`, the bus fills in `value: undefined` on a new message object before
+delivery; the caller's object is not modified. An emit that already carries `value` (including an
+explicit `undefined`) passes the same object through unchanged.
 
 Subscriber callbacks must handle expected failures. If a callback throws, the exception escapes
 `EventBus.emit`, stops remaining delivery, and discards messages already queued behind the current

@@ -71,7 +71,7 @@ import { Deferred, pipe } from "@pplnd/core";
 
 const summary = pipe(
   Deferred.all([readStatus("/snapshot/primary"), readStatus("/snapshot/replica")]),
-  Deferred.map(([primary, replica]: [string, string]) => `primary=${primary}, replica=${replica}`),
+  Deferred.map(([primary, replica]) => `primary=${primary}, replica=${replica}`),
 );
 
 console.log(await summary); // "primary=ready, replica=unavailable"

@@ -657,10 +657,12 @@ test("sparse: an arbitrary symbol property whose value is not A is assignable", 
 	expectTypeOf(tagged.a).toEqualTypeOf<number | undefined>();
 });
 
-test("updateIn: a pipeline infers the leaf type and accepts an optional leaf annotation", () => {
+test("updateIn: a pipeline types the changed path from the callback return and accepts an annotated optional leaf", () => {
 	const nickname: string | undefined = constTruthyBool() ? "Ada" : undefined;
 	const user = { id: 1, nickname };
 
+	// An unannotated parameter is `Maybe<never>` (the record arrives after the operation is built),
+	// so the changed path is typed from the callback's return value.
 	const bumped = pipe(user, Rec.updateIn(["id"], (value) => (value.kind === "Some" ? value.value + 1 : 0)));
 
 	expectTypeOf(bumped.id).toEqualTypeOf<number>();

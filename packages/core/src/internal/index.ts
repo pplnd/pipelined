@@ -8,7 +8,6 @@ export type {
 	OptionalIndexes,
 	TaskValue,
 	Thenable,
-	WidenConstInput,
 	WidenedReturn,
 	WithConcurrency,
 	WithCooldown,

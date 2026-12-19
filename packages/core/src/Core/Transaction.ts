@@ -1,4 +1,4 @@
-import type { OptionalIndexes, WidenConstInput, WithKind } from "../internal/InternalTypes.ts";
+import type { OptionalIndexes, WithKind } from "../internal/InternalTypes.ts";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
 import type { Maybe } from "./Maybe.ts";
@@ -418,6 +418,10 @@ const makeTransaction = <const S extends readonly AnyStepInternal[]>(
  *
  * @see {@link Transaction.observe} for telemetry hooks typed with the transaction's error channels.
  *
+ * An inline discriminated-union literal widens its discriminant unless you mark it `as const` or
+ * pass an annotated variable, so `Transaction.run({ kind: "id", id: 1 } as const)(transaction)`
+ * keeps its `"id"` discriminant.
+ *
  * @example
  * ```ts
  * const outcome = await Transaction.run(orderInput)(checkoutTransaction);
@@ -427,11 +431,11 @@ function runTransaction(): <Acc extends Record<string, unknown>, E, EUndo>(
 	transaction: Transaction<void, Acc, E, EUndo>,
 ) => Deferred<Result<Transaction.Failure<E | Aborted, EUndo>, Acc>>;
 
-function runTransaction<const In>(
+function runTransaction<In>(
 	input: In,
 	options?: Transaction.RunOptions,
 ): <Acc extends Record<string, unknown>, E, EUndo>(
-	transaction: Transaction<In, Acc, E, EUndo> | Transaction<WidenConstInput<In>, Acc, E, EUndo>,
+	transaction: Transaction<In, Acc, E, EUndo>,
 ) => Deferred<Result<Transaction.Failure<E | Aborted, EUndo>, Acc>>;
 
 function runTransaction<In>(input?: In, options?: Transaction.RunOptions) {

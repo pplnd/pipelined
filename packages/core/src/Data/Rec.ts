@@ -903,18 +903,19 @@ const mapEntries =
 /**
  * Immutably updates a nested value. The callback receives None for a missing path and Some for an
  * own leaf, even if its value is undefined. Missing intermediate objects are created. The result
- * keeps every unaffected field and types the changed path from the callback's return value. An
- * inline call inside `pipe` infers the callback's `Maybe` payload from the record's leaf, and a
- * reusable operation (`const trim = Rec.updateIn(["contact", "name"], ...)`) works both called
- * directly and passed to `pipe`. A callback that ignores its argument (`() => "anon"`) infers the
- * leaf type from the record itself. An optional leaf includes undefined because a present
- * `undefined` value arrives as `Some(undefined)`.
+ * keeps every unaffected field and types the changed path from the callback's return value.
+ * Annotate the callback parameter whenever it reads the payload — `(age: Maybe<number>) => ...` —
+ * because the record arrives after the operation is built, so an unannotated parameter is
+ * `Maybe<never>`; a reusable operation (`const trim = Rec.updateIn(["contact", "name"], ...)`)
+ * behaves the same way and works both called directly and passed to `pipe`. A callback that
+ * ignores its argument (`() => "anon"`) infers the leaf type from the record itself. An optional
+ * leaf includes undefined because a present `undefined` value arrives as `Some(undefined)`.
  *
  * @example
  * ```ts
  * pipe(
  *   { user: { profile: { age: 30 } } },
- *   Rec.updateIn(["user", "profile", "age"], (age) => Maybe.getOrElse(() => 0)(age) + 1)
+ *   Rec.updateIn(["user", "profile", "age"], (age: Maybe<number>) => Maybe.getOrElse(() => 0)(age) + 1)
  * ); // { user: { profile: { age: 31 } } }
  * ```
  */

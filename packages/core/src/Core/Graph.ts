@@ -1,4 +1,4 @@
-import type { OptionalIndexes, WidenConstInput, WithKind } from "../internal/InternalTypes";
+import type { OptionalIndexes, WithKind } from "../internal/InternalTypes";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
 import { Result } from "./Result.ts";
@@ -62,8 +62,11 @@ export namespace Graph {
 	 *
 	 * `Input` defaults to `never` because the input phantom is contravariant: every node accepts
 	 * `never`, so `AnyNode<never>` is the wildcard that any node is assignable to.
+	 *
+	 * The error and output channels widen to `unknown`, so a dependency record typed with this
+	 * alias gives every dependency output and the graph's error channel the type `unknown`.
 	 */
-	export type AnyNode<Input = never> = Node<string, any, any, Input>;
+	export type AnyNode<Input = never> = Node<string, unknown, unknown, Input>;
 
 	/**
 	 * Extracts the successful output value type of a `Node`.
@@ -346,7 +349,9 @@ const makeGraph = <Id extends string, E, Out, Input>(
  * graph also needs run options: `Graph.run(undefined, { signal })(graph)`.
  *
  * The run input is checked against the input the graph's nodes require. The graph keeps its own
- * input contract, so a value that no node can consume is rejected.
+ * input contract, so a value that no node can consume is rejected. An inline discriminated-union
+ * literal widens its discriminant unless you mark it `as const` or pass an annotated variable, so
+ * `Graph.run({ kind: "id", id: 1 } as const)(graph)` keeps its `"id"` discriminant.
  *
  * @example
  * ```ts
@@ -354,10 +359,10 @@ const makeGraph = <Id extends string, E, Out, Input>(
  * ```
  */
 function runGraph(): <E, Out>(graph: Graph<E, Out, void>) => Deferred<Result<E | Aborted, Out>>;
-function runGraph<const Input>(
+function runGraph<Input>(
 	input: Input,
 	options?: Graph.RunOptions,
-): <E, Out>(graph: Graph<E, Out, WidenConstInput<Input>>) => Deferred<Result<E | Aborted, Out>>;
+): <E, Out>(graph: Graph<E, Out, Input>) => Deferred<Result<E | Aborted, Out>>;
 function runGraph<Input>(input?: Input, runOptions?: Graph.RunOptions) {
 	const callerSignal = runOptions?.signal;
 	return <E, Out>(graph: Graph<E, Out, Input>): Deferred<Result<E | Aborted, Out>> =>

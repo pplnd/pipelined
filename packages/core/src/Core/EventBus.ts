@@ -49,14 +49,25 @@ export type EventBus<S extends Record<string, unknown>> = {
 
 export namespace EventBus {
 	/**
-	 * A discriminated union of all message types defined in an event schema `S`,
-	 * optionally restricted to specific message keys `K`.
+	 * The message accepted by emit-side operations for schema `S`, optionally restricted to keys `K`.
 	 *
-	 * Each variant conforms to `{ kind: Key, value: S[Key] }`. When `S[Key]` accepts
-	 * `undefined` or is `void`, `value` may be omitted.
+	 * Each variant conforms to `{ kind: Key, value: S[Key] }`. When `S[Key]` accepts `undefined`
+	 * or is `void`, `value` may be omitted when emitting. Subscribers receive
+	 * {@link EventBus.Delivered}, where `value` is always present.
 	 */
 	export type Message<S extends Record<string, unknown>, K extends keyof S & string = keyof S & string> = {
 		[Key in K]: undefined extends S[Key] ? { kind: Key; value?: S[Key]; } : { kind: Key; value: S[Key]; };
+	}[K];
+
+	/**
+	 * The message delivered to subscribers of schema `S`, optionally restricted to keys `K`.
+	 *
+	 * Each variant conforms to `{ kind: Key, value: S[Key] }` with `value` always present. An emit
+	 * that omitted `value` for a `void` or `undefined` payload is normalized at dispatch so
+	 * subscribers read `value` as `undefined`.
+	 */
+	export type Delivered<S extends Record<string, unknown>, K extends keyof S & string = keyof S & string> = {
+		[Key in K]: { kind: Key; value: S[Key]; };
 	}[K];
 
 	/**
@@ -328,7 +339,7 @@ const removeSubscriber = (internal: EventBusInternalState, subscriber: (msg: unk
  */
 const dispatchToSubscribers = (
 	internal: EventBusInternalState,
-	msg: EventBus.Message<Record<string, unknown>>,
+	msg: EventBus.Delivered<Record<string, unknown>>,
 	ancestry: ReadonlySet<EventBusForwardLink>,
 ): void => {
 	const { wildcards } = internal;
@@ -400,7 +411,7 @@ const dispatchToSubscribers = (
  */
 const emitSingleBus = (
 	bus: EventBus<Record<string, unknown>>,
-	msg: EventBus.Message<Record<string, unknown>>,
+	msg: EventBus.Delivered<Record<string, unknown>>,
 	ancestry: ReadonlySet<EventBusForwardLink> = EMPTY_ANCESTRY,
 ): void => {
 	const internal = toInternalEventBus(bus)[EVENT_BUS_STATE];
@@ -415,13 +426,26 @@ const emitSingleBus = (
 		let queueHead = 0;
 		while (queueHead < queue.length) {
 			const delivery = queue[queueHead++];
-			dispatchToSubscribers(internal, delivery.message as EventBus.Message<Record<string, unknown>>, delivery.ancestry);
+			dispatchToSubscribers(internal, delivery.message as EventBus.Delivered<Record<string, unknown>>, delivery.ancestry);
 		}
 	} finally {
 		internal.queue.length = 0;
 		internal.isEmitting = false;
 	}
 };
+
+/**
+ * Ensures a delivered message carries a `value` property without mutating the caller-owned object.
+ *
+ * A message that already has `value` (including an explicit `undefined`) passes through unchanged;
+ * one that omitted `value` gets a new object with `value: undefined`.
+ *
+ * @internal
+ */
+const normalizeMessage = (
+	message: { readonly kind: string; readonly value: unknown; } | { readonly kind: string; },
+): EventBus.Delivered<Record<string, unknown>> =>
+	"value" in message ? message : { kind: message.kind, value: undefined };
 
 /**
  * Dispatches a message across one or more target event buses.
@@ -445,7 +469,7 @@ function emitEventBus(
 	message: { kind: string; value?: unknown; },
 	ancestry?: ReadonlySet<EventBusForwardLink>,
 ): void {
-	const msg = message as unknown as EventBus.Message<Record<string, unknown>>;
+	const msg = normalizeMessage(message);
 	if (Array.isArray(target)) {
 		for (let i = 0; i < target.length; i++) {
 			emitSingleBus(target[i] as unknown as EventBus<Record<string, unknown>>, msg, ancestry);
@@ -484,7 +508,7 @@ function forwardEventBus(
 	const internalFrom = toInternalEventBus(options.from)[EVENT_BUS_STATE];
 
 	const handler = (msg: unknown) => {
-		const typedMsg = msg as EventBus.Message<Record<string, unknown>>;
+		const typedMsg = msg as EventBus.Delivered<Record<string, unknown>>;
 		// A message that reaches this link again on the same ancestry has looped back. Acyclic
 		// fan-in and sequential re-emissions start from separate ancestries and are not cycles.
 		const ancestryChain = ancestryState.current;
@@ -519,7 +543,7 @@ type SchemaWideSubscriptionBuilder<S extends Record<string, unknown>> = {
 	 * ```
 	 */
 	readonly reduce: <State>(
-		reducer: (msg: EventBus.Message<S, keyof S & string>, state: State) => State,
+		reducer: (msg: EventBus.Delivered<S, keyof S & string>, state: State) => State,
 		initialState: State,
 	) => EventBus.Subscription<State>;
 
@@ -535,7 +559,7 @@ type SchemaWideSubscriptionBuilder<S extends Record<string, unknown>> = {
 	 * });
 	 * ```
 	 */
-	readonly tap: (effect: (msg: EventBus.Message<S, keyof S & string>) => void) => () => void;
+	readonly tap: (effect: (msg: EventBus.Delivered<S, keyof S & string>) => void) => () => void;
 };
 
 // A single name chosen at runtime delivers exactly one payload, so the collected result is a
@@ -577,7 +601,7 @@ type TargetedSubscriptionBuilder<
 	 * ```
 	 */
 	readonly reduce: <State>(
-		reducer: (msg: EventBus.Message<S, K>, state: State) => State,
+		reducer: (msg: EventBus.Delivered<S, K>, state: State) => State,
 		initialState: State,
 	) => EventBus.Subscription<State>;
 
@@ -594,7 +618,7 @@ type TargetedSubscriptionBuilder<
 	 * });
 	 * ```
 	 */
-	readonly tap: (effect: (msg: EventBus.Message<S, K>) => void) => () => void;
+	readonly tap: (effect: (msg: EventBus.Delivered<S, K>) => void) => () => void;
 
 	/**
 	 * Aggregates all payloads from the specified events or sequence into a single typed dictionary,
@@ -672,13 +696,13 @@ function subscribeEventBus(
 	if (events === undefined) {
 		return {
 			reduce: <State>(
-				reducer: (msg: EventBus.Message<Record<string, unknown>, string>, state: State) => State,
+				reducer: (msg: EventBus.Delivered<Record<string, unknown>, string>, state: State) => State,
 				initialState: State,
 			): EventBus.Subscription<State> => {
 				let currentState = initialState;
 
 				const subscriberFn = (rawMsg: unknown) => {
-					currentState = reducer(rawMsg as EventBus.Message<Record<string, unknown>, string>, currentState);
+					currentState = reducer(rawMsg as EventBus.Delivered<Record<string, unknown>, string>, currentState);
 				};
 
 				addSubscriber(internal, subscriberFn, null);
@@ -686,9 +710,9 @@ function subscribeEventBus(
 				return { unsubscribe: () => removeSubscriber(internal, subscriberFn), getState: () => currentState };
 			},
 
-			tap: (effect: (msg: EventBus.Message<Record<string, unknown>, string>) => void): () => void => {
+			tap: (effect: (msg: EventBus.Delivered<Record<string, unknown>, string>) => void): () => void => {
 				const subscriberFn = (rawMsg: unknown) => {
-					effect(rawMsg as EventBus.Message<Record<string, unknown>, string>);
+					effect(rawMsg as EventBus.Delivered<Record<string, unknown>, string>);
 				};
 
 				addSubscriber(internal, subscriberFn, null);
@@ -728,7 +752,7 @@ function subscribeEventBus(
 	};
 
 	const createMatcher = (
-		onMatch: (msg: EventBus.Message<Record<string, unknown>, string>) => void,
+		onMatch: (msg: EventBus.Delivered<Record<string, unknown>, string>) => void,
 	): (msg: unknown) => void => {
 		// Unordered subscriptions without reset rules are dispatched only for their selected kinds,
 		// so the callback itself can be registered without a matching wrapper.
@@ -739,7 +763,7 @@ function subscribeEventBus(
 		let sequenceIndex = 0;
 
 		return (rawMsg: unknown) => {
-			const msg = rawMsg as EventBus.Message<Record<string, unknown>, string>;
+			const msg = rawMsg as EventBus.Delivered<Record<string, unknown>, string>;
 			if (resetKinds !== null && resetKinds.has(msg.kind)) {
 				sequenceIndex = 0;
 				return;
@@ -784,7 +808,7 @@ function subscribeEventBus(
 		let collected: Record<string, unknown> = {};
 
 		const subscriberFn = (rawMsg: unknown) => {
-			const msg = rawMsg as EventBus.Message<Record<string, unknown>, string>;
+			const msg = rawMsg as EventBus.Delivered<Record<string, unknown>, string>;
 
 			if (resetKinds !== null && resetKinds.has(msg.kind)) {
 				sequenceIndex = 0;
@@ -859,7 +883,7 @@ function subscribeEventBus(
 
 	return {
 		reduce: <State>(
-			reducer: (msg: EventBus.Message<Record<string, unknown>, string>, state: State) => State,
+			reducer: (msg: EventBus.Delivered<Record<string, unknown>, string>, state: State) => State,
 			initialState: State,
 		): EventBus.Subscription<State> => {
 			let currentState = initialState;
@@ -876,7 +900,7 @@ function subscribeEventBus(
 			return { unsubscribe: () => removeSubscriber(internal, subscriberFn), getState: () => currentState };
 		},
 
-		tap: (effect: (msg: EventBus.Message<Record<string, unknown>, string>) => void): () => void => {
+		tap: (effect: (msg: EventBus.Delivered<Record<string, unknown>, string>) => void): () => void => {
 			const subscriberFn = createMatcher((msg) => {
 				if (isOnce) {
 					removeSubscriber(internal, subscriberFn);
@@ -909,6 +933,10 @@ export const EventBus = {
 
 	/**
 	 * Emits a message payload to one or more target event buses.
+	 *
+	 * Accepts an {@link EventBus.Message}: for a `void` or `undefined` payload, `value` may be
+	 * omitted. Before delivery the message is normalized into an {@link EventBus.Delivered} message
+	 * whose `value` is always present, without mutating the emitted object.
 	 *
 	 * Uses a synchronous breadth-first trampoline queue to handle re-entrant emissions deterministically.
 	 *
@@ -955,7 +983,8 @@ export const EventBus = {
 	 * Initiates subscriber registration on an event bus for all events, specific event kind(s), or sequence.
 	 *
 	 * When called with only an event bus (`EventBus.subscribe(bus)`), observes every event defined on the bus schema.
-	 * When called with event kinds, observes only matching events or sequences.
+	 * When called with event kinds, observes only matching events or sequences. Subscribers receive
+	 * {@link EventBus.Delivered} messages, where `value` is always present (`undefined` for a `void` payload).
 	 *
 	 * @see {@link EventBus.emit} for dispatching messages to subscribers.
 	 * @see {@link EventBus.forward} for bridging events across buses.

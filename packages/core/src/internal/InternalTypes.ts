@@ -28,25 +28,6 @@ export const isNonEmptyArr = <A>(list: readonly A[]): list is NonEmptyArr<A> => 
 export type KeysOfUnion<T> = T extends unknown ? keyof T : never;
 
 /**
- * Re-widens the readonly tuple shape that `const` inference synthesizes from an inline array
- * literal, so a caller can still pass a mutable list to a consumer that requires one.
- *
- * Every tuple type is widened, including a caller-supplied readonly tuple, because the type
- * system cannot distinguish a synthesized literal tuple from a declared readonly one. A
- * non-tuple readonly array keeps its type, and object literals keep their discriminant literals.
- * Callers who need tuple immutability must pass a non-tuple readonly array or an explicit type
- * argument.
- */
-export type WidenConstInput<T> = T extends readonly [infer Head, ...infer Tail]
-	? [WidenConstInput<Head>, ...WidenConstInput<Tail>]
-	: T extends readonly (infer _Element)[] ? T
-	: T extends string | number | boolean | bigint | symbol | null | undefined ? T
-	: T extends (...args: any[]) => any ? T
-	: T extends Date | Map<any, any> | Set<any> | RegExp | Promise<unknown> | WeakMap<any, any> | WeakSet<any> ? T
-	: T extends object ? { readonly [K in keyof T]: WidenConstInput<T[K]>; }
-	: T;
-
-/**
  * The accumulator field produced by one `assignTo` call.
  *
  * One assignment writes exactly one key, so a union of names yields the union of the possible

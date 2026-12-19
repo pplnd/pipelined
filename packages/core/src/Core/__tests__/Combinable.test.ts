@@ -186,15 +186,48 @@ test("struct: ignores prototype properties on fields definition", () => {
 	expect(structCombinable.combine({ count: 5 })({ count: 10 })).toStrictEqual({ count: 15 });
 });
 
-test("struct: empty fold result is frozen and cannot mutate later folds", () => {
+test("struct: shared empty is frozen and cannot corrupt later folds", () => {
 	const c = Combinable.struct({ count: Combinable.sum, tags: Combinable.array<string>() });
-	const first = Combinable.combineAll(c)([]);
+	const sharedEmpty = c.empty;
 
-	expect(Object.isFrozen(first)).toBe(true);
+	expect(Object.isFrozen(sharedEmpty)).toBe(true);
 	expect(() => {
-		Object.assign(first, { count: 99 });
+		sharedEmpty.count = 99;
 	}).toThrow(TypeError);
 	expect(Combinable.combineAll(c)([{ count: 1, tags: [] }])).toStrictEqual({ count: 1, tags: [] });
+});
+
+test("struct: empty fold result is fresh and mutable like a non-empty fold result", () => {
+	const c = Combinable.struct({ count: Combinable.sum, tags: Combinable.array<string>() });
+	const emptyResult = Combinable.combineAll(c)([]);
+
+	expect(Object.isFrozen(emptyResult)).toBe(false);
+	expect(() => {
+		emptyResult.count += 1;
+	}).not.toThrow();
+	expect(emptyResult.count).toBe(1);
+	expect(Object.isFrozen(emptyResult.tags)).toBe(false);
+	expect(() => {
+		Object.assign(emptyResult.tags, { 0: "mutated" });
+	}).not.toThrow();
+	expect(emptyResult.tags).toStrictEqual(["mutated"]);
+	expect(c.empty).toStrictEqual({ count: 0, tags: [] });
+	expect(Combinable.combineAll(c)([])).toStrictEqual({ count: 0, tags: [] });
+});
+
+test("struct: non-empty fold result is mutable", () => {
+	const c = Combinable.struct({ count: Combinable.sum, tags: Combinable.array<string>() });
+	const result = Combinable.combineAll(c)([{ count: 1, tags: ["a"] }]);
+
+	expect(Object.isFrozen(result)).toBe(false);
+	expect(() => {
+		result.count += 1;
+	}).not.toThrow();
+	expect(result.count).toBe(2);
+	expect(() => {
+		Object.assign(result.tags, { 0: "b" });
+	}).not.toThrow();
+	expect(result.tags).toStrictEqual(["b"]);
 });
 
 // --- side-effect isolation ---
@@ -227,10 +260,19 @@ test("combineAll: does not execute side effects on empty array", () => {
 	expect(called).toBe(false);
 });
 
-test("combineAll: empty array result cannot mutate the shared empty for later folds", () => {
+test("combineAll: empty array fold result is fresh and cannot mutate the shared empty for later folds", () => {
 	const c = Combinable.array<number>();
-	const first = Combinable.combineAll(c)([]) as number[];
+	const first = Combinable.combineAll(c)([]);
 
-	expect(Object.isFrozen(first)).toBe(true);
+	expect(Object.isFrozen(c.empty)).toBe(true);
+	expect(() => {
+		Object.assign(c.empty, { 0: 99 });
+	}).toThrow(TypeError);
+	expect(Object.isFrozen(first)).toBe(false);
+	expect(() => {
+		Object.assign(first, { 0: 99 });
+	}).not.toThrow();
+	expect(first).toStrictEqual([99]);
 	expect(Combinable.combineAll(c)([[2]])).toStrictEqual([2]);
+	expect(Combinable.combineAll(c)([])).toStrictEqual([]);
 });

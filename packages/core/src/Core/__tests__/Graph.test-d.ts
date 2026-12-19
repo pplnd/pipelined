@@ -328,7 +328,7 @@ test("run: preserve one lookup union and require every possible dependency to ac
 	const input: Lookup = constTruthyBool() ? { kind: "email", email: "a@b.c" } : { kind: "id", id: 1 };
 
 	expectTypeOf(Graph.run(input)(graph)).toEqualTypeOf<Deferred<Result<Aborted, Lookup>>>();
-	expectTypeOf(Graph.run({ kind: "id", id: 1 })(graph)).toEqualTypeOf<Deferred<Result<Aborted, Lookup>>>();
+	expectTypeOf(Graph.run({ kind: "id", id: 1 } as const)(graph)).toEqualTypeOf<Deferred<Result<Aborted, Lookup>>>();
 
 	// @ts-expect-error a lookup always needs an input
 	Graph.run()(graph);

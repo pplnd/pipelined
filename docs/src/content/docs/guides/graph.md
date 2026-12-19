@@ -133,9 +133,14 @@ returning the failure. See [`Transaction`](/guides/transaction/) for the full st
 A node reads the run input from `ctx.input` and dependency outputs from `deps`:
 `({ ctx, deps }) => task`. A node with no input needs only the dependencies, or no argument at all.
 The graph definition keeps its input type; `Graph.run` checks the value against that type instead of
-widening the graph to accept it. A record assembled at runtime keeps the contract when it is typed
-`Record<string, Graph.AnyNode<ReportInput>>`. A record typed as plain `Graph.AnyNode` erases the
-input contract, and `Graph.make` rejects it.
+widening the graph to accept it. An inline discriminated-union literal widens its discriminant
+unless it carries `as const` or arrives through an annotated variable, so write
+`Graph.run({ kind: "id", id: 1 } as const)(graph)` when the input is a union of object shapes. A
+record assembled at runtime keeps the contract when it is typed
+`Record<string, Graph.AnyNode<ReportInput>>`. Such a record types every dependency output as
+`unknown` and widens the graph's error channel to `unknown`, so a node callback narrows a value
+before using it. A record typed as plain `Graph.AnyNode` erases the input contract, and `Graph.make`
+rejects it.
 
 `concurrency` limits how many nodes run at once and defaults to unbounded. A nonpositive or
 non-integer value clamps to 1. Apply `Task.Result.retry(policy)` or

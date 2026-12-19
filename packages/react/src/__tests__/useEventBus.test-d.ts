@@ -2,7 +2,12 @@ import { EventBus } from "@pplnd/core";
 import { expectTypeOf, test } from "vitest";
 import { useEventBus } from "../useEventBus.ts";
 
-type CartEvents = { readonly itemAdded: { readonly id: string; }; readonly cartCleared: number; };
+type CartEvents = {
+	readonly itemAdded: { readonly id: string; };
+	readonly cartCleared: number;
+	readonly cartReset: void;
+	readonly note: { readonly reason?: string; } | undefined;
+};
 
 declare const bus: EventBus<CartEvents>;
 
@@ -13,6 +18,12 @@ test("useEventBus: handler payloads are typed exactly per key", () => {
 	expectTypeOf(useEventBus(bus, "cartCleared", (value) => {
 		expectTypeOf(value).toEqualTypeOf<number>();
 	})).toEqualTypeOf<void>();
+	expectTypeOf(useEventBus(bus, "cartReset", (payload) => {
+		expectTypeOf(payload).toEqualTypeOf<void>();
+	})).toEqualTypeOf<void>();
+	expectTypeOf(useEventBus(bus, "note", (payload) => {
+		expectTypeOf(payload).toEqualTypeOf<{ readonly reason?: string; } | undefined>();
+	})).toEqualTypeOf<void>();
 });
 
 test("useEventBus: rejects invalid keys and mismatched payload handlers", () => {
@@ -22,6 +33,10 @@ test("useEventBus: rejects invalid keys and mismatched payload handlers", () => 
 	useEventBus(bus, "itemRemoved", () => {});
 	// @ts-expect-error the handler must accept the key's payload type
 	useEventBus(bus, "itemAdded", (payload: { readonly wrong: true; }) => {
+		void payload;
+	});
+	// @ts-expect-error a void payload handler cannot require a concrete value
+	useEventBus(bus, "cartReset", (payload: string) => {
 		void payload;
 	});
 });

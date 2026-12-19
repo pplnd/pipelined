@@ -25,7 +25,7 @@ work reads top to bottom in a `pipe`.
 <!-- BUNDLE_OVERVIEW:START -->
 
 It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.33 kB
-gzipped for individual modules and 30.94 kB for the entire package.
+gzipped for individual modules and 31.01 kB for the entire package.
 
 <!-- BUNDLE_OVERVIEW:END -->
 
@@ -353,15 +353,15 @@ These measurements include each listed import and its dependencies, minified and
 | `Ordering`       | **471 B**          |
 | `Predicate`      | **195 B**          |
 | `Refinement`     | **1.78 kB**        |
-| `Combinable`     | **1.95 kB**        |
+| `Combinable`     | **1.99 kB**        |
 | `Pair`           | **144 B**          |
 | `State`          | **229 B**          |
 | `Reader`         | **153 B**          |
 | `Aborted`        | **62 B**           |
 | `Deferred`       | **142 B**          |
 | `Logged`         | **310 B**          |
-| `Machine`        | **2.42 kB**        |
-| `EventBus`       | **1.62 kB**        |
+| `Machine`        | **2.44 kB**        |
+| `EventBus`       | **1.64 kB**        |
 | `Batcher`        | **3.35 kB**        |
 | `Cache`          | **2.64 kB**        |
 | `CircuitBreaker` | **3.06 kB**        |

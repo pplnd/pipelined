@@ -7,7 +7,10 @@ import { Task } from "../Task.ts";
 test("property: linear chain evaluates to the cumulative fold of all nodes", async () => {
 	await fc.assert(
 		fc.asyncProperty(fc.array(fc.integer({ min: 1, max: 100 }), { minLength: 1, maxLength: 8 }), async (numbers) => {
-			let currentNode: Graph.AnyNode<void> = Graph.node("node_0", () => Task.Result.make.ok(numbers[0]));
+			let currentNode: Graph.Node<string, never, number, void> = Graph.node(
+				"node_0",
+				() => Task.Result.make.ok(numbers[0]),
+			);
 
 			for (let i = 1; i < numbers.length; i++) {
 				const prevNode = currentNode;

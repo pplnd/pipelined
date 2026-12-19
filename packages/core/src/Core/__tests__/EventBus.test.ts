@@ -27,7 +27,7 @@ test("make: creates an event bus instance with optional id and toStringTag", () 
 
 test("emit: dispatches messages to subscribers", () => {
 	const s = EventBus.make<TestSchema>();
-	let received: EventBus.Message<TestSchema> | null = null;
+	let received: EventBus.Delivered<TestSchema> | null = null;
 
 	EventBus.subscribe(s, "A").tap((msg) => {
 		received = msg;
@@ -41,7 +41,7 @@ test("emit: dispatches messages to subscribers", () => {
 test("emit: delivers void and optional payload events with value omitted", () => {
 	type VoidSchema = { readonly PING: void; readonly OPTIONAL: { readonly reason?: string; } | undefined; };
 	const bus = EventBus.make<VoidSchema>();
-	const received: Array<EventBus.Message<VoidSchema>> = [];
+	const received: Array<EventBus.Delivered<VoidSchema>> = [];
 
 	EventBus.subscribe(bus, "PING").tap((msg) => received.push(msg));
 	EventBus.subscribe(bus, "OPTIONAL").tap((msg) => received.push(msg));
@@ -49,8 +49,37 @@ test("emit: delivers void and optional payload events with value omitted", () =>
 	EventBus.emit(bus, { kind: "PING" });
 	EventBus.emit(bus, { kind: "OPTIONAL" });
 
-	expect(received).toStrictEqual([{ kind: "PING" }, { kind: "OPTIONAL" }]);
+	expect(received).toStrictEqual([{ kind: "PING", value: undefined }, { kind: "OPTIONAL", value: undefined }]);
 	expect(received[0].value).toBeUndefined();
+});
+
+test("emit: normalizes omitted value without mutating the emitted message", () => {
+	type VoidSchema = { readonly PING: void; readonly DATA: { readonly n: number; }; };
+	const bus = EventBus.make<VoidSchema>();
+	const delivered: Array<EventBus.Delivered<VoidSchema>> = [];
+	EventBus.subscribe(bus).tap((msg) => delivered.push(msg));
+
+	const emitted = { kind: "PING" as const };
+	EventBus.emit(bus, emitted);
+
+	expect(delivered[0]).toStrictEqual({ kind: "PING", value: undefined });
+	expect("value" in delivered[0]).toBe(true);
+	expect("value" in emitted).toBe(false);
+});
+
+test("emit: passes messages that already carry a value through unchanged", () => {
+	type VoidSchema = { readonly PING: void; readonly DATA: { readonly n: number; }; };
+	const bus = EventBus.make<VoidSchema>();
+	const delivered: Array<EventBus.Delivered<VoidSchema>> = [];
+	EventBus.subscribe(bus).tap((msg) => delivered.push(msg));
+
+	const data = { kind: "DATA" as const, value: { n: 1 } };
+	const explicitPing = { kind: "PING" as const, value: undefined };
+	EventBus.emit(bus, data);
+	EventBus.emit(bus, explicitPing);
+
+	expect(delivered[0]).toBe(data);
+	expect(delivered[1]).toBe(explicitPing);
 });
 
 test("emit: broadcasts to multiple target event buses", () => {

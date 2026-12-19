@@ -43,6 +43,37 @@ test("chain: rejects a transform that returns a plain value", () => {
 	expectTypeOf(pipe(deferred, Deferred.chain((n: number) => n + 1))).toEqualTypeOf<Deferred<number>>();
 });
 
+test("all: infers a tuple from an array literal", () => {
+	const primary = Deferred.from.Promise(Promise.resolve("ready"));
+	const replica = Deferred.from.Promise(Promise.resolve("unavailable"));
+
+	expectTypeOf(Deferred.all([primary, replica])).toEqualTypeOf<Deferred<[string, string]>>();
+});
+
+test("all: infers per-position types from a heterogeneous literal", () => {
+	const count = Deferred.from.Promise(Promise.resolve(3));
+	const name = Deferred.from.Promise(Promise.resolve("snapshot"));
+	const ready = Deferred.from.Promise(Promise.resolve(true));
+
+	expectTypeOf(Deferred.all([count, name, ready])).toEqualTypeOf<Deferred<[number, string, boolean]>>();
+});
+
+test("all: keeps an array shape for a dynamic list", () => {
+	const readings: Deferred<number>[] = [Deferred.from.Promise(Promise.resolve(1))];
+
+	expectTypeOf(Deferred.all(readings)).toEqualTypeOf<Deferred<number[]>>();
+});
+
+test("all: preserves a readonly array shape", () => {
+	const readings: readonly Deferred<number>[] = [Deferred.from.Promise(Promise.resolve(1))];
+
+	expectTypeOf(Deferred.all(readings)).toEqualTypeOf<Deferred<readonly number[]>>();
+});
+
+test("all: preserves the empty-literal result", () => {
+	expectTypeOf(Deferred.all([])).toEqualTypeOf<Deferred<unknown[]>>();
+});
+
 test("race: requires a non-empty deferred list", () => {
 	// @ts-expect-error — an empty race has no value to settle with
 	Deferred.race([]);

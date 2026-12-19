@@ -19,6 +19,19 @@ const productCombinable: Combinable<number> = { empty: 1, combine: (next) => (ac
 const allCombinable: Combinable<boolean> = { empty: true, combine: (next) => (accumulated) => accumulated && next };
 const anyCombinable: Combinable<boolean> = { empty: false, combine: (next) => (accumulated) => accumulated || next };
 
+const _emptyFactory = Symbol("emptyFactory");
+
+type InternalCombinable<A> = Combinable<A> & { readonly [_emptyFactory]?: () => A; };
+
+const mapKeys = <K extends PropertyKey>(keys: readonly K[], map: (key: K) => unknown): Record<K, unknown> => {
+	const result = {} as Record<K, unknown>;
+	for (let i = 0; i < keys.length; i++) {
+		const key = keys[i];
+		result[key] = map(key);
+	}
+	return result;
+};
+
 export const Combinable = {
 	/**
 	 * Combines strings by concatenation. Empty string is the neutral element.
@@ -90,10 +103,13 @@ export const Combinable = {
 	 * pipe([[1, 2], [3], [4, 5]], Combinable.combineAll(Combinable.array<number>())); // [1, 2, 3, 4, 5]
 	 * ```
 	 */
-	array: <A>(): Combinable<readonly A[]> => ({
+	array: <A>(): Combinable<
+		readonly A[]
+	> => ({
 		empty: Object.freeze([]) as readonly A[],
 		combine: (next) => (accumulated) => [...accumulated, ...next],
-	}),
+		[_emptyFactory]: () => [],
+	} as InternalCombinable<readonly A[]>),
 
 	/**
 	 * Lifts a `Combinable<A>` to `Combinable<Maybe<A>>`. `None` is the neutral element —
@@ -119,6 +135,8 @@ export const Combinable = {
 
 	/**
 	 * Combines an array of elements into a single value using the `Combinable`'s `empty` as the starting point.
+	 * For an empty list, returns a fresh copy for built-in structured and array rules so mutating the result
+	 * does not affect later folds.
 	 *
 	 * @see {@link Combinable.struct} to combine structured records.
 	 *
@@ -129,11 +147,8 @@ export const Combinable = {
 	 * ```
 	 */
 	combineAll: <A>(combinable: Combinable<A>) => (items: readonly A[]): A => {
-		if (items.length === 0) {
-			return combinable.empty;
-		}
-		let accumulated = combinable.combine(items[0])(combinable.empty);
-		for (let i = 1; i < items.length; i++) {
+		let accumulated = (combinable as InternalCombinable<A>)[_emptyFactory]?.() ?? combinable.empty;
+		for (let i = 0; i < items.length; i++) {
 			accumulated = combinable.combine(items[i])(accumulated);
 		}
 		return accumulated;
@@ -141,9 +156,10 @@ export const Combinable = {
 
 	/**
 	 * Derives a `Combinable` for a record of fields from field-level `Combinable` instances.
-	 * Own string and symbol keys participate in `empty` and `combine`. The empty record is frozen,
-	 * so mutating an empty fold result fails instead of corrupting later folds. The freeze is
-	 * shallow: a field combinable whose own `empty` is mutable is shared by reference.
+	 * Own string and symbol keys participate in `empty` and `combine`. The shared `empty` record is
+	 * frozen, while an empty fold builds a fresh mutable record so mutating a fold result never
+	 * corrupts later folds. The shared empty's freeze is shallow: a field combinable whose own
+	 * `empty` is mutable is shared by reference.
 	 *
 	 * @see {@link Combinable.combineAll} to fold arrays of structured records.
 	 *
@@ -157,22 +173,15 @@ export const Combinable = {
 	 */
 	struct: <R extends object>(fields: { [K in keyof R]: Combinable<R[K]>; }): Combinable<R> => {
 		const keys = Reflect.ownKeys(fields) as (keyof R)[];
-		const len = keys.length;
-		const empty = {} as R;
-		for (let i = 0; i < len; i++) {
-			const key = keys[i];
-			empty[key] = fields[key].empty;
-		}
+		const empty = mapKeys(keys, (key) => fields[key].empty) as R;
 		return {
 			empty: Object.freeze(empty),
-			combine: (next) => (accumulated) => {
-				const result = {} as R;
-				for (let i = 0; i < len; i++) {
-					const key = keys[i];
-					result[key] = fields[key].combine(next[key])(accumulated[key]);
-				}
-				return result;
-			},
-		};
+			combine: (next) => (accumulated) => mapKeys(keys, (key) => fields[key].combine(next[key])(accumulated[key])) as R,
+			[_emptyFactory]: () =>
+				mapKeys(keys, (key) => {
+					const field = fields[key] as InternalCombinable<R[keyof R]>;
+					return field[_emptyFactory]?.() ?? field.empty;
+				}) as R,
+		} as InternalCombinable<R>;
 	},
 };

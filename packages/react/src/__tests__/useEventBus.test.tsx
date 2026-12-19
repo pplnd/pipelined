@@ -142,6 +142,23 @@ test("useEventBus: StrictMode double mount leaves exactly one subscription deliv
 	expect(t.added).toStrictEqual([{ id: "a" }]);
 });
 
+test("useEventBus: delivers undefined for a void payload emitted without value", () => {
+	type Events = { readonly tick: void; };
+	const bus = EventBus.make<Events>();
+	const seen: Array<void> = [];
+	renderHook(() => {
+		useEventBus(bus, "tick", (payload) => {
+			seen.push(payload);
+		});
+	});
+
+	act(() => {
+		EventBus.emit(bus, { kind: "tick" });
+	});
+
+	expect(seen).toStrictEqual([undefined]);
+});
+
 test("useEventBus: a same-commit child passive effect observes the current render's handler", () => {
 	type Events = { readonly tick: void; };
 	const bus = EventBus.make<Events>();

@@ -59,7 +59,7 @@ const emptySummary = pipe(noWindows, Combinable.combineAll(summaryRule));
 ```
 
 `array` concatenates without mutating either input, and `struct` applies each field rule and creates
-a new record. The empty list returns the struct's empty record, with zero requests and no warnings.
+a new record. The empty list returns a fresh record with zero requests and no warnings.
 
 ### Overriding Window Fields
 
@@ -115,10 +115,11 @@ pipe(["slow", "retry"], Combinable.combineAll(Combinable.string)); // "slowretry
 Combinable.string.combine("retry")("slow"); // "slowretry"
 ```
 
-`combineAll` returns `empty` for an empty array and never calls `combine`. Both `Combinable.array`
-and `Combinable.struct` freeze their empty value, so an attempt to mutate the result of an empty
-fold throws instead of corrupting later folds. The `struct` freeze is shallow: a custom field
-combinable whose own `empty` is mutable is still shared by reference.
+`combineAll` never calls `combine` for an empty array. The built-in `array` and `struct` rules
+return a fresh empty value there, so the result is mutable exactly like a non-empty fold result;
+their shared `empty` value stays frozen, so mutating it throws instead of corrupting later folds. A
+custom combinable returns its own `empty` value for an empty fold, and a custom field combinable
+whose `empty` is mutable is still shared by reference.
 
 `struct` captures its rule keys when it is built and writes only those keys into the result. Fields
 on an input that the rule does not list are absent from the combined record; the rule does not start

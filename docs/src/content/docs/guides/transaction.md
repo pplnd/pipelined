@@ -171,9 +171,12 @@ neither is used, pass a zero-argument callback. The `undo` callback is the trail
 `run`; it receives the completed step's output as `ctx.output`, the run input, and the same
 dependency outputs.
 
-A transaction whose steps require input must receive it: `Transaction.run(input)(transaction)`. If
-no step requires input, call `Transaction.run()(transaction)`. When the transaction needs run
-options but no input, pass `undefined` in the input position:
+A transaction whose steps require input must receive it: `Transaction.run(input)(transaction)`. An
+inline discriminated-union literal widens its discriminant unless it carries `as const` or arrives
+through an annotated variable, so write
+`Transaction.run({ kind: "id", id: 1 } as const)(transaction)` when the input is a union of object
+shapes. If no step requires input, call `Transaction.run()(transaction)`. When the transaction needs
+run options but no input, pass `undefined` in the input position:
 `Transaction.run(undefined, { signal })(transaction)`.
 
 Run options accept an `AbortSignal`. Telemetry hooks attach to the definition with

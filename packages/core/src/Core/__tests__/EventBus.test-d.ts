@@ -113,19 +113,67 @@ test("Message & emit: void and undefined payloads may omit value", () => {
 	EventBus.emit(bus, { kind: "DATA" });
 });
 
+test("Delivered: subscriber messages always carry a required value typed S[K]", () => {
+	type VoidSchema = {
+		readonly PING: void;
+		readonly PONG: undefined;
+		readonly DATA: { readonly n: number; };
+		readonly MAYBE: { readonly reason?: string; } | undefined;
+	};
+	const bus = EventBus.make<VoidSchema>();
+
+	expectTypeOf<EventBus.Delivered<VoidSchema, "PING">>().toEqualTypeOf<{ kind: "PING"; value: void; }>();
+	expectTypeOf<EventBus.Delivered<VoidSchema, "PONG">>().toEqualTypeOf<{ kind: "PONG"; value: undefined; }>();
+	expectTypeOf<EventBus.Delivered<VoidSchema, "DATA">>().toEqualTypeOf<
+		{ kind: "DATA"; value: { readonly n: number; }; }
+	>();
+	expectTypeOf<EventBus.Delivered<VoidSchema, "MAYBE">>().toEqualTypeOf<
+		{ kind: "MAYBE"; value: { readonly reason?: string; } | undefined; }
+	>();
+
+	EventBus.subscribe(bus, "DATA").tap((msg) => {
+		expectTypeOf(msg).toEqualTypeOf<EventBus.Delivered<VoidSchema, "DATA">>();
+		expectTypeOf(msg.value).toEqualTypeOf<{ readonly n: number; }>();
+	});
+
+	EventBus.subscribe(bus, "DATA").reduce((msg, total: number) => {
+		expectTypeOf(msg.value).toEqualTypeOf<{ readonly n: number; }>();
+
+		return total + msg.value.n;
+	}, 0);
+
+	EventBus.subscribe(bus, "PING").tap((msg) => {
+		expectTypeOf(msg).toEqualTypeOf<{ kind: "PING"; value: void; }>();
+		expectTypeOf(msg.value).toEqualTypeOf<void>();
+	});
+
+	EventBus.subscribe(bus, "MAYBE").tap((msg) => {
+		expectTypeOf(msg.value).toEqualTypeOf<{ readonly reason?: string; } | undefined>();
+	});
+
+	EventBus.subscribe(bus).tap((msg) => {
+		expectTypeOf(msg).toEqualTypeOf<EventBus.Delivered<VoidSchema>>();
+	});
+
+	// @ts-expect-error — a delivered message always has a value property
+	const missingValue: EventBus.Delivered<VoidSchema, "PING"> = { kind: "PING" };
+
+	void missingValue;
+});
+
 test("subscribe: schema-wide subscription observes all events and forbids collect", () => {
 	const bus = EventBus.make<TestSchema>();
 
 	const subBuilder = EventBus.subscribe(bus);
 
 	const unsub = subBuilder.tap((msg) => {
-		expectTypeOf(msg).toEqualTypeOf<EventBus.Message<TestSchema>>();
+		expectTypeOf(msg).toEqualTypeOf<EventBus.Delivered<TestSchema>>();
 	});
 
 	expectTypeOf(unsub).toEqualTypeOf<() => void>();
 
 	const sub = subBuilder.reduce((msg, count: number) => {
-		expectTypeOf(msg).toEqualTypeOf<EventBus.Message<TestSchema>>();
+		expectTypeOf(msg).toEqualTypeOf<EventBus.Delivered<TestSchema>>();
 
 		return count + 1;
 	}, 0);
@@ -140,6 +188,7 @@ test("subscribe: single event subscriber narrows message kind and payload", () =
 	const bus = EventBus.make<TestSchema>();
 
 	EventBus.subscribe(bus, "A").tap((msg) => {
+		expectTypeOf(msg).toEqualTypeOf<EventBus.Delivered<TestSchema, "A">>();
 		expectTypeOf(msg.kind).toEqualTypeOf<"A">();
 		expectTypeOf(msg.value).toEqualTypeOf<{ value: number; }>();
 	});

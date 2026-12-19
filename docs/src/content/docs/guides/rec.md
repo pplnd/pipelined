@@ -154,15 +154,18 @@ payload values even when the key type is a choice of literals, and keep an expli
 `undefined` in the payload type.
 
 `lookup` checks own properties, so an inherited property is absent. A present key whose value is
-`undefined` is `Some(undefined)`, which differs from a missing key. A literal key absent from a
-closed record types as `Maybe<never>` to catch typos; a `string`-typed dynamic key keeps the value
-union.
+`undefined` is `Some(undefined)`, which differs from a missing key. A literal key the record type
+does not declare is rejected at compile time, so a typo cannot silently return `None`; a
+`string`-typed dynamic key keeps the value union.
 
 ```ts
 import { Rec } from "@pplnd/core";
 
-Rec.lookup("present")({ present: undefined }); // Some(undefined)
-Rec.lookup("missing")({ present: undefined }); // None
+type Reading = { readonly present: undefined; readonly note?: string };
+const reading: Reading = { present: undefined };
+
+Rec.lookup("present")(reading); // Some(undefined)
+Rec.lookup("note")(reading); // None — declared, absent at runtime
 ```
 
 `merge` is a shallow spread. A nested object is shared with the source, and `mergeWith` receives
@@ -180,10 +183,11 @@ symbol keys is empty for these operations, and `Rec.is.nonEmpty` returns false.
 
 `updateIn` copies each object along the path and copies an array with `slice`. The callback receives
 `None` when a parent or the leaf is missing and `Some(value)` for an existing leaf, even when its
-value is `undefined`. Inside `pipe`, the callback's `Maybe` payload is inferred from the record's
-leaf; an optional leaf includes `undefined` because a present `undefined` arrives as
-`Some(undefined)`, so an annotation that omits `undefined` is rejected. The result keeps every
-unaffected field, and the changed path is typed from the callback's return value.
+value is `undefined`. Annotate the callback parameter whenever it reads the payload —
+`(count: Maybe<number>) => ...` — because the record arrives after the operation is built, so an
+unannotated parameter is `Maybe<never>`; an optional leaf includes `undefined` because a present
+`undefined` arrives as `Some(undefined)`, so an annotation that omits `undefined` is rejected. The
+result keeps every unaffected field, and the changed path is typed from the callback's return value.
 
 ```ts
 import { Maybe, Rec } from "@pplnd/core";

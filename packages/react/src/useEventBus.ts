@@ -47,12 +47,8 @@ export function useEventBus<Events extends Record<string, unknown>, K extends ke
 	useLayoutEffect(() => {
 		handlerRef.current = handler;
 	});
-	// `EventBus.Message` makes `value` optional for keys whose payload admits `undefined`, and an
-	// unresolved `Events[K]` cannot collapse `Events[K] | undefined` back to `Events[K]`. An omitted
-	// `value` reads as `undefined`, which is a member of `Events[K]` for exactly the keys that may
-	// omit it, so the delivered payload always matches the handler's parameter.
 	useEffect(() =>
 		EventBus.subscribe(bus, key).tap(({ value }) => {
-			handlerRef.current(value as Events[K]);
+			handlerRef.current(value);
 		}), [bus, key]);
 }

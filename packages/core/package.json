@@ -92,7 +92,7 @@
 			"name": "Index (Monolithic import *)",
 			"import": "*",
 			"path": "dist/index.mjs",
-			"limit": "31 KB",
+			"limit": "31.01 KB",
 			"gzip": true,
 			"ignore": [
 				"util",

@@ -146,18 +146,19 @@ export const Deferred = {
 
 	/**
 	 * Combines an array or tuple of `Deferred` values into a single `Deferred` of a tuple.
-	 * Resolves when all input `Deferred`s resolve.
+	 * An array literal infers a tuple with per-position types; a dynamic `Deferred<A>[]` infers
+	 * `Deferred<A[]>`. Resolves when all input `Deferred`s resolve.
 	 *
 	 * @example
 	 * ```ts
 	 * const [a, b] = await Deferred.all([d1, d2]);
 	 * ```
 	 */
-	all: <T extends readonly Deferred<unknown>[]>(
+	all: <T extends readonly Deferred<unknown>[] | readonly []>(
 		deferreds: T,
-	): Deferred<{ [K in keyof T]: T[K] extends Deferred<infer A> ? Awaited<A> : never; }> =>
+	): Deferred<T extends [] ? unknown[] : { [K in keyof T]: T[K] extends Deferred<infer A> ? Awaited<A> : never; }> =>
 		fromPromise(globalThis.Promise.all(deferreds.map((d) => toPromise(d)))) as Deferred<
-			{ [K in keyof T]: T[K] extends Deferred<infer A> ? Awaited<A> : never; }
+			T extends [] ? unknown[] : { [K in keyof T]: T[K] extends Deferred<infer A> ? Awaited<A> : never; }
 		>,
 
 	/**
