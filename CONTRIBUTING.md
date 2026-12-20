@@ -64,12 +64,13 @@ optional, and `RunOptions` for per-execution settings.
 ## Set up
 
 Development uses the Node and pnpm versions pinned in [mise.toml](./mise.toml); `mise install` picks
-them up. The published package supports Node 18+; `engines.node` describes consumers, not the
-development toolchain.
+them up. `@pplnd/core`, `@pplnd/react`, and `@pplnd/mcp` support Node.js 24.15 or later and Node.js
+26.x (the current and previous LTS lines); odd-numbered Node releases are not supported. CI runs the
+suite on the declared floor (Node.js 24.15.0) and on the pinned toolchain (Node.js 26.15.0).
 
 ```sh
-git clone https://github.com/pplnd/core.git
-cd core
+git clone https://github.com/pplnd/pipelined.git
+cd pipelined
 mise install
 pnpm install
 pnpm test:coverage

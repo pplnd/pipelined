@@ -24,8 +24,8 @@ work reads top to bottom in a `pipe`.
 
 <!-- BUNDLE_OVERVIEW:START -->
 
-It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.33 kB
-gzipped for individual modules and 31.01 kB for the entire package.
+It has zero dependencies, ships ESM and CommonJS builds, and tree-shakes down to ~27 B–7.45 kB
+gzipped for individual modules and 31.29 kB for the entire package.
 
 <!-- BUNDLE_OVERVIEW:END -->
 
@@ -361,29 +361,29 @@ These measurements include each listed import and its dependencies, minified and
 | `Deferred`       | **142 B**          |
 | `Logged`         | **310 B**          |
 | `Machine`        | **2.44 kB**        |
-| `EventBus`       | **1.64 kB**        |
-| `Batcher`        | **3.35 kB**        |
-| `Cache`          | **2.64 kB**        |
-| `CircuitBreaker` | **3.06 kB**        |
+| `EventBus`       | **1.63 kB**        |
+| `Batcher`        | **3.38 kB**        |
+| `Cache`          | **2.63 kB**        |
+| `CircuitBreaker` | **3.12 kB**        |
 | `RateLimiter`    | **2.88 kB**        |
-| `Resource`       | **2.67 kB**        |
-| `Pool`           | **3.54 kB**        |
+| `Resource`       | **2.72 kB**        |
+| `Pool`           | **3.56 kB**        |
 | `Graph`          | **2.92 kB**        |
-| `Task`           | **5.21 kB**        |
+| `Task`           | **5.32 kB**        |
 | `Transaction`    | **2.80 kB**        |
-| `Op`             | **6.93 kB**        |
+| `Op`             | **6.96 kB**        |
 | `Supervisor`     | **3.16 kB**        |
 | `Optional`       | **2.07 kB**        |
 | `Lens`           | **233 B**          |
-| `Arr`            | **7.33 kB**        |
-| `Rec`            | **3.52 kB**        |
+| `Arr`            | **7.45 kB**        |
+| `Rec`            | **3.49 kB**        |
 | `Dict`           | **2.62 kB**        |
 | `Uniq`           | **2.19 kB**        |
-| `Str`            | **2.78 kB**        |
+| `Str`            | **2.79 kB**        |
 | `Num`            | **2.23 kB**        |
 | `BigNum`         | **2.04 kB**        |
 | `Bool`           | **2.02 kB**        |
-| `Json`           | **1.88 kB**        |
+| `Json`           | **1.89 kB**        |
 
 <!-- BUNDLE_TABLE:END -->
 

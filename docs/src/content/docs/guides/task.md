@@ -151,17 +151,17 @@ options.
 
 ### Combining Tasks
 
-| Signature                                 | What it does                                                   | Behavior                                                                                    |
-| :---------------------------------------- | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
-| `Task.all(tasks, { concurrency })`        | Runs tasks in parallel and collects a tuple.                   | Nonpositive or non-integer `concurrency` clamps to 1; omitted runs unbounded.               |
-| `Task.race(tasks)`                        | Settles with the first task to resolve.                        | Requires a non-empty list; aborts the other tasks' signals.                                 |
-| `Task.apply(argument)`                    | Applies a task-wrapped function to a task-wrapped value.       | Both tasks run in parallel.                                                                 |
-| `Task.Result.all(tasks, { concurrency })` | Runs fallible tasks in parallel.                               | The first `Err` cancels active work; a caller abort settles as `Aborted`.                   |
-| `Task.Result.any(tasks)`                  | Hedges fallible tasks in parallel and takes the first success. | Aborts the losers; every task failing settles with a frozen tuple of errors in input order. |
-| `Task.Result.struct(fields)`              | Combines a record of fallible tasks.                           | Waits for every field; the first error in key order wins.                                   |
-| `Task.Maybe.struct(fields)`               | Combines a record of optional tasks.                           | `None` when any field is missing.                                                           |
-| `Task.Validation.struct(fields)`          | Combines a record of validations.                              | Collects every error in key order.                                                          |
-| `Task.Result.allSettled(tasks)`           | Collects each outcome.                                         | Keeps successes and errors per position.                                                    |
+| Signature                                 | What it does                                                   | Behavior                                                                                                                       |
+| :---------------------------------------- | :------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| `Task.all(tasks, { concurrency })`        | Runs tasks in parallel and collects a tuple.                   | Nonpositive or non-integer `concurrency` clamps to 1; omitted runs unbounded.                                                  |
+| `Task.race(tasks)`                        | Settles with the first task to resolve.                        | Requires a non-empty list; aborts the other tasks' signals.                                                                    |
+| `Task.apply(argument)`                    | Applies a task-wrapped function to a task-wrapped value.       | Both tasks run in parallel.                                                                                                    |
+| `Task.Result.all(tasks, { concurrency })` | Runs fallible tasks in parallel.                               | The first `Err` cancels active work; a caller abort settles as `Aborted`.                                                      |
+| `Task.Result.any(tasks)`                  | Hedges fallible tasks in parallel and takes the first success. | Aborts the losers; every task failing settles with a frozen tuple of errors in input order.                                    |
+| `Task.Result.struct(fields)`              | Combines a record of fallible tasks.                           | Settles on the first `Err` in completion order and aborts the remaining fields; a pre-aborted caller signal settles `Aborted`. |
+| `Task.Maybe.struct(fields)`               | Combines a record of optional tasks.                           | Settles on the first `None` in completion order and aborts the remaining fields; a caller abort settles `None`.                |
+| `Task.Validation.struct(fields)`          | Combines a record of validations.                              | Collects every error in key order.                                                                                             |
+| `Task.Result.allSettled(tasks)`           | Collects each outcome.                                         | Keeps successes and errors per position.                                                                                       |
 
 ### Running and Controlling
 
@@ -196,10 +196,12 @@ it.
 the accumulator at compile time, including a key chosen at runtime, a widened `string`, and the
 string form of a numeric field. Use `map` to replace an existing field.
 
-`Task.Result.struct` starts every field and waits for all of them, even when one returns `Err`
-early. If several fields fail, the first error in field order wins, regardless of completion order.
-A field whose value is `undefined` is skipped and typed optional in the output record, so a
-partially populated input object assigns under `exactOptionalPropertyTypes`.
+`Task.Result.struct` starts every field and settles with the first `Err` in completion order,
+aborting the remaining fields through a linked signal. An already-aborted caller signal settles
+`Err(Aborted)` before any field task starts. A field whose value is `undefined` is skipped and typed
+optional in the output record, so a partially populated input object assigns under
+`exactOptionalPropertyTypes`. `Task.Maybe.struct` follows the same settlement rule with `None`: the
+first missing field aborts the rest, and a caller abort settles `None`.
 
 ```ts
 import { Duration, Task, pipe } from "@pplnd/core";
@@ -208,7 +210,7 @@ const result = await Task.Result.struct({
   manifest: pipe(Task.Result.make.err("manifest unavailable"), Task.delay(Duration.milliseconds(10))),
   buildLog: Task.Result.make.err("build log unavailable"),
 })();
-// Err("manifest unavailable")
+// Err("build log unavailable") — the faster failure wins and the slower field is aborted
 ```
 
 A struct whose input is an index-signature record (`Record<string, Task.Result<...>>`,

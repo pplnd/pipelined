@@ -192,7 +192,7 @@ the transaction is constructed. A required dependency supplies its output direct
 optional dependency with `Maybe.make.some(step)` or `Maybe.make.none()`. Both the step and its undo
 callback receive `Some(output)` or `None` under that alias. A present step must still precede its
 consumer. A conditionally omitted alias stays optional in the dependency record, and a dependency
-record typed as an open `Record<string, Transaction.Step>` types every alias optional.
+record typed with a string index signature types every alias optional.
 
 A step whose id is typed as plain `string` instead of a literal adds no fixed output key to the
 run's result record; literal-id steps keep their own output types, and the record also includes an
@@ -205,9 +205,9 @@ signal to the work.
 
 ## Failure Behavior and Edge Cases
 
-A failed step is not added to the undo stack. If it changed something before returning its error,
-that partial work is the step's own responsibility. Failed undo actions are listed in `undoErrors`;
-the original forward error stays in `error`, and earlier undo actions still run.
+A failed step is not rolled back. If it changed something before returning its error, that partial
+work is the step's own responsibility. Failed undo actions are listed in `undoErrors`; the original
+forward error stays in `error`, and earlier undo actions still run.
 
 Cancellation is checked before each step, and the run signal is passed to active work. In-flight
 work must respond to the signal; cancellation does not interrupt an operation that ignores it. When

@@ -140,8 +140,8 @@ cancelling the work is the producer's job, through the `AbortSignal` given to th
 [`Task`](/guides/task/) or [`Op`](/guides/op/) that started it. [Aborted](/guides/aborted/) covers
 what that signal does to work that observes it.
 
-Callbacks passed to `map`, `chain`, and `tap` must not throw. A throw rejects the internal promise,
-which has no rejection handler, so the returned value stays pending instead of surfacing an error.
+Callbacks passed to `map`, `chain`, and `tap` must not throw; a throwing callback leaves the
+returned value pending.
 
 `Deferred.all` resolves only after every input resolves and keeps the input order. One input that
 never resolves keeps the combined value pending. `Deferred.to.Promise` inherits the same rule: a

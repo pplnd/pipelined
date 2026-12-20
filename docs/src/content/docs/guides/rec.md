@@ -111,7 +111,6 @@ keyed by a parsed descriptor needs.
 | :------------------------------------- | :--------------------------------------------------------------------------------------- | :---------------------------------------------------- |
 | `Rec.merge(other)`                     | Shallow merge; `other` wins collisions.                                                  | A new object                                          |
 | `Rec.mergeWith(combine)`               | Merges with a collision callback; every value must be assignable to the callback's type. | Curried or uncurried; guaranteed fields stay required |
-| `Rec.groupBy(keyBy)`                   | Groups array items under string keys.                                                    | `Rec.Sparse<readonly A[]>`                            |
 | `Rec.traverse.Maybe/Result(transform)` | Maps each value into a container.                                                        | Stops at the first `None` or `Err`                    |
 | `Rec.sequence.Maybe/Result(record)`    | Combines already-created containers.                                                     | The container around an object                        |
 
@@ -129,16 +128,15 @@ keyed by a parsed descriptor needs.
 Numeric keys appear as strings in `keys` and `entries`. For a union of record shapes, `lookup` can
 read a field present on just one branch and returns `None` when it is absent.
 
-`Rec.Sparse<A>` is a native record with dynamic keys. Grouping, filtering, compacting, remapping
-keys, building from entries, traversing an open record, and merging dynamic records can leave keys
-absent. A direct read has type `A | undefined`; `Rec.lookup` returns `None` for an absent key and
+`Rec.Sparse<A>` is a native record with dynamic keys. Filtering, compacting, remapping keys,
+building from entries, traversing an open record, and merging dynamic records can leave keys absent.
+A direct read has type `A | undefined`; `Rec.lookup` returns `None` for an absent key and
 `Some(undefined)` when the key is present with that value. A symbol read is `unknown` — never a
 guaranteed entry — and a record carrying a symbol property of any value type is a valid
 `Rec.Sparse`. `Rec.map` and `Rec.filter` visit only present entries. On a record with declared keys,
-`Rec.map`, `Rec.mapWithKey`, and `Rec.traverse` keep those keys on success. Spreading a `Rec.Sparse`
-into a new object with additional fields erases the present-entry tracking, so read such a spread
-through `Rec.lookup` against an explicit record type when an `undefined` value must be
-distinguished.
+`Rec.map`, `Rec.mapWithKey`, and `Rec.traverse` keep those keys on success. After spreading a
+`Rec.Sparse` into a new object with additional fields, read it through `Rec.lookup` against an
+explicit record type when an `undefined` value must be distinguished from an absent key.
 
 `omit("42")` removes the numeric field `42` and skips symbols. `pick` keeps only requested own
 fields. A declared required field stays required, while a key from an open string or numeric

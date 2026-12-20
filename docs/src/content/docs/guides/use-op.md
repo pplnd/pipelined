@@ -56,6 +56,8 @@ function Autosaver({ draft }: { draft: Draft }) {
 }
 ```
 
+The snippet is compiled as `scripts/doc-fixtures/react-use-op.tsx`.
+
 ### Handoff: Recurring Refresh on the Same Manager
 
 An autosaver saves on change; a metrics panel runs the same manager on a schedule. Bind

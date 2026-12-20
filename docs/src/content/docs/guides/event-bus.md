@@ -137,9 +137,9 @@ the selected payload types are compatible.
 
 ## Failure Behavior and Edge Cases
 
-When an emit omits `value`, the bus fills in `value: undefined` on a new message object before
-delivery; the caller's object is not modified. An emit that already carries `value` (including an
-explicit `undefined`) passes the same object through unchanged.
+When an emit omits `value`, subscribers receive `value: undefined` and the caller's object is not
+modified. An emit that already carries `value` (including an explicit `undefined`) delivers that
+value.
 
 Subscriber callbacks must handle expected failures. If a callback throws, the exception escapes
 `EventBus.emit`, stops remaining delivery, and discards messages already queued behind the current
@@ -147,16 +147,14 @@ one. Use `Result.tryCatch` for fallible synchronous work. Asynchronous work is n
 `Task.Result` inside the subscriber and handle its outcome there.
 
 Forwarding a message back to a bus it already visited in the same emission throws an error naming
-the source bus and the message kind, because the same message object would otherwise circulate
-forever. This stops cycles like `A → B → A` on the first repeat. Bidirectional forwards whose `only`
-filters never overlap stay valid, and diamond fan-in remains valid because each path is checked
-separately. A subscriber that intentionally re-injects a message should emit a copy (`{ ...msg }`)
-or defer to a new emission; a new message object or a new emission starts a fresh cycle check.
+the source bus and the message kind. This stops cycles like `A → B → A` on the first repeat.
+Bidirectional forwards whose `only` filters never overlap stay valid, and diamond fan-in stays
+valid. A subscriber that intentionally re-injects a message should emit a copy (`{ ...msg }`) or
+defer to a new emission.
 
 Unsubscribing takes effect immediately: a subscriber removed before its turn does not receive the
 current message, while a callback already running finishes normally. A subscriber added during
-delivery misses the message in flight, but can receive a message already queued behind it, because
-the subscriber list is rebuilt when that delivery starts.
+delivery misses the message in flight but can receive a message already queued behind it.
 
 An optional step is skipped when a later expected event arrives. A trailing optional step has no
 later step to trigger the skip, so the sequence waits for it. In unordered `collect`, each completed

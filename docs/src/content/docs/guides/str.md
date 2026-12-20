@@ -114,9 +114,10 @@ and capture in `Maybe`. For example, `Str.split(/(,)|;/u)("a;b")` returns
 `Str.match` returns `None` when the pattern misses. On success, `matches[0]` is the first full
 match. Read numbered captures from `captures` starting at zero and named captures from the `groups`
 map. An unmatched declared group has value `None`. An unknown name is absent from the map. `index`
-holds the start offset and `indices` holds the ranges available with the `d` flag. The first range
-covers the full match. A global search returns all full matches, empty capture collections and
-`None` for both offset fields.
+holds the start offset and `indices` holds the ranges available with the `d` flag. `indices.full` is
+the full-match range, `indices.captures` is parallel to `captures`, and `indices.groups` holds
+named-group ranges. A global search returns all full matches, empty capture collections and `None`
+for both offset fields.
 
 `Str.lines("")` returns `[""]`, not an empty array; filtering with `Str.is.blank` removes the empty
 entry. `Str.words("   ")` returns `[]`. `Str.match` and `Str.test` clone a pattern that carries the

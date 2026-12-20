@@ -5,7 +5,12 @@
 		"moduleResolution": "bundler",
 		"allowImportingTsExtensions": true,
 		"jsx": "react-jsx",
-		"paths": { "@pplnd/core": ["./packages/core/src/index.ts"] },
+		"paths": {
+			"@pplnd/core": ["./packages/core/src/index.ts"],
+			"@pplnd/react": ["./packages/react/src/index.ts"],
+			"react": ["./packages/react/node_modules/@types/react/index.d.ts"],
+			"react/jsx-runtime": ["./packages/react/node_modules/@types/react/jsx-runtime.d.ts"]
+		},
 		"noEmit": true,
 		"strict": true,
 		"lib": ["ESNext", "DOM"],

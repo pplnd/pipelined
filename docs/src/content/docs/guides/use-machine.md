@@ -11,13 +11,18 @@ so the invalid combinations compile and ship.
 
 ## Core Behavior
 
-`useMachine` interprets a `Machine` for the component's lifetime: the current variant state with its
-guaranteed payload, and a stable typed `send`.
+`useMachine` interprets a `Machine` for the component's lifetime and returns `{ state, send }`: the
+current variant state with its guaranteed payload and a stable typed `send`.
 
 - The hook owns the actor: it is created in the mount effect and aborted on unmount — entry and exit
   hooks run per mount, and nothing survives the component.
-- `send` forwards the actor's canonical `{ kind, value }` event message shape; events sent before
-  the actor starts (a child effect racing the mount effect) are queued and processed in order.
+- `send` forwards the actor's canonical `{ kind, value }` event message shape and returns the
+  resulting state. Events sent before the actor starts (a child effect racing the mount effect) are
+  queued and processed in order. Callbacks must not throw: an exception from a transition, entry,
+  exit, cleanup, or subscriber callback propagates out of `send` while the actor stays running and
+  consistent.
+- A throwing initial entry or pre-mount queued event propagates out of the mount effect; the hook
+  does not swallow it.
 - The definition is frozen at mount: re-acquiring on definition identity churn would replay entry
   hooks, and a changed initial state is a remount concern — React's `key` prop.
 
@@ -65,6 +70,8 @@ function KioskScreen() {
 }
 ```
 
+Both snippets are compiled as `scripts/doc-fixtures/react-use-machine.tsx`.
+
 ### Handoff: Sharing the Machine Across Components
 
 A kiosk with several screens — item grid, payment terminal, receipt printer — all projecting the
@@ -73,12 +80,12 @@ with [`useActor`](/guides/use-actor/).
 
 ## Core Operations
 
-| Operation                               | What it does                  | Result                                         |
-| :-------------------------------------- | :---------------------------- | :--------------------------------------------- |
-| `useMachine(machine, { initial, id? })` | Interprets and owns an actor. | `{ state, send }`.                             |
-| `state`                                 | The current variant state.    | `Machine.match` in render; payload guaranteed. |
-| `send({ kind, value })`                 | Forwards to `actor.send`.     | Returns the next state.                        |
-| unmount                                 | Aborts the actor.             | Exit hooks run exactly once per mount.         |
+| Operation                               | What it does                  | Result                                                 |
+| :-------------------------------------- | :---------------------------- | :----------------------------------------------------- |
+| `useMachine(machine, { initial, id? })` | Interprets and owns an actor. | `{ state, send }`.                                     |
+| `state`                                 | The current variant state.    | `Machine.match` in render; payload guaranteed.         |
+| `send({ kind, value })`                 | Forwards to `actor.send`.     | Returns the resulting state; callbacks must not throw. |
+| unmount                                 | Aborts the actor.             | Exit hooks run exactly once per mount.                 |
 
 ### Inputs: the Actor Owns the Field State
 
@@ -101,9 +108,12 @@ expensive per-keystroke work, keep the transition cheap and put the expensive re
 ## Failure Behavior and Edge Cases
 
 Unhandled events return the current state unchanged — a `HALT` sent while `dispensing` is a no-op,
-not a crash. Events sent before the actor starts are queued and processed in order, which covers a
-child component firing an event in its own mount effect before the parent's effect runs.
-StrictMode's double mount pairs entry and exit hooks per lifecycle: the discarded first actor is
-aborted and its exit cleanup runs, so the surviving actor starts clean. Cross-machine event wiring
-is a module-scope concern — interpret with a `bus` in `Component.state.ts` per the
+not a crash. Callbacks must not throw: a throwing transition, entry, exit, cleanup, or subscriber
+callback stops the remaining callbacks for that event, leaves the actor consistent, and propagates
+the exception out of `send`. A throwing initial entry propagates out of the mount effect. Events
+sent before the actor starts are queued and processed in order, which covers a child component
+firing an event in its own mount effect before the parent's effect runs. StrictMode's double mount
+pairs entry and exit hooks per lifecycle: the discarded first actor is aborted and its exit cleanup
+runs, and its queued events are restored so the surviving actor starts clean. Cross-machine event
+wiring is a module-scope concern — interpret with a `bus` in `Component.state.ts` per the
 [Machine guide](/guides/machine/), not in the hook.

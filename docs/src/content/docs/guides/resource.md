@@ -228,13 +228,21 @@ acquisition waits for it to settle and for its rollback to finish before releasi
 acquiring into a disposed scope still settles with the resource's own result — the release simply
 runs immediately.
 
-Acquisition, work, and release must not throw or reject. `Deferred.from.Promise` never settles when
-its promise rejects, so a rejected work task stops the scope before cleanup and a rejected release
-stops the remaining releases. Either way the returned deferred stays pending. Wrap fallible work in
-`Task.Result.tryCatch` and `Task.tryCatch`.
+`use`'s `run` callback, `map`'s transform, and release callbacks must not throw. A synchronous throw
+from `run` skips release and leaves the caller unsettled. A synchronous throw from `map`'s transform
+rejects the containing promise, so the scope never reaches its releases.
 
-`map` runs its transform inside the acquisition. A transform that throws rejects the containing
-promise, so the scope never reaches its releases.
+A release callback that throws does not stall the scope. Every remaining finalizer still runs in
+reverse order, the queue keeps draining, and the thrown value is rethrown from a microtask so it
+surfaces as an uncaught exception. `scope.dispose()` still resolves, and `Resource.acquire` still
+settles with its own result. The same continuation rule covers a composite acquisition whose
+rollback hits a throwing release — the acquisition settles with its own error and every rollback
+finalizer runs — and a finalizer registered after disposal began.
+
+A rejecting deferred is still unobservable. `Deferred.from.Promise` never settles when its promise
+rejects, so a rejected work task stops the scope before cleanup and a rejected release task leaves
+the returned deferred pending. Wrap fallible work in `Task.Result.tryCatch` and `Task.tryCatch`, and
+handle expected release failures inside the release task.
 
 Acquisition is sequential: `combine` acquires left then right, and `all` acquires record keys in
 enumeration order. The signal passed to `use` is forwarded to acquisition, work, and release; a task

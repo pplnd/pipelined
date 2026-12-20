@@ -46,5 +46,5 @@ Do not edit the package version. Maintainers handle version bumps and releases.
 
 Open an issue with the command you ran, the output, and what you expected. A short reproduction is
 more useful than a complete application. The
-[Code of Conduct](https://github.com/pplnd/core/blob/main/CODE_OF_CONDUCT.md) explains the community
-expectations.
+[Code of Conduct](https://github.com/pplnd/pipelined/blob/main/CODE_OF_CONDUCT.md) explains the
+community expectations.

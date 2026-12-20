@@ -110,10 +110,10 @@ it, and bounding that is the job of `Task.Result.timeout` around the factory tas
 settles its own caller with the factory's error and frees the slot for the next one; the pool stays
 usable.
 
-Releasing a lease twice is a caller bug: the lease is opaque, and the pool does not guard against
-double release any more than `Resource` guards against double close. Releasing after `close()` is
-safe — the item is destroyed instead of returning to the idle set — and `close()` itself waits for
-every in-flight lease before it settles, so `await pool.close()` is the shutdown wait.
+Releasing a lease more than once is a no-op: the first release returns or destroys the item, and
+later calls settle without touching pool state. Releasing after `close()` is safe — the item is
+destroyed instead of returning to the idle set — and `close()` itself waits for every in-flight
+lease before it settles, so `await pool.close()` is the shutdown wait.
 
 `idleTimeout`, `maxLifetime`, and `acquireTimeout` share one normalization rule: negative values,
 `NaN`, and `-Infinity` clamp to zero, so the bound triggers as soon as it can — an item is evicted

@@ -19,7 +19,9 @@ the unsubscribe alone.
   default; custom `equality` as an opt-in). Projection requires structural sharing in the machine's
   payloads — a transition touching one slice must keep the others' references stable.
 - `send` is a stable pass-through to `actor.send`: dispatching to a shared actor is a message, not
-  ownership. The hook never aborts the actor.
+  ownership. It returns the resulting state. Callbacks must not throw: an exception from a
+  transition, lifecycle, cleanup, or subscriber callback propagates out of `send` while the actor
+  stays running and consistent. The hook never aborts the actor.
 
 Selectors are the value reads the render would perform anyway, hoisted to a typed boundary. Named
 projections live in `Component.state.ts` and are unit-testable without a renderer. Repeating the
@@ -50,6 +52,8 @@ function ItemList() {
 }
 ```
 
+The snippets are compiled as `scripts/doc-fixtures/react-use-actor.tsx`.
+
 ### Handoff: Cross-Domain Cart Updates
 
 The cart must also react to other domains — a payment failure clears it, a promotion service applies
@@ -58,12 +62,12 @@ a discount. That coordination is a declared event protocol on a shared
 
 ## Core Operations
 
-| Operation                             | What it does                   | Result                                         |
-| :------------------------------------ | :----------------------------- | :--------------------------------------------- |
-| `useActor(actor)`                     | Subscribes to the whole state. | Re-renders on every transition.                |
-| `useActor(actor, selector)`           | Projects a slice.              | Re-renders when the slice's reference changes. |
-| `useActor(actor, selector, equality)` | Value-semantic slices.         | Custom comparison for the skip.                |
-| `send({ kind, value })`               | Forwards to `actor.send`.      | Returns the next state.                        |
+| Operation                             | What it does                   | Result                                                 |
+| :------------------------------------ | :----------------------------- | :----------------------------------------------------- |
+| `useActor(actor)`                     | Subscribes to the whole state. | Re-renders on every transition.                        |
+| `useActor(actor, selector)`           | Projects a slice.              | Re-renders when the slice's reference changes.         |
+| `useActor(actor, selector, equality)` | Value-semantic slices.         | Custom comparison for the skip.                        |
+| `send({ kind, value })`               | Forwards to `actor.send`.      | Returns the resulting state; callbacks must not throw. |
 
 ### Wiring the Cart Into Other Domains
 
@@ -139,8 +143,11 @@ for per-component ownership.
 ## Failure Behavior and Edge Cases
 
 The hook never aborts the actor — unmounting every subscriber leaves the machine running for the
-next subscriber. Selector skips are reference comparisons: if a transition rebuilds a payload
-without structural sharing, every selector matches and nothing is skipped — fix the payload, not the
-selector. A subscribing parent re-renders its children regardless of their selectors; keep
-subscription hooks in leaves, or target the React Compiler, which memoizes automatically and covers
-the same gap. For machines owned per component, use [`useMachine`](/guides/use-machine/) instead.
+next subscriber. Callbacks must not throw: a throwing transition, entry, exit, cleanup, or
+subscriber callback stops the remaining callbacks for that event, leaves the actor consistent, and
+propagates the exception to the caller of `send`. Selector skips are reference comparisons: if a
+transition rebuilds a payload without structural sharing, every selector matches and nothing is
+skipped — fix the payload, not the selector. A subscribing parent re-renders its children regardless
+of their selectors; keep subscription hooks in leaves, or target the React Compiler, which memoizes
+automatically and covers the same gap. For machines owned per component, use
+[`useMachine`](/guides/use-machine/) instead.

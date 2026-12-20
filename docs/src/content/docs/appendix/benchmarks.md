@@ -81,7 +81,7 @@ milliseconds against 1.97 milliseconds for a `for...of Object.entries` loop, and
 
 The value-only combinators show the cost of the second array. `Rec.map` takes 2.08 milliseconds when
 the loop reads values through the keys array; a separate `Object.values` pass raises it to 3.43.
-`Rec.filter` takes 1.36 milliseconds against 2.75. `Rec.groupBy` uses an `Array.isArray` group
+`Rec.filter` takes 1.36 milliseconds against 2.75. `Arr.groupBy` uses an `Array.isArray` group
 discriminator in place of an `Object.hasOwn` check per item, which brings its 10,000-item run to 225
 microseconds against 360.
 
@@ -139,9 +139,10 @@ The regression check is `pnpm bench:ci`. It runs `scripts/bench-gate.ts`, which 
 repaired paths against their documented loop, asserts both sides return equal results, and compares
 the current/reference ratio with the budgets in `benchmarks/baseline.json`. The gate covers
 `Arr.reduce`, `Arr.NonEmpty.reduce`, `Arr.reverse`, `Arr.filter`, `Arr.filterMap`, `Arr.partition`,
-`Arr.partitionMap`, `Arr.takeWhile`, `Arr.intersperse`, `Rec.map`, `Rec.filter`, `Rec.mapWithKey`,
-`Rec.filterMap`, `Rec.groupBy`, `Rec.mergeWith`, `Dict.reduce`, `Dict.from.record`, `Dict.entries`,
-`Str.words`, and `Num.format`. It takes a few seconds and runs in the verification workflow.
+`Arr.partitionMap`, `Arr.takeWhile`, `Arr.intersperse`, `Arr.groupBy`, `Rec.map`, `Rec.filter`,
+`Rec.mapWithKey`, `Rec.filterMap`, `Rec.mergeWith`, `Dict.reduce`, `Dict.from.record`,
+`Dict.entries`, `Str.words`, and `Num.format`. It takes a few seconds and runs in the verification
+workflow.
 
 ```sh
 pnpm bench:ci            # ratio gate, exits non-zero on a regression

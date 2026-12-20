@@ -137,10 +137,10 @@ widening the graph to accept it. An inline discriminated-union literal widens it
 unless it carries `as const` or arrives through an annotated variable, so write
 `Graph.run({ kind: "id", id: 1 } as const)(graph)` when the input is a union of object shapes. A
 record assembled at runtime keeps the contract when it is typed
-`Record<string, Graph.AnyNode<ReportInput>>`. Such a record types every dependency output as
-`unknown` and widens the graph's error channel to `unknown`, so a node callback narrows a value
-before using it. A record typed as plain `Graph.AnyNode` erases the input contract, and `Graph.make`
-rejects it.
+`Record<string, Graph.Node<string, unknown, unknown, ReportInput>>`. Such a record types every alias
+optional in `deps` and types dependency outputs as `unknown`, so a node callback narrows a value
+before using it. A plain string-indexed node record with no input contract is rejected by
+`Graph.make`.
 
 `concurrency` limits how many nodes run at once and defaults to unbounded. A nonpositive or
 non-integer value clamps to 1. Apply `Task.Result.retry(policy)` or
@@ -152,9 +152,9 @@ it needs retries or a deadline; the signal supplied to that task includes graph 
 One node that accepts either an email or an ID can run with either input. If the dependency itself
 is chosen at runtime, the input must work for every possible choice. Narrow the selection first if
 each node needs a different input. If alternative dependency maps have different keys, the result
-still includes errors from every possible dependency. A dependency record typed as an open
-`Record<string, Graph.AnyNode>` types every alias optional in `deps`, because the dictionary does
-not promise which names are present; declared aliases stay required.
+still includes errors from every possible dependency. A dependency record with a string index
+signature types every alias optional in `deps`, because the dictionary does not promise which names
+are present; declared aliases stay required.
 
 A node error settles the graph with that error. Dependents that have not started are skipped, and
 active nodes receive an aborted signal but must honour it to stop. When the target succeeds, any
@@ -167,8 +167,8 @@ node starts. A caller abort also aborts the signal passed to each node.
 `Graph.node` throws a `TypeError` for an empty id or a missing run callback. `Graph.make` throws for
 duplicate ids among reachable nodes. Dependencies cannot form a cycle: a node reads its dependency
 record when it is created, so a later change to that record does not reach the node. Node callbacks
-and the tasks they return must not throw or reject; a rejected node task leaves the run pending
-because the scheduler never observes a settlement. Wrap fallible work in `Task.Result.tryCatch`.
+and the tasks they return must not throw or reject; a rejected node task leaves the run pending.
+Wrap fallible work in `Task.Result.tryCatch`.
 
 A graph with no input is run as `Graph.run()(graph)`. When that graph also needs run options, pass
 `undefined` in the input position: `Graph.run(undefined, { signal })(graph)`.

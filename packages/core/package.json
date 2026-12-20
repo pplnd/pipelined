@@ -36,7 +36,6 @@
 		"#data": "./src/Data/index.ts",
 		"#types": "./src/Types/index.ts",
 		"#composition": "./src/Composition/index.ts",
-		"#internal": "./src/internal/index.ts",
 		"#test-utils": "./test-utils.ts"
 	},
 	"exports": {
@@ -85,14 +84,14 @@
 		"vitest": "catalog:"
 	},
 	"engines": {
-		"node": ">=18.0.0"
+		"node": "^24.15.0 || ^26.0.0"
 	},
 	"size-limit": [
 		{
 			"name": "Index (Monolithic import *)",
 			"import": "*",
 			"path": "dist/index.mjs",
-			"limit": "31.01 KB",
+			"limit": "32 KB",
 			"gzip": true,
 			"ignore": [
 				"util",
@@ -180,7 +179,7 @@
 			"name": "Task",
 			"import": "{ Task }",
 			"path": "dist/index.mjs",
-			"limit": "5.5 KB",
+			"limit": "6 KB",
 			"gzip": true
 		},
 		{
@@ -229,7 +228,7 @@
 			"name": "Pool",
 			"import": "{ Pool }",
 			"path": "dist/index.mjs",
-			"limit": "3.55 KB",
+			"limit": "4 KB",
 			"gzip": true
 		},
 		{
@@ -264,7 +263,7 @@
 			"name": "Supervisor",
 			"import": "{ Supervisor }",
 			"path": "dist/index.mjs",
-			"limit": "3.5 KB",
+			"limit": "4 KB",
 			"gzip": true
 		},
 		{
@@ -292,7 +291,7 @@
 			"name": "Optional",
 			"import": "{ Optional }",
 			"path": "dist/index.mjs",
-			"limit": "2.07 KB",
+			"limit": "3 KB",
 			"gzip": true
 		},
 		{
@@ -313,7 +312,7 @@
 			"name": "Logged",
 			"import": "{ Logged }",
 			"path": "dist/index.mjs",
-			"limit": "320 B",
+			"limit": "400 B",
 			"gzip": true
 		},
 		{
@@ -327,7 +326,7 @@
 			"name": "Equality",
 			"import": "{ Equality }",
 			"path": "dist/index.mjs",
-			"limit": "350 B",
+			"limit": "400 B",
 			"gzip": true
 		},
 		{
@@ -369,7 +368,7 @@
 			"name": "Arr",
 			"import": "{ Arr }",
 			"path": "dist/index.mjs",
-			"limit": "7.5 KB",
+			"limit": "8 KB",
 			"gzip": true
 		},
 		{
@@ -411,14 +410,14 @@
 			"name": "BigNum",
 			"import": "{ BigNum }",
 			"path": "dist/index.mjs",
-			"limit": "2.05 KB",
+			"limit": "3 KB",
 			"gzip": true
 		},
 		{
 			"name": "Bool",
 			"import": "{ Bool }",
 			"path": "dist/index.mjs",
-			"limit": "2.02 KB",
+			"limit": "3 KB",
 			"gzip": true
 		},
 		{

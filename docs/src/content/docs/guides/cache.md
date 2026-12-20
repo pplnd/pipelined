@@ -209,7 +209,10 @@ an application error. To abandon a lookup, stop awaiting its deferred; the load 
 everyone else. [Aborted](/guides/aborted/) covers the engines that do propagate cancellation.
 
 The load must not throw and its deferred must not reject. A synchronous throw from `load(key)` is a
-contract violation; it propagates to the caller and leaves no half-registered load behind.
+contract violation; it propagates to the caller and releases the reservation so the key is not left
+with a pending flight, and nothing is stored. A stale-while-revalidate refresh behaves the same way
+and leaves the stale value in place. A deferred rejection is not observable through `Deferred` and
+leaves the flight pending.
 
 `invalidate` and `clear` detach running loads. A load that settles afterwards still settles the
 callers already attached to it, but it does not write to the store.

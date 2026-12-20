@@ -115,15 +115,12 @@ pipe(["slow", "retry"], Combinable.combineAll(Combinable.string)); // "slowretry
 Combinable.string.combine("retry")("slow"); // "slowretry"
 ```
 
-`combineAll` never calls `combine` for an empty array. The built-in `array` and `struct` rules
-return a fresh empty value there, so the result is mutable exactly like a non-empty fold result;
-their shared `empty` value stays frozen, so mutating it throws instead of corrupting later folds. A
-custom combinable returns its own `empty` value for an empty fold, and a custom field combinable
-whose `empty` is mutable is still shared by reference.
+`combineAll` never calls `combine` for an empty array. For the built-in `array` and `struct` rules,
+an empty fold returns a fresh mutable value that does not affect later folds. A custom rule returns
+its own `empty` value for an empty fold, and that value stays shared by reference.
 
-`struct` captures its rule keys when it is built and writes only those keys into the result. Fields
-on an input that the rule does not list are absent from the combined record; the rule does not start
-from the first item.
+`struct` writes only the keys its rule declares into the result. Fields on an input that the rule
+does not list are absent from the combined record; the rule does not start from the first item.
 
 `maybe` treats `None` on either side as the identity, so `None` combined with `None` returns `None`.
 Two `Some` values combine the inner values and wrap the result in `Some`.

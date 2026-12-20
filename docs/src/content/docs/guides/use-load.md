@@ -54,6 +54,8 @@ function OriginalViewer({ photoId }: { photoId: string }) {
 }
 ```
 
+The snippet is compiled as `scripts/doc-fixtures/react-use-load.tsx`.
+
 ### Handoff: When Loading Needs a Strategy
 
 Scroll-fast races are gone, but a search box needs debouncing and a save button needs queueing.

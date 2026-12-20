@@ -6,8 +6,8 @@ local project, it can also compile a snippet using that project's installed pack
 
 ## Connect a client
 
-Use Node.js 22.18 or later in the 22.x series, or Node.js 24.11 or later. The client starts the
-server with `npx` when it connects.
+Use Node.js 24.15 or later in the 24.x series, or Node.js 26.x. The client starts the server with
+`npx` when it connects.
 
 | Client             | Command                                                      |
 | ------------------ | ------------------------------------------------------------ |

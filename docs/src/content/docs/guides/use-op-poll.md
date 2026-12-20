@@ -39,6 +39,8 @@ function FleetPanel({ fleetId }: { fleetId: string }) {
 }
 ```
 
+The snippet is compiled as `scripts/doc-fixtures/react-use-op-poll.tsx`.
+
 ### Handoff: When the Polled Endpoint Starts Failing
 
 A flaky upstream turns a fifteen-second poll into a fifteen-second error generator. Configure the

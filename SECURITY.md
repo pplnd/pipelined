@@ -6,8 +6,8 @@ Only the latest minor release branch receives security updates and vulnerability
 
 | Version | Supported |
 | :------ | :-------- |
-| 0.98.x  | Yes       |
-| < 0.98  | No        |
+| 1.x     | Yes       |
+| < 1.0   | No        |
 
 ---
 
@@ -19,7 +19,7 @@ vulnerability, report it responsibly through private channels.
 ### Coordinated Disclosure Procedure
 
 1. **Submit via GitHub Private Vulnerability Reporting (PVR)**: Navigate to the
-   [Security Advisories](https://github.com/pplnd/core/security/advisories/new) tab of this
+   [Security Advisories](https://github.com/pplnd/pipelined/security/advisories/new) tab of this
    repository and open a draft advisory with details of the issue.
 
 2. **Required Details**:

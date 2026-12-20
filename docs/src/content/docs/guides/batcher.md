@@ -105,7 +105,7 @@ wraps the same bulk task, so a failing batch counts against the source and a blo
 without querying it.
 
 ```ts
-import { Batcher, CircuitBreaker, Duration, Task } from "@pplnd/core";
+import { Aborted, Batcher, CircuitBreaker, Duration, Task } from "@pplnd/core";
 
 const catalogBreaker = CircuitBreaker.make<string>({
   failureThreshold: 3,
@@ -114,7 +114,7 @@ const catalogBreaker = CircuitBreaker.make<string>({
 
 const guardedCatalog = (
   ids: readonly string[],
-): Task.Result<string | CircuitBreaker.OpenError<string>, ReadonlyMap<string, Item>> =>
+): Task.Result<string | CircuitBreaker.OpenError<string> | Aborted, ReadonlyMap<string, Item>> =>
   (signal) => catalogBreaker.run(readCatalog(ids), { signal });
 
 const guardedItems = Batcher.make(guardedCatalog);
@@ -169,7 +169,10 @@ placeholder and `BatcherErr` to report a failed source; `loadMany` preserves inp
 positions that requested the same key.
 
 The bulk load factory and its task must not throw or reject. Represent expected failures with
-`Task.Result`, because a rejection leaves every caller in that batch without a settled outcome.
+`Task.Result`. A synchronous throw propagates to the caller that triggered the dispatch, leaves that
+chunk's callers unsettled, and leaves the batcher usable for later lookups. A task deferred that
+rejects is also a contract violation: a rejection is not observable through `Deferred`, so the
+chunk's callers never settle.
 
 Aborting a caller settles that caller with `BatcherErr` carrying an [`Aborted`](/guides/aborted/)
 value whose `reason` is the signal's reason. Other callers keep sharing the batch. If every caller

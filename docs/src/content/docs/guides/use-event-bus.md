@@ -53,6 +53,8 @@ function MapWidget() {
 }
 ```
 
+The snippet is compiled as `scripts/doc-fixtures/react-use-event-bus.tsx`.
+
 ### Handoff: When an Event Should Change Machine State
 
 Highlighting a row is local state; a bus event that must *transition* a machine — session expired,

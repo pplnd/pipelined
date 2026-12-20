@@ -14,12 +14,17 @@ checks scatter across the component.
 and the next state each handler returns.
 
 - A handler returns the next state; an event without a handler leaves the current state unchanged.
+  `Machine.transition` returns the next state directly. A throwing handler propagates to the caller
+  and leaves the state unchanged.
 - `Machine.interpret` creates an actor that runs entry effects when a state is entered and aborts
-  the previous entry's signal when the state changes.
+  the previous entry's signal when the state changes. A throwing initial entry stops the actor,
+  clears its queue, runs its exit path, and disposes its bus subscription before rethrowing.
 - A state change also runs the previous entry's cleanup, then its exit hook, notifies subscribers,
-  and enters the new state.
-- `send` queues re-entrant events and processes them in order; `abort` stops the actor and runs the
-  active cleanup.
+  and enters the new state. Callbacks must not throw: a throwing callback stops the remaining
+  callbacks for that event, leaves the actor consistent, and propagates to the caller.
+- `send` returns the resulting state, queues re-entrant events and processes them in order; `abort`
+  stops the actor and runs the active cleanup, completing teardown before propagating a throwing
+  cleanup or exit hook.
 
 Reach for `Machine` when handling an event depends on the state the actor is in. A plain
 [`EventBus`](/guides/event-bus/) broadcasts messages without state, so every subscriber sees every
@@ -110,7 +115,9 @@ actor.abort();
 The actor's guarded `send` prevents an old entry from updating the new state even if the underlying
 work ignores its signal. Events accepted by an entry stay queued and are processed in order; the
 state at each event's turn decides the transition. To use a machine as a reducer without entry or
-exit effects, call `Machine.transition` or `Machine.to.reducer` instead.
+exit effects, call `Machine.transition` or `Machine.to.reducer` instead. `send` returns the
+resulting state; callbacks must not throw, and an exception propagates to the caller while the actor
+stays consistent.
 
 ### Feeding the Actor from a Bus
 
@@ -150,24 +157,26 @@ sequence matching.
 
 ### Transitioning and Running
 
-| Signature                             | What it does                                        | Behavior                                    |
-| :------------------------------------ | :-------------------------------------------------- | :------------------------------------------ |
-| `Machine.transition(machine, event)`  | Computes the next state from a supplied state.      | Does not run entry or exit effects.         |
-| `Machine.to.reducer(machine)`         | Creates a `(state, event) => state` reducer.        | Pass the initial state to `useReducer`.     |
-| `Machine.interpret(machine, options)` | Starts a stateful actor and runs the initial entry. | Options include `initial`, `id`, and `bus`. |
-| `actor.send(event)` / `getState()`    | Sends an event / reads the current state.           | Re-entrant sends are queued.                |
-| `actor.subscribe(fn)`                 | Observes state changes.                             | Returns an unsubscribe function.            |
-| `actor.abort()` / `isRunning()`       | Stops the actor / checks whether it is running.     | Abort runs active cleanup and exit.         |
+| Signature                             | What it does                                        | Behavior                                                                                |
+| :------------------------------------ | :-------------------------------------------------- | :-------------------------------------------------------------------------------------- |
+| `Machine.transition(machine, event)`  | Computes the next state from a supplied state.      | Returns the next state; no lifecycle effects.                                           |
+| `Machine.to.reducer(machine)`         | Creates a `(state, event) => state` reducer.        | Returns the next state; a throwing handler propagates.                                  |
+| `Machine.interpret(machine, options)` | Starts a stateful actor and runs the initial entry. | Returns the actor; options include `initial`, `id`, `bus`.                              |
+| `actor.send(event)` / `getState()`    | Sends an event / reads the current state.           | Returns the resulting state; re-entrant sends queue.                                    |
+| `actor.subscribe(fn)`                 | Observes state changes.                             | Returns an unsubscribe function; a throwing listener propagates to the sender.          |
+| `actor.abort()` / `isRunning()`       | Stops the actor / checks whether it is running.     | Runs active cleanup and exit; teardown completes before a throwing callback propagates. |
 
 `Machine.State<Kind, Data, AllowedTargets>` restricts which state kinds a transition handler may
 return; returning the current state is always allowed. `Machine.is` is curried:
 `Machine.is("uploading")(state)`. Both `Machine.match` forms infer payloads and the union of branch
 results. The curried form reads its state type from the value it is piped with; called standalone it
-needs explicit `<States, R>` type arguments because no state value is present.
+needs explicit `<States, R>` type arguments because no state value is present. `Machine.match`
+handlers propagate exceptions; an eliminator has no error channel.
 
 `Machine.transition(machine, event)(state)` is data-last. `Machine.to.reducer` is uncurried and fits
-`useReducer` directly. `Machine.interpret` runs the initial entry immediately, so an entry effect
-that fetches starts before the first `send`.
+`useReducer` directly; a throwing handler propagates and leaves the state unchanged.
+`Machine.interpret` runs the initial entry immediately, so an entry effect that fetches starts
+before the first `send`. A throwing initial entry rethrows and leaves no actor behind.
 
 ### Composing Machines From Blocks
 
@@ -204,23 +213,44 @@ const kiosk = pipe(baseMachine, withPayment, withCheckout);
 
 An unhandled event returns the same state, and the actor uses object identity to detect a change:
 returning the original object skips lifecycle hooks and subscribers, while a new object triggers
-them even when its `kind` is unchanged. A synchronous exception from a transition handler, entry or
-exit hook, cleanup disposer, or listener propagates immediately at the callback that threw; the
-actor does not catch it or finish the remaining steps. `Machine.transition` behaves the same way.
+them even when its `kind` is unchanged. Callbacks must not throw: an exception from a transition
+handler, listener, entry or exit hook, or cleanup disposer stops the remaining callbacks for that
+event, leaves the actor consistent, and propagates to the caller of `transition`, `send`,
+`interpret`, `abort`, or the entry-context `send`.
 
-Callbacks must handle expected failures themselves. Use `Result` for synchronous work and
-`Task.Result` for asynchronous work. Handle rejected promises inside an async entry effect, as in
-the upload example: the actor does not observe a promise returned from an entry, and a rejection is
-unhandled. `subscribe` reports subsequent changes only; read `getState()` for the initial state.
+- A throwing transition handler propagates with the state unchanged. The event is consumed, the
+  current drain stops, and later queued events stay queued for the next `send`. `Machine.to.reducer`
+  propagates the exception as well.
+- A throwing cleanup disposer or exit hook finishes the exit bookkeeping (controller aborted,
+  `stateEntered` false, references cleared), skips the remaining exit callbacks, advances
+  `currentState` to the next state without running listeners or its entry effect, and stops the
+  drain.
+- A throwing listener stops delivery to the remaining listeners, skips the new state's entry effect,
+  and keeps `currentState` at the new state with no controller.
+- A throwing entry hook keeps `currentState` at the new state with its controller and no disposer;
+  the next transition still runs that state's exit path.
+- In every case the actor stays running and consistent, and nothing runs after the first throw. A
+  later `send` processes the remaining queue.
 
-After `actor.abort()`, later events are ignored, the active cleanup and exit hook run, and
-`getState()` keeps the last state. Aborting is local to the actor and returns no result; it does not
-produce the shared [`Aborted`](/guides/aborted/) outcome used by engines that settle one. `send`
-called from a transition, an entry or exit effect, or a subscriber while another event is processing
-queues the event and returns the current state immediately; the queued event is processed after the
-current one finishes.
+`Machine.match` handlers still propagate exceptions; an eliminator has no error channel. Callbacks
+must handle expected failures themselves. Use `Result` for synchronous work and `Task.Result` for
+asynchronous work. Handle rejected promises inside an async entry effect, as in the upload example:
+the actor does not observe a promise returned from an entry, and a rejection is unhandled.
+`subscribe` reports subsequent changes only; read `getState()` for the initial state.
+
+`actor.abort()` stops the actor and runs the active cleanup and exit hook. A throwing cleanup
+disposer or exit hook still finishes the remaining teardown (`isRunning` false, queue cleared, bus
+disposed) before the exception propagates. After abort, later events are ignored and `getState()`
+keeps the last state. Aborting is local to the actor; it does not produce the shared
+[`Aborted`](/guides/aborted/) outcome used by engines that settle one. `send` called from a
+transition, an entry or exit effect, or a subscriber while another event is processing queues the
+event and returns the current state immediately; the queued event is processed after the current one
+finishes. A guarded `send` from an entry that has already been left or aborted is ignored and
+returns `void`.
 
 The optional `bus` must share at least one event kind with the machine, and the shared payloads must
 be compatible; that requirement is checked by the compiler. Kinds the machine does not declare are
-delivered to `send` and leave the state unchanged. If the initial entry throws, the actor does not
-start, its bus subscription is removed, and the error is rethrown.
+delivered to `send` and leave the state unchanged. A bus-delivered event has no caller to settle, so
+an exception from its callback escapes `EventBus.emit` as documented by
+[`EventBus`](/guides/event-bus/). If the initial entry throws, `Machine.interpret` rethrows, the
+actor does not start, its queue is cleared, its exit path runs, and its bus subscription is removed.

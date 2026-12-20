@@ -9,12 +9,10 @@ plain, makes tree-shaking predictable, and gives editors one namespace to autoco
 ## Anatomy
 
 ```ts
-import { WithError, WithKind, WithValue } from "#internal";
-
 export type Foo<E, A> = Foo.Bar<A> | Foo.Baz<E>;
 export namespace Foo {
-  export type Bar<A> = WithKind<"Bar"> & WithValue<A>;
-  export type Baz<E> = WithKind<"Baz"> & WithError<E>;
+  export type Bar<A> = { readonly kind: "Bar" } & { readonly value: A };
+  export type Baz<E> = { readonly kind: "Baz" } & { readonly error: E };
 }
 
 export const Foo = {
@@ -28,8 +26,10 @@ export const Foo = {
 };
 ```
 
-Import `WithKind`, `WithValue`, and `WithError` from `#internal`. Do not inline the helpers. Do not
-add a class, `instanceof`, or an `of` constructor.
+There is no `#internal` import alias. Public signatures spell their shapes out inline, such as
+`{ readonly kind: "Bar" } & { readonly value: A }`. No internal type-alias name may appear in
+published declarations except the handler-return normalisation family and `Rec`'s diagnostic
+markers. Do not add a class, `instanceof`, or an `of` constructor.
 
 ## Naming
 

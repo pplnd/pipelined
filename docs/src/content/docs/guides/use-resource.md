@@ -56,6 +56,8 @@ function ReceptionTerminal() {
 }
 ```
 
+The snippet is compiled as `scripts/doc-fixtures/react-use-resource.tsx`.
+
 ### Handoff: Loading Data Through the Held Session
 
 The pairing succeeded; the labels themselves load through the session and change with the day's

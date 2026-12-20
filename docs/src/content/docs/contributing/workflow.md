@@ -10,19 +10,20 @@ the code expectations.
 ## Set up
 
 Development uses the Node and pnpm versions pinned in
-[mise.toml](https://github.com/pplnd/core/blob/main/mise.toml); `mise install` picks them up. The
-published package supports Node 18+; the `engines.node` field describes consumers, not the
-development toolchain.
+[mise.toml](https://github.com/pplnd/pipelined/blob/main/mise.toml); `mise install` picks them up.
+`@pplnd/core`, `@pplnd/react`, and `@pplnd/mcp` support Node.js 24.15 or later and Node.js 26.x (the
+current and previous LTS lines); odd-numbered Node releases are not supported. CI runs the suite on
+the declared floor (Node.js 24.15.0) and on the pinned toolchain (Node.js 26.15.0).
 
 ```sh
-git clone https://github.com/pplnd/core.git
-cd core
+git clone https://github.com/pplnd/pipelined.git
+cd pipelined
 mise install
 pnpm install
 ```
 
 If you do not use [mise](https://mise.jdx.dev/), install the same Node and pnpm versions yourself —
-[mise.toml](https://github.com/pplnd/core/blob/main/mise.toml) is the source of truth. The root
+[mise.toml](https://github.com/pplnd/pipelined/blob/main/mise.toml) is the source of truth. The root
 workspace includes the documentation site; `pnpm install` installs both.
 
 ## The loop
@@ -79,11 +80,11 @@ suite, because guide snippets compile against `src` and the API reference is gen
 
 ## CI
 
-| Job                        | What it runs                                                                          |
-| :------------------------- | :------------------------------------------------------------------------------------ |
-| DCO Sign-off               | Verifies the `Signed-off-by` trailer on every commit in a pull request.               |
-| Code Verification          | `pnpm check`, `pnpm build`, and `pnpm test:coverage`.                                 |
-| Documentation Verification | `pnpm check:docs`: formatting, bundle metadata, links, snippets, and the Astro build. |
+| Job                        | What it runs                                                                                               |
+| :------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| DCO Sign-off               | Verifies the `Signed-off-by` trailer on every commit in a pull request.                                    |
+| Code Verification          | `pnpm check`, `pnpm build`, and `pnpm test:coverage` on Node.js 26.15.0; runtime suite on Node.js 24.15.0. |
+| Documentation Verification | `pnpm check:docs`: formatting, bundle metadata, links, snippets, and the Astro build.                      |
 
 If a check fails, reproduce it with the matching local command before pushing again.
 

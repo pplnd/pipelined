@@ -21,9 +21,11 @@ observe a run or decide what happens when runs overlap.
 pnpm add @pplnd/core
 ```
 
-Use TypeScript 6.0 or later with `strict` enabled. Core runs on Node.js 18 and later and has no
-runtime dependencies. See the [installation guide](https://pplnd.dev/basics/installation/) for
-browser, Bun, and Deno support.
+Use TypeScript 6.0 or later with `strict` enabled. `@pplnd/core`, `@pplnd/react`, and `@pplnd/mcp`
+support Node.js 24.15 or later and Node.js 26.x (the current and previous LTS lines); odd-numbered
+Node releases are not supported. CI runs the suite on the declared floor (Node.js 24.15.0) and on
+the pinned toolchain (Node.js 26.15.0). Core has no runtime dependencies. See the
+[installation guide](https://pplnd.dev/basics/installation/) for browser, Bun, and Deno support.
 
 ## Parse JSON with a typed error
 

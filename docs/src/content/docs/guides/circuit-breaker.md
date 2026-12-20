@@ -160,7 +160,11 @@ zero. `state()` can report `HalfOpen` after the cooldown even before a call star
 
 `reset()` closes the circuit and clears its failure history. It does not cancel an in-flight probe:
 the original caller receives that task's result, but the old probe cannot change the breaker's state
-after reset. To request cancellation, pass a signal to `run` and abort its controller.
+after reset. To request cancellation, pass a signal to `run` and abort its controller. While the
+breaker is `Open` with cooldown remaining or a `HalfOpen` probe is in flight, an already-aborted
+signal settles with `Aborted` without touching the breaker. On the paths that start a task, the
+signal is passed to the task, which must cooperate to observe an abort that arrives after it
+started.
 
 Protected tasks must not throw or reject. Use `Task.Result.tryCatch` to map expected failures before
 passing a task to the breaker. The breaker forwards the signal to the task and waits for its result;
