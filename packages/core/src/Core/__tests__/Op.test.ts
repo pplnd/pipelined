@@ -1,6 +1,7 @@
 import { constFalseBool, constTruthyBool } from "#test-utils";
 import { expect, test, vi } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
+import { MAX_TIMER_MS } from "../../internal/timers.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
@@ -4269,6 +4270,38 @@ test("restartable: cancellation inside the factory leaves no deadline behind", a
 		await vi.advanceTimersByTimeAsync(20);
 
 		expect(timeout).not.toHaveBeenCalled();
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test("interpret: infinite timeout arms no deadline and settles with the operation outcome", async () => {
+	vi.useFakeTimers();
+	try {
+		const onTimeout = vi.fn<() => string>(() => "timed out");
+		const op = Op.make((input: number): Task.Result<string, number> => (signal?: AbortSignal) =>
+			Deferred.from.Promise(new Promise<Result<string, number>>((resolve) => {
+				const timer = setTimeout(() => resolve(Result.make.ok(input)), MAX_TIMER_MS + 10);
+				signal?.addEventListener("abort", () => {
+					clearTimeout(timer);
+					resolve(Result.make.err("aborted"));
+				}, { once: true });
+			}))
+		);
+		const manager = Op.interpret(op, {
+			strategy: "once",
+			timeout: TimeoutPolicy.after({ duration: Duration.milliseconds(Number.POSITIVE_INFINITY), onTimeout }),
+		});
+
+		const outcome = manager.run(42);
+
+		expect(vi.getTimerCount()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(MAX_TIMER_MS + 20);
+
+		await expect(outcome).resolves.toStrictEqual(Op.Outcome.make.ok(42));
+		expect(onTimeout).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
 	} finally {
 		vi.useRealTimers();
 	}

@@ -3,36 +3,12 @@
 // =============================================================================
 import { Maybe } from "../Core/Maybe.ts";
 import type { Predicate } from "../Core/Predicate.ts";
-import { type NonEmpty as InternalNonEmpty, type NonEmptyArr } from "../internal/InternalTypes";
 import type { Brand } from "../Types/Brand.ts";
 import type { Rec } from "./Rec.ts";
 
 // =============================================================================
 // Types
 // =============================================================================
-/**
- * A branded type representing a key-value dictionary with at least one entry.
- */
-type NonEmptyMap<K, V> = Brand<InternalNonEmpty<"Dict">, ReadonlyMap<K, V>>;
-
-type MapKey<M> = M extends ReadonlyMap<infer K, any> ? K : never;
-type MapValue<M> = M extends ReadonlyMap<any, infer V> ? V : never;
-type RecordKeyOf<R> = R extends unknown ? Extract<keyof R, string | number> : never;
-type RecordValueOf<R> = R extends unknown ? R[Extract<keyof R, string | number>] : never;
-type UpsertValue<M> = M extends ReadonlyMap<unknown, infer V> ? V : never;
-type UpsertGuard<M extends ReadonlyMap<unknown, unknown>, V> = [UpsertValue<M>] extends [V] ? unknown : never;
-// When no dictionary is known at build time, the operation stays generic over any matching map.
-// A dictionary supplied by the pipeline lets the loader infer the input type through the context.
-type UpsertGenericOperation<K, V, B> = <N extends ReadonlyMap<unknown, V>>(
-	dict: N,
-) => ReadonlyMap<MapKey<N> | K, MapValue<N> | B>;
-type UpsertOverloadOperation<K, M extends ReadonlyMap<unknown, unknown>, V, B> = {
-	<N extends ReadonlyMap<unknown, V>>(dict: N): ReadonlyMap<MapKey<N> | K, MapValue<N> | B>;
-	(dict: M & UpsertGuard<M, V>): ReadonlyMap<MapKey<M> | K, MapValue<M> | B>;
-};
-type UpsertOperation<K, M extends ReadonlyMap<unknown, unknown>, V, B> = [M] extends [never]
-	? UpsertGenericOperation<K, V, B>
-	: UpsertOverloadOperation<K, M, V, B>;
 
 // =============================================================================
 // Private Helpers & Combinator Implementations
@@ -42,7 +18,7 @@ const DictIs = {
 	/**
 	 * Returns `true` when the dictionary contains zero entries.
 	 *
-	 * @see {@link nonEmpty} for checking if a dictionary contains entries.
+	 * @see {@link Dict | Dict.is.nonEmpty} for checking if a dictionary contains entries.
 	 *
 	 * @example
 	 * ```ts
@@ -55,7 +31,7 @@ const DictIs = {
 	/**
 	 * Returns `true` when the dictionary contains at least one entry.
 	 *
-	 * @see {@link empty} for checking if a dictionary is empty.
+	 * @see {@link Dict | Dict.is.empty} for checking if a dictionary is empty.
 	 *
 	 * @example
 	 * ```ts
@@ -63,7 +39,7 @@ const DictIs = {
 	 * Dict.is.nonEmpty(new Map()); // false
 	 * ```
 	 */
-	nonEmpty: <K, V>(dict: ReadonlyMap<K, V>): dict is NonEmptyMap<K, V> => dict.size > 0,
+	nonEmpty: <K, V>(dict: ReadonlyMap<K, V>): dict is Brand<"NonEmptyDict", ReadonlyMap<K, V>> => dict.size > 0,
 };
 
 /**
@@ -107,12 +83,23 @@ const DictFrom = {
 	 * Dict.from.record({ a: 1, b: 2 }); // ReadonlyMap { "a" => 1, "b" => 2 }
 	 * ```
 	 */
-	record: <R extends object>(record: R): ReadonlyMap<`${RecordKeyOf<R>}`, RecordValueOf<R>> => {
-		const recordKeys = Object.keys(record) as (`${RecordKeyOf<R>}`)[];
-		const result = new globalThis.Map<`${RecordKeyOf<R>}`, RecordValueOf<R>>();
+	record: <R extends object>(
+		record: R,
+	): ReadonlyMap<
+		`${R extends unknown ? Extract<keyof R, string | number> : never}`,
+		R extends unknown ? R[Extract<keyof R, string | number>] : never
+	> => {
+		const recordKeys = Object.keys(record) as (`${R extends unknown ? Extract<keyof R, string | number> : never}`)[];
+		const result = new globalThis.Map<
+			`${R extends unknown ? Extract<keyof R, string | number> : never}`,
+			R extends unknown ? R[Extract<keyof R, string | number>] : never
+		>();
 		for (let i = 0; i < recordKeys.length; i++) {
 			const key = recordKeys[i];
-			result.set(key, (record as Readonly<Record<string, RecordValueOf<R>>>)[key]);
+			result.set(
+				key,
+				(record as Readonly<Record<string, R extends unknown ? R[Extract<keyof R, string | number>] : never>>)[key],
+			);
 		}
 		return result;
 	},
@@ -165,7 +152,7 @@ const DictTo = {
  * // ReadonlyMap { "a" => ["apple", "avocado"], "b" => ["banana"] }
  * ```
  */
-const groupBy = <A, K>(keyBy: (item: A) => K) => (items: readonly A[]): ReadonlyMap<K, NonEmptyArr<A>> => {
+const groupBy = <A, K>(keyBy: (item: A) => K) => (items: readonly A[]): ReadonlyMap<K, readonly [A, ...A[]]> => {
 	const result = new globalThis.Map<K, A[]>();
 	for (const item of items) {
 		const k = keyBy(item);
@@ -176,7 +163,7 @@ const groupBy = <A, K>(keyBy: (item: A) => K) => (items: readonly A[]): Readonly
 			result.set(k, [item]);
 		}
 	}
-	return result as unknown as ReadonlyMap<K, NonEmptyArr<A>>;
+	return result as unknown as ReadonlyMap<K, readonly [A, ...A[]]>;
 };
 
 /**
@@ -245,8 +232,20 @@ const entries = <K, V>(dict: ReadonlyMap<K, V>): readonly (readonly [K, V])[] =>
  */
 const insert =
 	<const K, V>(key: K, value: V) =>
-	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<MapKey<M> | K, MapValue<M> | V> => {
-		const res = new globalThis.Map<MapKey<M> | K, MapValue<M> | V>(dict as ReadonlyMap<MapKey<M>, MapValue<M>>);
+	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<
+		(M extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+		(M extends ReadonlyMap<any, infer Value> ? Value
+			: never) | V
+	> => {
+		const res = new globalThis.Map<
+			(M extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+			(M extends ReadonlyMap<any, infer Value> ? Value : never) | V
+		>(
+			dict as ReadonlyMap<
+				M extends ReadonlyMap<infer Key, any> ? Key : never,
+				M extends ReadonlyMap<any, infer Value> ? Value : never
+			>,
+		);
 		res.set(key, value);
 		return res;
 	};
@@ -257,12 +256,27 @@ const insert =
  * @see {@link insert} for adding or replacing a key in a dictionary.
  */
 const remove =
-	<const K>(key: K) => <M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<MapKey<M>, MapValue<M>> => {
+	<const K>(key: K) =>
+	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<
+		M extends ReadonlyMap<infer Key, any> ? Key : never,
+		M extends ReadonlyMap<any, infer Value> ? Value : never
+	> => {
 		if (!dict.has(key)) {
-			return dict as ReadonlyMap<MapKey<M>, MapValue<M>>;
+			return dict as ReadonlyMap<
+				M extends ReadonlyMap<infer Key, any> ? Key : never,
+				M extends ReadonlyMap<any, infer Value> ? Value : never
+			>;
 		}
-		const res = new globalThis.Map<MapKey<M>, MapValue<M>>(dict as ReadonlyMap<MapKey<M>, MapValue<M>>);
-		res.delete(key as unknown as MapKey<M>);
+		const res = new globalThis.Map<
+			M extends ReadonlyMap<infer Key, any> ? Key : never,
+			M extends ReadonlyMap<any, infer Value> ? Value : never
+		>(
+			dict as ReadonlyMap<
+				M extends ReadonlyMap<infer Key, any> ? Key : never,
+				M extends ReadonlyMap<any, infer Value> ? Value : never
+			>,
+		);
+		res.delete(key as unknown as (M extends ReadonlyMap<infer Key, any> ? Key : never));
 		return res;
 	};
 
@@ -281,17 +295,83 @@ const upsert = <
 	const K,
 	B,
 	M extends ReadonlyMap<unknown, unknown> = never,
-	V = [M] extends [never] ? unknown : UpsertValue<M>,
->(key: K, update: (existing: Maybe<V>) => B): UpsertOperation<K, M, V, B> => {
-	const run = <N extends ReadonlyMap<unknown, unknown>>(dict: N): ReadonlyMap<MapKey<N> | K, MapValue<N> | B> => {
-		const res = new globalThis.Map<MapKey<N> | K, MapValue<N> | B>(dict as ReadonlyMap<MapKey<N>, MapValue<N>>);
-		const existing = dict.has(key as MapKey<N>)
-			? Maybe.make.some(dict.get(key as MapKey<N>) as MapValue<N>)
+	V = [M] extends [never] ? unknown : (M extends ReadonlyMap<unknown, infer Value> ? Value : never),
+>(
+	key: K,
+	update: (existing: Maybe<V>) => B,
+): [M] extends [never]
+	? <N extends ReadonlyMap<unknown, V>>(
+		dict: N,
+	) => ReadonlyMap<
+		(N extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+		(N extends ReadonlyMap<any, infer Value> ? Value : never) | B
+	>
+	: {
+		<N extends ReadonlyMap<unknown, V>>(dict: N): ReadonlyMap<
+			(N extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+			(N extends ReadonlyMap<any, infer Value> ? Value
+				: never) | B
+		>;
+		(
+			dict:
+				& M
+				& ([M extends ReadonlyMap<unknown, infer Value> ? Value : never] extends [V] ? unknown : never),
+		): ReadonlyMap<
+			(M extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+			(M extends ReadonlyMap<any, infer Value> ? Value : never) | B
+		>;
+	} =>
+{
+	const run = <N extends ReadonlyMap<unknown, unknown>>(
+		dict: N,
+	): ReadonlyMap<
+		(N extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+		(N extends ReadonlyMap<any, infer Value> ? Value : never) | B
+	> => {
+		const res = new globalThis.Map<
+			(N extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+			(N extends ReadonlyMap<any, infer Value> ? Value : never) | B
+		>(
+			dict as ReadonlyMap<
+				N extends ReadonlyMap<infer Key, any> ? Key : never,
+				N extends ReadonlyMap<any, infer Value> ? Value : never
+			>,
+		);
+		const existing = dict.has(key as (N extends ReadonlyMap<infer Key, any> ? Key : never))
+			? Maybe.make.some(
+				dict.get(
+					key as (N extends ReadonlyMap<infer Key, any> ? Key : never),
+				) as (N extends ReadonlyMap<any, infer Value> ? Value : never),
+			)
 			: Maybe.make.none();
-		res.set(key as MapKey<N> | K, update(existing as Maybe<V>) as MapValue<N> | B);
+		res.set(
+			key as ((N extends ReadonlyMap<infer Key, any> ? Key : never) | K),
+			update(existing as Maybe<V>) as ((N extends ReadonlyMap<any, infer Value> ? Value : never) | B),
+		);
 		return res;
 	};
-	return run as unknown as UpsertOperation<K, M, V, B>;
+	return run as unknown as ([M] extends [never]
+		? <N extends ReadonlyMap<unknown, V>>(
+			dict: N,
+		) => ReadonlyMap<
+			(N extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+			(N extends ReadonlyMap<any, infer Value> ? Value : never) | B
+		>
+		: {
+			<N extends ReadonlyMap<unknown, V>>(dict: N): ReadonlyMap<
+				(N extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+				(N extends ReadonlyMap<any, infer Value> ? Value
+					: never) | B
+			>;
+			(
+				dict:
+					& M
+					& ([M extends ReadonlyMap<unknown, infer Value> ? Value : never] extends [V] ? unknown : never),
+			): ReadonlyMap<
+				(M extends ReadonlyMap<infer Key, any> ? Key : never) | K,
+				(M extends ReadonlyMap<any, infer Value> ? Value : never) | B
+			>;
+		});
 };
 
 /**
@@ -390,17 +470,41 @@ const filterMap =
  */
 const union =
 	<const O extends ReadonlyMap<unknown, unknown>>(other: O) =>
-	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<MapKey<M> | MapKey<O>, MapValue<M> | MapValue<O>> => {
+	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<
+		| (M extends ReadonlyMap<infer Key, any> ? Key : never)
+		| (O extends ReadonlyMap<infer Key, any> ? Key : never),
+		| (M extends ReadonlyMap<any, infer Value> ? Value : never)
+		| (O extends ReadonlyMap<any, infer Value> ? Value : never)
+	> => {
 		if (dict.size === 0) {
-			return other as unknown as ReadonlyMap<MapKey<M> | MapKey<O>, MapValue<M> | MapValue<O>>;
+			return other as unknown as ReadonlyMap<
+				(M extends ReadonlyMap<infer Key, any> ? Key : never) | (O extends ReadonlyMap<infer Key, any> ? Key : never),
+				| (M extends ReadonlyMap<any, infer Value> ? Value : never)
+				| (O extends ReadonlyMap<any, infer Value> ? Value : never)
+			>;
 		}
 		if (other.size === 0) {
-			return dict as unknown as ReadonlyMap<MapKey<M> | MapKey<O>, MapValue<M> | MapValue<O>>;
+			return dict as unknown as ReadonlyMap<
+				(M extends ReadonlyMap<infer Key, any> ? Key : never) | (O extends ReadonlyMap<infer Key, any> ? Key : never),
+				| (M extends ReadonlyMap<any, infer Value> ? Value : never)
+				| (O extends ReadonlyMap<any, infer Value> ? Value : never)
+			>;
 		}
-		const res = new globalThis.Map<MapKey<M> | MapKey<O>, MapValue<M> | MapValue<O>>(
-			dict as ReadonlyMap<MapKey<M>, MapValue<M>>,
+		const res = new globalThis.Map<
+			(M extends ReadonlyMap<infer Key, any> ? Key : never) | (O extends ReadonlyMap<infer Key, any> ? Key : never),
+			(M extends ReadonlyMap<any, infer Value> ? Value : never) | (O extends ReadonlyMap<any, infer Value> ? Value : never)
+		>(
+			dict as ReadonlyMap<
+				M extends ReadonlyMap<infer Key, any> ? Key : never,
+				M extends ReadonlyMap<any, infer Value> ? Value : never
+			>,
 		);
-		for (const [k, v] of other as ReadonlyMap<MapKey<O>, MapValue<O>>) {
+		for (
+			const [k, v] of other as ReadonlyMap<
+				O extends ReadonlyMap<infer Key, any> ? Key : never,
+				O extends ReadonlyMap<any, infer Value> ? Value : never
+			>
+		) {
 			res.set(k, v);
 		}
 		return res;
@@ -414,9 +518,20 @@ const union =
  */
 const intersection =
 	<const O extends ReadonlyMap<unknown, unknown>>(other: O) =>
-	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<MapKey<M>, MapValue<M>> => {
-		const res = new globalThis.Map<MapKey<M>, MapValue<M>>();
-		for (const [k, v] of dict as ReadonlyMap<MapKey<M>, MapValue<M>>) {
+	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<
+		M extends ReadonlyMap<infer Key, any> ? Key : never,
+		M extends ReadonlyMap<any, infer Value> ? Value : never
+	> => {
+		const res = new globalThis.Map<
+			M extends ReadonlyMap<infer Key, any> ? Key : never,
+			M extends ReadonlyMap<any, infer Value> ? Value : never
+		>();
+		for (
+			const [k, v] of dict as ReadonlyMap<
+				M extends ReadonlyMap<infer Key, any> ? Key : never,
+				M extends ReadonlyMap<any, infer Value> ? Value : never
+			>
+		) {
 			if (other.has(k)) {
 				res.set(k, v);
 			}
@@ -432,12 +547,26 @@ const intersection =
  */
 const difference =
 	<const O extends ReadonlyMap<unknown, unknown>>(other: O) =>
-	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<MapKey<M>, MapValue<M>> => {
+	<M extends ReadonlyMap<unknown, unknown>>(dict: M): ReadonlyMap<
+		M extends ReadonlyMap<infer Key, any> ? Key : never,
+		M extends ReadonlyMap<any, infer Value> ? Value : never
+	> => {
 		if (other.size === 0) {
-			return dict as ReadonlyMap<MapKey<M>, MapValue<M>>;
+			return dict as ReadonlyMap<
+				M extends ReadonlyMap<infer Key, any> ? Key : never,
+				M extends ReadonlyMap<any, infer Value> ? Value : never
+			>;
 		}
-		const res = new globalThis.Map<MapKey<M>, MapValue<M>>();
-		for (const [k, v] of dict as ReadonlyMap<MapKey<M>, MapValue<M>>) {
+		const res = new globalThis.Map<
+			M extends ReadonlyMap<infer Key, any> ? Key : never,
+			M extends ReadonlyMap<any, infer Value> ? Value : never
+		>();
+		for (
+			const [k, v] of dict as ReadonlyMap<
+				M extends ReadonlyMap<infer Key, any> ? Key : never,
+				M extends ReadonlyMap<any, infer Value> ? Value : never
+			>
+		) {
 			if (!other.has(k)) {
 				res.set(k, v);
 			}
@@ -566,58 +695,66 @@ const mapKeys = <K1, K2>(transform: (key: K1) => K2) => <V>(dict: ReadonlyMap<K1
 };
 
 // --- NonEmpty helpers ---
-const _nonEmptySingleton = <K, V>(key: K, value: V): NonEmptyMap<K, V> =>
-	new globalThis.Map([[key, value]]) as unknown as NonEmptyMap<K, V>;
+const _nonEmptySingleton = <K, V>(key: K, value: V): Brand<"NonEmptyDict", ReadonlyMap<K, V>> =>
+	new globalThis.Map([[key, value]]) as unknown as Brand<"NonEmptyDict", ReadonlyMap<K, V>>;
 
-const _nonEmptyFromMap = <K, V>(dict: ReadonlyMap<K, V>): Maybe<NonEmptyMap<K, V>> =>
-	dict.size > 0 ? Maybe.make.some(dict as NonEmptyMap<K, V>) : Maybe.make.none();
+const _nonEmptyFromMap = <K, V>(dict: ReadonlyMap<K, V>): Maybe<Brand<"NonEmptyDict", ReadonlyMap<K, V>>> =>
+	dict.size > 0 ? Maybe.make.some(dict as Brand<"NonEmptyDict", ReadonlyMap<K, V>>) : Maybe.make.none();
 
-const _nonEmptyKeys = <K, V>(dict: NonEmptyMap<K, V>): NonEmptyArr<K> => keys(dict) as unknown as NonEmptyArr<K>;
+const _nonEmptyKeys = <K, V>(dict: Brand<"NonEmptyDict", ReadonlyMap<K, V>>): readonly [K, ...K[]] =>
+	keys(dict) as unknown as readonly [K, ...K[]];
 
-const _nonEmptyValues = <K, V>(dict: NonEmptyMap<K, V>): NonEmptyArr<V> => values(dict) as unknown as NonEmptyArr<V>;
+const _nonEmptyValues = <K, V>(dict: Brand<"NonEmptyDict", ReadonlyMap<K, V>>): readonly [V, ...V[]] =>
+	values(dict) as unknown as readonly [V, ...V[]];
 
-const _nonEmptyEntries = <K, V>(dict: NonEmptyMap<K, V>): NonEmptyArr<readonly [K, V]> =>
-	entries(dict) as unknown as NonEmptyArr<readonly [K, V]>;
+const _nonEmptyEntries = <K, V>(
+	dict: Brand<"NonEmptyDict", ReadonlyMap<K, V>>,
+): readonly [readonly [K, V], ...(readonly [K, V])[]] =>
+	entries(dict) as unknown as readonly [readonly [K, V], ...(readonly [K, V])[]];
 
-const _nonEmptyReduce = <V>(reducer: (accumulator: V, value: V) => V) => <K>(dict: NonEmptyMap<K, V>): V => {
-	let accumulator: V | undefined;
-	let isFirst = true;
-	for (const value of dict.values()) {
-		if (isFirst) {
-			accumulator = value;
-			isFirst = false;
-		} else {
-			accumulator = reducer(accumulator as V, value);
+const _nonEmptyReduce =
+	<V>(reducer: (accumulator: V, value: V) => V) => <K>(dict: Brand<"NonEmptyDict", ReadonlyMap<K, V>>): V => {
+		let accumulator: V | undefined;
+		let isFirst = true;
+		for (const value of dict.values()) {
+			if (isFirst) {
+				accumulator = value;
+				isFirst = false;
+			} else {
+				accumulator = reducer(accumulator as V, value);
+			}
 		}
-	}
-	return accumulator as V;
-};
+		return accumulator as V;
+	};
 
-const _nonEmptyMap = <A, B>(transform: (value: A) => B) => <K>(dict: NonEmptyMap<K, A>): NonEmptyMap<K, B> =>
-	map(transform)(dict) as unknown as NonEmptyMap<K, B>;
+const _nonEmptyMap =
+	<A, B>(transform: (value: A) => B) =>
+	<K>(dict: Brand<"NonEmptyDict", ReadonlyMap<K, A>>): Brand<"NonEmptyDict", ReadonlyMap<K, B>> =>
+		map(transform)(dict) as unknown as Brand<"NonEmptyDict", ReadonlyMap<K, B>>;
 
 const _nonEmptyMapWithKey =
-	<K, A, B>(transform: (key: K, value: A) => B) => (dict: NonEmptyMap<K, A>): NonEmptyMap<K, B> =>
-		mapWithKey(transform)(dict) as unknown as NonEmptyMap<K, B>;
+	<K, A, B>(transform: (key: K, value: A) => B) =>
+	(dict: Brand<"NonEmptyDict", ReadonlyMap<K, A>>): Brand<"NonEmptyDict", ReadonlyMap<K, B>> =>
+		mapWithKey(transform)(dict) as unknown as Brand<"NonEmptyDict", ReadonlyMap<K, B>>;
 
 const DictNonEmptyConst = {
 	/**
-	 * Creates a NonEmptyMap containing a single entry.
+	 * Creates a non-empty dictionary containing a single entry.
 	 *
 	 * @example
 	 * ```ts
-	 * Dict.NonEmpty.singleton("a", 1); // NonEmptyMap { "a" => 1 }
+	 * Dict.NonEmpty.singleton("a", 1); // ReadonlyMap { "a" => 1 }
 	 * ```
 	 */
 	singleton: _nonEmptySingleton,
 
 	from: {
 		/**
-		 * Refines a standard Map to a NonEmptyMap, returning `Some` if size > 0, `None` otherwise.
+		 * Refines a standard Map to a non-empty dictionary, returning `Some` if size > 0, `None` otherwise.
 		 *
 		 * @example
 		 * ```ts
-		 * Dict.NonEmpty.from.map(new Map([["a", 1]])); // Some(NonEmptyMap)
+		 * Dict.NonEmpty.from.map(new Map([["a", 1]])); // Some(ReadonlyMap)
 		 * Dict.NonEmpty.from.map(new Map());           // None
 		 * ```
 		 */
@@ -625,7 +762,7 @@ const DictNonEmptyConst = {
 	},
 
 	/**
-	 * Returns all keys of a non-empty dictionary as a NonEmptyArr.
+	 * Returns all keys of a non-empty dictionary as a non-empty array.
 	 *
 	 * @example
 	 * ```ts
@@ -635,7 +772,7 @@ const DictNonEmptyConst = {
 	keys: _nonEmptyKeys,
 
 	/**
-	 * Returns all values of a non-empty dictionary as a NonEmptyArr.
+	 * Returns all values of a non-empty dictionary as a non-empty array.
 	 *
 	 * @example
 	 * ```ts
@@ -645,7 +782,7 @@ const DictNonEmptyConst = {
 	values: _nonEmptyValues,
 
 	/**
-	 * Returns all entries of a non-empty dictionary as a NonEmptyArr.
+	 * Returns all entries of a non-empty dictionary as a non-empty array.
 	 *
 	 * @example
 	 * ```ts
@@ -669,7 +806,7 @@ const DictNonEmptyConst = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe(Dict.NonEmpty.singleton("a", 1), Dict.NonEmpty.map(n => n * 2)); // NonEmptyMap { "a" => 2 }
+	 * pipe(Dict.NonEmpty.singleton("a", 1), Dict.NonEmpty.map(n => n * 2)); // ReadonlyMap { "a" => 2 }
 	 * ```
 	 */
 	map: _nonEmptyMap,
@@ -680,7 +817,7 @@ const DictNonEmptyConst = {
 	 * @example
 	 * ```ts
 	 * pipe(Dict.NonEmpty.singleton("a", 1), Dict.NonEmpty.mapWithKey((k, v) => `${k}:${v}`));
-	 * // NonEmptyMap { "a" => "a:1" }
+	 * // ReadonlyMap { "a" => "a:1" }
 	 * ```
 	 */
 	mapWithKey: _nonEmptyMapWithKey,
@@ -720,7 +857,7 @@ export const Dict = {
 	mapEntries,
 	mapKeys,
 	/**
-	 * Utilities for working with guaranteed non-empty dictionaries (`NonEmptyMap`).
+	 * Utilities for working with guaranteed non-empty dictionaries.
 	 */
 	NonEmpty: DictNonEmptyConst,
 };
@@ -729,5 +866,5 @@ export namespace Dict {
 	/**
 	 * A branded type representing a key-value dictionary with at least one entry.
 	 */
-	export type NonEmpty<K, V> = NonEmptyMap<K, V>;
+	export type NonEmpty<K, V> = Brand<"NonEmptyDict", ReadonlyMap<K, V>>;
 }

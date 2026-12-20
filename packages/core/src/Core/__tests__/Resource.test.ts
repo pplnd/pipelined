@@ -430,6 +430,34 @@ test("map: does not call transform or release when acquire fails", async () => {
 	expect(released).toBe(false);
 });
 
+test("map: a synchronous throw in transform rejects the containing promise and skips release", async () => {
+	const released: string[] = [];
+	const resource = Resource.make(
+		Task.Result.make.ok("a"),
+		(value) => Task.tryCatch(() => Promise.resolve(released.push(value)), { onError: () => undefined }),
+	);
+	const failing = pipe(
+		resource,
+		Resource.map((_value: string): string => {
+			throw new Error("transform failed");
+		}),
+	);
+	const ignored: unknown[] = [];
+	const onUnhandled = (reason: unknown) => {
+		ignored.push(reason);
+	};
+	process.on("unhandledRejection", onUnhandled);
+	try {
+		void Deferred.to.Promise(Resource.use(failing, { run: (_value: string) => Task.Result.make.ok("unreachable") }));
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	} finally {
+		process.off("unhandledRejection", onUnhandled);
+	}
+
+	expect(released).toStrictEqual([]);
+	expect(ignored.length).toBeGreaterThan(0);
+});
+
 // ---------------------------------------------------------------------------
 // chain
 // ---------------------------------------------------------------------------
@@ -1452,4 +1480,179 @@ test("acquire: disposal triggered by a finalizer waits for the parent release", 
 	const outcome = await Deferred.to.Promise(composite);
 
 	expect(Result.is.err(outcome)).toBe(true);
+});
+
+test("Scope: dispose runs every finalizer when one throws and schedules one microtask rethrow", async () => {
+	const events: string[] = [];
+	const boom = new Error("middle release failed");
+	const make = (name: string, failWith?: Error) =>
+		Resource.make(Task.Result.make.ok(name), (value) => {
+			events.push(value);
+			if (failWith !== undefined) {
+				throw failWith;
+			}
+			return Task.make(undefined);
+		});
+	const scope = Resource.Scope.make();
+	for (const resource of [make("bottom"), make("middle", boom), make("top")]) {
+		await Deferred.to.Promise(Resource.acquire(resource, scope));
+	}
+	const scheduled: Array<() => void> = [];
+	const ignored: unknown[] = [];
+	const onUnhandled = (reason: unknown) => {
+		ignored.push(reason);
+	};
+	process.on("unhandledRejection", onUnhandled);
+	vi.stubGlobal("queueMicrotask", (task: () => void) => {
+		scheduled.push(task);
+	});
+	try {
+		const outcome = await Deferred.to.Promise(scope.dispose());
+
+		expect(outcome).toBeUndefined();
+		expect(events).toStrictEqual(["top", "middle", "bottom"]);
+		expect(scheduled).toHaveLength(1);
+		expect(() => scheduled[0]?.()).toThrow(boom);
+
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	} finally {
+		vi.unstubAllGlobals();
+		process.off("unhandledRejection", onUnhandled);
+	}
+
+	expect(ignored).toStrictEqual([]);
+});
+
+test("Scope: a disposal with a throwing release leaves the queue moving for a later acquisition", async () => {
+	const events: string[] = [];
+	const boom = new Error("release failed");
+	const scope = Resource.Scope.make();
+	const first = Resource.make(Task.Result.make.ok("first"), (value) => {
+		events.push(value);
+		throw boom;
+	});
+	await Deferred.to.Promise(Resource.acquire(first, scope));
+	const scheduled: Array<() => void> = [];
+	const ignored: unknown[] = [];
+	const onUnhandled = (reason: unknown) => {
+		ignored.push(reason);
+	};
+	process.on("unhandledRejection", onUnhandled);
+	vi.stubGlobal("queueMicrotask", (task: () => void) => {
+		scheduled.push(task);
+	});
+	try {
+		await Deferred.to.Promise(scope.dispose());
+
+		expect(scheduled).toHaveLength(1);
+		expect(() => scheduled[0]?.()).toThrow(boom);
+
+		const later = Resource.make(Task.Result.make.ok("later"), (value) => {
+			events.push(value);
+			return Task.make(undefined);
+		});
+		const outcome = await Deferred.to.Promise(Resource.acquire(later, scope));
+
+		expect(outcome).toStrictEqual({ kind: "Ok", value: "later" });
+		expect(events).toStrictEqual(["first", "later"]);
+
+		const secondDispose = await Deferred.to.Promise(scope.dispose());
+
+		expect(secondDispose).toBeUndefined();
+		expect(events).toStrictEqual(["first", "later"]);
+		expect(scheduled).toHaveLength(1);
+
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	} finally {
+		vi.unstubAllGlobals();
+		process.off("unhandledRejection", onUnhandled);
+	}
+
+	expect(ignored).toStrictEqual([]);
+});
+
+test("acquire: composite rollback runs every finalizer past a throwing release and rethrows it asynchronously", async () => {
+	const events: string[] = [];
+	const boom = new Error("middle rollback failed");
+	const make = (name: string, failWith?: Error) =>
+		Resource.make(Task.Result.make.ok(name), (value) => {
+			events.push(value);
+			if (failWith !== undefined) {
+				throw failWith;
+			}
+			return Task.make(undefined);
+		});
+	const scope = Resource.Scope.make();
+	const composite = Resource.combine(
+		Resource.combine(make("bottom"), make("middle", boom)),
+		Resource.make(Task.Result.make.err("acquire failed"), () => Task.make(undefined)),
+	);
+	const scheduled: Array<() => void> = [];
+	const ignored: unknown[] = [];
+	const onUnhandled = (reason: unknown) => {
+		ignored.push(reason);
+	};
+	process.on("unhandledRejection", onUnhandled);
+	vi.stubGlobal("queueMicrotask", (task: () => void) => {
+		scheduled.push(task);
+	});
+	try {
+		const outcome = await Deferred.to.Promise(Resource.acquire(composite, scope));
+
+		expect(outcome).toStrictEqual({ kind: "Err", error: "acquire failed" });
+		expect(events).toStrictEqual(["middle", "bottom"]);
+		expect(scheduled).toHaveLength(1);
+		expect(() => scheduled[0]?.()).toThrow(boom);
+
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	} finally {
+		vi.unstubAllGlobals();
+		process.off("unhandledRejection", onUnhandled);
+	}
+
+	expect(ignored).toStrictEqual([]);
+});
+
+test("Scope: a throwing late finalizer schedules one microtask rethrow and the chain continues", async () => {
+	const events: string[] = [];
+	const boom = new Error("late release failed");
+	const scope = Resource.Scope.make();
+	const lateThrow = Resource.make(Task.Result.make.ok("late-throw"), (value) => {
+		events.push(value);
+		throw boom;
+	});
+	const lateAfter = Resource.make(Task.Result.make.ok("late-after"), (value) => {
+		events.push(value);
+		return Task.make(undefined);
+	});
+	const first = Resource.make(Task.Result.make.ok("first"), (value) => {
+		events.push(value);
+		// Both resources register their finalizers after disposal has closed the scope.
+		void Deferred.to.Promise(Resource.acquire(lateThrow, scope));
+		void Deferred.to.Promise(Resource.acquire(lateAfter, scope));
+		return Task.make(undefined);
+	});
+	await Deferred.to.Promise(Resource.acquire(first, scope));
+	const scheduled: Array<() => void> = [];
+	const ignored: unknown[] = [];
+	const onUnhandled = (reason: unknown) => {
+		ignored.push(reason);
+	};
+	process.on("unhandledRejection", onUnhandled);
+	vi.stubGlobal("queueMicrotask", (task: () => void) => {
+		scheduled.push(task);
+	});
+	try {
+		await Deferred.to.Promise(scope.dispose());
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		expect(events).toStrictEqual(["first", "late-throw", "late-after"]);
+		expect(scheduled).toHaveLength(1);
+		expect(() => scheduled[0]?.()).toThrow(boom);
+	} finally {
+		vi.unstubAllGlobals();
+		process.off("unhandledRejection", onUnhandled);
+	}
+
+	expect(ignored).toStrictEqual([]);
 });

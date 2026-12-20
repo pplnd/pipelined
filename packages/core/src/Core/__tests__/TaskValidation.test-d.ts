@@ -565,3 +565,31 @@ test("match: top-level arrays returned from handlers stay mutable", () => {
 
 	expectTypeOf(tags).toEqualTypeOf<Task<string[]>>();
 });
+
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = Task.Validation.match<string, number, "passed" | "failed">({
+		passed: () => "passed",
+		failed: () => "failed",
+	});
+
+	expectTypeOf(literal).toEqualTypeOf<(task: Task.Validation<string, number>) => Task<string>>();
+
+	const tagged = Task.Validation.match<
+		string,
+		number,
+		{ kind: "passed"; value: number; } | { kind: "failed"; errors: readonly [string, ...string[]]; }
+	>({ passed: (value) => ({ kind: "passed", value }), failed: (errors) => ({ kind: "failed", errors }) });
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		(
+			task: Task.Validation<string, number>,
+		) => Task<{ kind: "passed"; value: number; } | { kind: "failed"; errors: readonly [string, ...string[]]; }>
+	>();
+
+	const explicit = Task.Validation.match<string, number, string>({
+		passed: (value) => `passed: ${value}`,
+		failed: (errors) => `failed: ${errors.length}`,
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(task: Task.Validation<string, number>) => Task<string>>();
+});

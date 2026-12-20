@@ -1,4 +1,3 @@
-import type { AssignedField, FreshKey, WithLog, WithValue } from "../internal/InternalTypes";
 import type { Lens } from "./Lens.ts";
 import type { Pair } from "./Pair.ts";
 
@@ -26,9 +25,7 @@ import type { Pair } from "./Pair.ts";
  * const [value, log] = Logged.to.Pair(program); // [10, ["start", "done"]]
  * ```
  */
-export type Logged<L, A> = WithValue<A> & WithLog<L>;
-
-type FreshKeyGuard<K extends string, A> = [FreshKey<K, A>] extends [never] ? never : unknown;
+export type Logged<L, A> = { readonly value: A; } & { readonly log: ReadonlyArray<L>; };
 
 const makeEntry = <L>(logEntry: L): Logged<L, undefined> => ({ value: undefined, log: [logEntry] });
 
@@ -47,8 +44,8 @@ export const Logged = {
 	/**
 	 * Creates a `Logged` container with a value and an optional initial log array.
 	 *
-	 * @see {@link Logged.from.entry} to record a single log entry without a value.
-	 * @see {@link Logged.to.Pair} to extract value and logs at the system boundary.
+	 * @see {@link Logged | Logged.from.entry} to record a single log entry without a value.
+	 * @see {@link Logged | Logged.to.Pair} to extract value and logs at the system boundary.
 	 * @example
 	 * ```ts
 	 * Logged.make(42);                  // { value: 42, log: [] }
@@ -64,7 +61,7 @@ export const Logged = {
 		 * Use this to append to the log inside a `chain` step.
 		 *
 		 * @see {@link Logged.make} to create a value with an initial log.
-		 * @see {@link Logged.to.Pair} to extract value and log at the boundary.
+		 * @see {@link Logged | Logged.to.Pair} to extract value and log at the boundary.
 		 * @example
 		 * ```ts
 		 * Logged.from.entry("operation completed"); // { value: undefined, log: ["operation completed"] }
@@ -79,7 +76,7 @@ export const Logged = {
 		 * Extracts the contained value and accumulated log entries as a `Pair<A, ReadonlyArray<L>>`.
 		 *
 		 * @see {@link Logged.make} to construct a Logged container.
-		 * @see {@link Logged.from.entry} to record standalone entries.
+		 * @see {@link Logged | Logged.from.entry} to record standalone entries.
 		 * @example
 		 * ```ts
 		 * const [value, log] = Logged.to.Pair(Logged.make(42, ["init"]));
@@ -214,10 +211,16 @@ export const Logged = {
 	 * pipe(Logged.make(42), Logged.assignTo("value")); // { value: { value: 42 }, log: [] }
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <A, L = never>(logged: Logged<L, A>): Logged<L, AssignedField<K, A>> => ({
-		value: { [key]: logged.value } as AssignedField<K, A>,
-		log: logged.log,
-	}),
+	assignTo:
+		<K extends string>(key: K) =>
+		<A, L = never>(
+			logged: Logged<L, A>,
+		): Logged<L, K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A> : never> => ({
+			value: { [key]: logged.value } as K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>>
+				: Record<K, A>
+				: never,
+			log: logged.log,
+		}),
 
 	/**
 	 * Evaluates a new Logged computation using the current accumulator object and attaches the result to a new key.
@@ -241,13 +244,31 @@ export const Logged = {
 	 * ```
 	 */
 	assign:
-		<K extends string, L2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Logged<L2, B>) =>
+		<K extends string, L2, A extends object, B>(
+			key: K & ([K & `${(A extends unknown ? keyof A : never) & (string | number)}`] extends [never] ? unknown : never),
+			transform: (value: A) => Logged<L2, B>,
+		) =>
 		<L1 = never, A2 extends object = A>(
-			logged: Logged<L1, A> & Logged<L1, A2> & FreshKeyGuard<K, A2>,
-		): Logged<L1 | L2, A2 & AssignedField<K, B>> => {
+			logged:
+				& Logged<L1, A>
+				& Logged<L1, A2>
+				& ([
+					& K
+					& ([
+						& K
+						& `${(A2 extends unknown ? keyof A2 : never) & (string | number)}`,
+					] extends [never] ? unknown : never),
+				] extends [never] ? never : unknown),
+		): Logged<
+			L1 | L2,
+			A2 & (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never)
+		> => {
 			const next = transform(logged.value);
 			return {
-				value: { ...(logged.value as Record<string, unknown>), [key]: next.value } as A2 & AssignedField<K, B>,
+				value: { ...(logged.value as Record<string, unknown>), [key]: next.value } as
+					& A2
+					& (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>
+						: never),
 				log: [...logged.log, ...next.log],
 			};
 		},

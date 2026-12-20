@@ -513,6 +513,97 @@ test("struct: skips explicitly undefined optional fields", async () => {
 	expect(result).toStrictEqual(Maybe.make.some({ name: "Alice" }));
 });
 
+test("struct: returns some({}) when given empty object", async () => {
+	const result = await Task.Maybe.struct({})();
+
+	expect(result).toStrictEqual(Maybe.make.some({}));
+});
+
+test("struct: builds the success record in key order regardless of completion order", async () => {
+	const slow: Task.Maybe<number> = () => Deferred.from.Promise(Promise.resolve().then(() => Maybe.make.some(1)));
+	const result = await Task.Maybe.struct({ slow, fast: Task.Maybe.make.some(2) })();
+
+	expect(result).toStrictEqual(Maybe.make.some({ slow: 1, fast: 2 }));
+
+	const keys = Maybe.is.some(result) ? Object.keys(result.value) : [];
+
+	expect(keys).toStrictEqual(["slow", "fast"]);
+});
+
+test("struct: settles immediately on a fast None beside a never-settling field", async () => {
+	const never: Task.Maybe<number> = () => Deferred.from.Promise(new Promise<Maybe<number>>(() => {}));
+	const result = await Task.Maybe.struct({ slow: never, fast: Task.Maybe.make.none<number>() })();
+
+	expect(result).toStrictEqual(Maybe.make.none());
+});
+
+test("struct: aborts the remaining field signal after a None and ignores its late result", async () => {
+	let cancelled = false;
+	let seenSignal: AbortSignal | undefined;
+	const slow: Task.Maybe<number> = (signal) => {
+		seenSignal = signal;
+		return Deferred.from.Promise(new Promise<Maybe<number>>((resolve) => {
+			signal?.addEventListener("abort", () => {
+				cancelled = true;
+				resolve(Maybe.make.some(1));
+			});
+		}));
+	};
+	const result = await Task.Maybe.struct({ fast: Task.Maybe.make.none<number>(), slow })();
+
+	await Promise.resolve();
+
+	expect(result).toStrictEqual(Maybe.make.none());
+	expect(seenSignal?.aborted).toBe(true);
+	expect(cancelled).toBe(true);
+});
+
+test("struct: pre-aborted caller signal settles None before starting fields", async () => {
+	const controller = new AbortController();
+	controller.abort("stopped");
+	let starts = 0;
+	const field: Task.Maybe<number> = () => {
+		starts++;
+		return Deferred.from.Promise(Promise.resolve(Maybe.make.some(1)));
+	};
+	const result = await Task.Maybe.struct({ a: field, b: field })(controller.signal);
+
+	expect(result).toStrictEqual(Maybe.make.none());
+	expect(starts).toBe(0);
+});
+
+test("struct: settles with None when caller aborts during execution and aborts fields", async () => {
+	const controller = new AbortController();
+	let cancelled = false;
+	const slow: Task.Maybe<number> = (signal) => {
+		signal?.addEventListener("abort", () => {
+			cancelled = true;
+		});
+		return Deferred.from.Promise(new Promise<Maybe<number>>(() => {}));
+	};
+
+	const pending = Task.Maybe.struct({ slow })(controller.signal);
+	controller.abort("caller-cancelled");
+	const result = await pending;
+
+	expect(result).toStrictEqual(Maybe.make.none());
+	expect(cancelled).toBe(true);
+});
+
+test("struct: a later None wins over an earlier pending key", async () => {
+	let finish: (value: Maybe<"earlier">) => void = () => {};
+	const first: Task.Maybe<"earlier"> = () =>
+		Deferred.from.Promise(new Promise<Maybe<"earlier">>((resolve) => {
+			finish = resolve;
+		}));
+	const result = await Task.Maybe.struct({ first, second: Task.Maybe.make.none<"later">() })();
+
+	expect(result).toStrictEqual(Maybe.make.none());
+
+	finish(Maybe.make.none());
+	await Promise.resolve();
+});
+
 test("make: creates some and none tasks", async () => {
 	const someTask = Task.Maybe.make.some(42);
 	const noneTask = Task.Maybe.make.none();

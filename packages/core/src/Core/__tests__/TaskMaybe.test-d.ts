@@ -215,6 +215,12 @@ test("struct: a plain task contributes only its actual variant", () => {
 	expectTypeOf(Task.Maybe.struct({ item })).toEqualTypeOf<Task.Maybe<{ item: never; }>>();
 });
 
+test("struct: abort stays inside the Maybe channel as None without widening the task type", () => {
+	const fields: { readonly name: Task.Maybe<string>; } = { name: Task.Maybe.make.some("a") };
+
+	expectTypeOf(Task.Maybe.struct(fields)).toEqualTypeOf<Task.Maybe<{ readonly name: string; }>>();
+});
+
 test("match and getOrElse: async handlers yield resolved payloads", () => {
 	const load = Task.Maybe.make.none();
 	const handlers = { none: () => Promise.resolve("cached"), some: () => Promise.resolve("fresh") };
@@ -357,4 +363,23 @@ test("match: top-level arrays returned from handlers stay mutable", () => {
 	const tags = pipe(source, Task.Maybe.match({ some: (value) => [String(value)], none: () => [] }));
 
 	expectTypeOf(tags).toEqualTypeOf<Task<string[]>>();
+});
+
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = Task.Maybe.match<number, "none" | "some">({ none: () => "none", some: () => "some" });
+
+	expectTypeOf(literal).toEqualTypeOf<(task: Task.Maybe<number>) => Task<string>>();
+
+	const tagged = Task.Maybe.match<number, { kind: "none"; } | { kind: "some"; value: number; }>({
+		none: () => ({ kind: "none" }),
+		some: (value) => ({ kind: "some", value }),
+	});
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		(task: Task.Maybe<number>) => Task<{ kind: "none"; } | { kind: "some"; value: number; }>
+	>();
+
+	const explicit = Task.Maybe.match<number, string>({ none: () => "none", some: (value) => `id: ${value}` });
+
+	expectTypeOf(explicit).toEqualTypeOf<(task: Task.Maybe<number>) => Task<string>>();
 });

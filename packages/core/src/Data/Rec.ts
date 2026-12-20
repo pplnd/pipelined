@@ -3,7 +3,6 @@
 // =============================================================================
 import { Maybe as CoreMaybe } from "../Core/Maybe.ts";
 import { Result as CoreResult } from "../Core/Result.ts";
-import { type NonEmpty as InternalNonEmpty, type NonEmptyArr } from "../internal/InternalTypes";
 import type { Brand } from "../Types/Brand.ts";
 import { Dict } from "./Dict.ts";
 
@@ -14,229 +13,388 @@ import { Dict } from "./Dict.ts";
 // stays exact: the `Partial` index alone cannot tell `A` apart from `A | undefined`. The marker is
 // required so conditional inference keeps an explicit `undefined` in `A`.
 declare const nonEmptyValueBrand: unique symbol;
-/**
- * A branded type representing a record with at least one key-value pair.
- */
-type NonEmptyRecord<A, K extends string = string> = Brand<
-	InternalNonEmpty<"Rec">,
-	(string extends K ? Readonly<Partial<Record<string, A>>> : Readonly<Record<K, A>>) & {
-		readonly [nonEmptyValueBrand]: A;
-	}
->;
-type NonEmptyBrand = Brand<InternalNonEmpty<"Rec">, object>;
-// The value type comes from the brand payload rather than from reading through the open
-// (`Partial`) index, which would add `undefined` even when the source type does not include it.
-type NonEmptyPayload<T> = T extends NonEmptyRecord<infer A, any> ? A : never;
-// A present key may hold an explicit undefined, so values and entries preserve the possibility
-// whenever the record's value type allows it.
-type NonEmptyValue<T> = NonEmptyPayload<T>;
-type NonEmptyMapped<T, B> = T extends NonEmptyBrand ? NonEmptyRecord<B, `${RecKey<T>}`> : never;
-// The payload union collects the value type of every branch, so the check requires all branches
-// to fit the callback's input instead of letting one conforming branch hide the others.
-type NonEmptyGuard<T, A> = unknown extends NonEmptyPayload<T> ? unknown
-	: [NonEmptyPayload<T>] extends [A] ? unknown : never;
-// A stored operation with no record in hand stays generic over the record; a record supplied by
-// the pipeline supplies R and the value type A through the contextual overload.
-type NonEmptyGenericMapOperation<A, B> = <T extends NonEmptyBrand>(
-	record: T & NonEmptyGuard<T, A>,
-) => NonEmptyMapped<T, B>;
-type NonEmptyMapOperation<R extends NonEmptyBrand, A, B> = [R] extends [never] ? NonEmptyGenericMapOperation<A, B>
-	: {
-		<T extends NonEmptyBrand>(record: T & NonEmptyGuard<T, A>): NonEmptyMapped<T, B>;
-		(record: R & NonEmptyGuard<R, A>): NonEmptyMapped<R, B>;
-	};
-
 // Generated dictionaries carry a present-entry marker on a private symbol so a value stored with
 // `undefined` stays distinguishable from an absent key without colliding with a domain value that
 // happens to have a field of the same name. The marker is optional because an ordinary record has
 // no entry at the carrier key, and the symbol index admits arbitrary symbol properties so a record
 // carrying unrelated symbols still satisfies the type.
 declare const entryBrand: unique symbol;
-type Entry<A> = { readonly [entryBrand]: A; };
-type EntryOf<T> = typeof entryBrand extends keyof T ? Extract<T[typeof entryBrand], Entry<unknown>> : never;
-type IsSparse<T> = T extends unknown ? [EntryOf<T>] extends [never] ? false : true : never;
-type EntriesOf<T extends object, A> = T & (RecordValue<T> extends A ? unknown : never);
-type MappedRecord<T, B> = T extends unknown
-	? IsSparse<T> extends true ? Rec.Sparse<B, RecKey<T> & string>
-	: string extends keyof T ? Rec.Sparse<B>
-	: { readonly [K in keyof T as K extends string | number ? `${K}` : never]: B; }
-	: never;
-// The generic call supports a reusable transform. The contextual call supplies the input
-// when pipe already knows it. An unconstrained object must not bypass the value check.
-type Context<R extends object, A> = object extends R ? never : EntriesOf<R, A>;
-type MapOperation<R extends object, A, B> = {
-	<T extends object>(record: EntriesOf<T, A>): MappedRecord<T, B>;
-	(record: Context<R, A>): MappedRecord<R, B>;
-};
-type SelectOperation<R extends object, A, Out> = {
-	<T extends object>(record: EntriesOf<T, A>): Out;
-	(record: Context<R, A>): Out;
-};
-type RecKey<T> = T extends unknown ? keyof T & (string | number) : never;
-type KnownFields<T> = { [P in keyof T as {} extends Record<P, unknown> ? never : P]: T[P]; };
-type StringFields<T> = { [P in keyof T as P extends string | number ? `${P}` : never]: T[P]; };
-type Named<T> = StringFields<KnownFields<T>>;
-type Present<T> = [EntryOf<T>] extends [never] ? T[RecKey<T>] : EntryOf<T> extends Entry<infer V> ? V : T[RecKey<T>];
-type RecordValue<T> = T extends unknown ? Present<T> : never;
-type Lookup<T, K extends string> = T extends unknown
-	? symbol extends keyof T ? Present<T> : K extends keyof StringFields<T> ? StringFields<T>[K] : never
-	: never;
 // A literal key absent from a closed record is rejected at the application site; an arbitrary
 // string key keeps the value union because the record cannot prove membership.
-type LookupValue<T, K extends string> = string extends K ? RecordValue<T>
-	: [K] extends [`${RecKey<T>}`] ? Lookup<T, K> : never;
 type MissingLookupKey<T, K extends string> = {
-	readonly __missingKey: { readonly key: K; readonly recordKeys: `${RecKey<T>}`; };
+	readonly __missingKey: {
+		readonly key: K;
+		readonly recordKeys: `${(T extends unknown ? keyof T & (string | number) : never)}`;
+	};
 };
-type LookupGuard<T, K extends string> = string extends K ? unknown
-	: [K] extends [`${RecKey<T>}`] ? unknown : MissingLookupKey<T, K>;
-// `Record<K, unknown>` satisfies the check for a generic wrapper whose constraint already declares
-// the key, where the conditional check stays deferred. Concrete records, union branches, optional
-// fields, and open dictionaries match the guard directly; a typo matches neither.
-type LookupRecord<T, K extends string> = T & (Record<K, unknown> | LookupGuard<T, K>);
-type LookupOperation<K extends string> = string extends K ? <T extends object>(record: T) => CoreMaybe<RecordValue<T>>
-	: <T extends object>(record: LookupRecord<T, K>) => CoreMaybe<LookupValue<T, K>>;
-
-type Selection<T, K extends string> = T extends unknown
-	? IsSparse<T> extends true ? Rec.Sparse<RecordValue<T>, K>
-	: Simplify<
-		& Pick<Named<T>, K & keyof Named<T>>
-		& Partial<Pick<StringFields<T>, Exclude<K, keyof Named<T>> & keyof StringFields<T>>>
-	>
-	: never;
-type IsUnion<T, All = T> = T extends unknown ? [All] extends [T] ? false : true : never;
-type IsSingleKey<K extends string> = string extends K ? false : true extends IsUnion<K> ? false : true;
-// A key named by a literal argument position is always omitted; a union argument chooses one of
-// its members at runtime and a dynamic key list can name any key, so those keys stay possible
-// instead of being deleted.
 type DefiniteOmitted<Keys extends readonly string[]> = Keys extends
 	readonly [infer Head extends string, ...infer Rest extends readonly string[]]
-	? (IsSingleKey<Head> extends true ? Head | DefiniteOmitted<Rest> : DefiniteOmitted<Rest>)
+	? (string extends Head ? false
+		: [Head] extends
+			[(Head extends unknown ? (x: Head) => void : never) extends (x: infer Intersection) => void ? Intersection : never]
+			? true
+		: false) extends true ? Head | DefiniteOmitted<Rest> : DefiniteOmitted<Rest>
 	: Keys extends readonly [] ? never
-	: never;
-type Omitted<T, Keys extends readonly string[]> = T extends unknown
-	? IsSparse<T> extends true ? Rec.Sparse<RecordValue<T>, Exclude<RecKey<T> & string, DefiniteOmitted<Keys>>>
-	: Simplify<
-		& {
-			[
-				P in keyof T as P extends string | number ? string extends Keys[number] ? never
-					: {} extends Record<P, unknown> ? never
-					: `${P}` extends `${Keys[number]}` ? never
-					: P
-					: never
-			]: T[P];
-		}
-		& {
-			[
-				P in keyof T as P extends string | number
-					? `${P}` extends DefiniteOmitted<Keys> ? never
-					: {} extends Record<P, unknown> ? P : `${P}` extends `${Keys[number]}` ? P
-					: never
-					: never
-			]?: T[P];
-		}
-	>
 	: never;
 type Picked<T, Keys extends readonly string[], Selected extends string = never> = Keys extends
 	readonly [infer Head extends string, ...infer Rest extends string[]]
-	? string extends Head ? Partial<StringFields<T>> : Head extends unknown ? Picked<T, Rest, Selected | Head> : never
-	: number extends Keys["length"] ? Partial<Selection<T, Keys[number]>>
-	: Selection<T, Selected>;
-type Singleton<A, K extends string> = K extends unknown ? NonEmptyRecord<A, K> : never;
-// A path key names a string key or a numeric property such as `2026`, whose JS property name is
-// the string `"2026"`. The candidate union normalizes both while distributing over record union
-// branches, so a branch that lacks the key contributes nothing.
-type NumericName<K extends string> = K extends `${infer N extends number}` ? `${N}` extends K ? N : K : K;
-type FieldAt<T, Key extends string> = string extends Key ? (T extends object ? RecordValue<T> : never)
-	: T extends object ? T[(Key | NumericName<Key>) & keyof T]
-	: never;
-// The changed path is rebuilt from the callback's return type; every other field keeps its type.
-// A parent that does not exist in the input is created, so its subtree starts from an empty record.
+	? string extends Head ? Partial<{ [SF in keyof T as SF extends string | number ? `${SF}` : never]: T[SF]; }>
+	: Head extends unknown ? Picked<T, Rest, Selected | Head>
+	: never
+	: number extends Keys["length"]
+		? Partial<
+			(T extends unknown
+				? (T extends unknown
+					? [
+						([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? false : true
+					: never) extends true
+					? Rec.Sparse<
+						(T extends unknown
+							? ([
+								([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+									? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+									: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+										? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+									: never),
+							] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+								: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+									? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+									: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+										? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+									: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+								: T[(T extends unknown ? keyof T & (string | number) : never)])
+							: never),
+						Keys[number]
+					>
+				: (
+					& Pick<
+						{
+							[
+								NF in keyof { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; } as NF extends
+									string | number ? `${NF}` : never
+							]: { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; }[NF];
+						},
+						& Keys[number]
+						& keyof {
+							[
+								NF in keyof { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; } as NF extends
+									string | number ? `${NF}` : never
+							]: { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; }[NF];
+						}
+					>
+					& Partial<
+						Pick<
+							{ [SF in keyof T as SF extends string | number ? `${SF}` : never]: T[SF]; },
+							& Exclude<
+								Keys[number],
+								keyof {
+									[
+										NF in keyof { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; }[NF];
+								}
+							>
+							& keyof {
+								[SF in keyof T as SF extends string | number ? `${SF}` : never]: T[SF];
+							}
+						>
+					>
+				) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; }
+				: never
+				: never)
+		>
+	: (T extends unknown
+		? (T extends unknown
+			? [
+				([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? false : true
+			: never) extends true
+			? Rec.Sparse<
+				(T extends unknown
+					? ([
+						([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+						: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: T[(T extends unknown ? keyof T & (string | number) : never)])
+					: never),
+				Selected
+			>
+		: (
+			& Pick<
+				{
+					[
+						NF in keyof { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; } as NF extends
+							string | number ? `${NF}` : never
+					]: { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; }[NF];
+				},
+				& Selected
+				& keyof {
+					[
+						NF in keyof { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; } as NF extends
+							string | number ? `${NF}` : never
+					]: { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; }[NF];
+				}
+			>
+			& Partial<
+				Pick<
+					{ [SF in keyof T as SF extends string | number ? `${SF}` : never]: T[SF]; },
+					& Exclude<
+						Selected,
+						keyof {
+							[
+								NF in keyof { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; } as NF extends
+									string | number ? `${NF}` : never
+							]: { [KN in keyof T as {} extends Record<KN, unknown> ? never : KN]: T[KN]; }[NF];
+						}
+					>
+					& keyof {
+						[SF in keyof T as SF extends string | number ? `${SF}` : never]: T[SF];
+					}
+				>
+			>
+		) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; }
+		: never
+		: never);
 type Updated<T, Path extends readonly string[], Out> = [T] extends [never]
 	? Path extends readonly [infer Head extends string, ...infer Rest extends readonly string[]]
-		? { [K in Head]: Rest extends readonly [] ? Out : Updated<{}, Rest, Out>; }
+		? { [UK in Head]: Rest extends readonly [] ? Out : Updated<{}, Rest, Out>; }
 	: Out
 	: T extends object
 		? Path extends readonly [infer Head extends string, ...infer Rest extends readonly string[]]
-			? Simplify<
-				& Omit<StringFields<T>, Head>
-				& { [K in Head]: Rest extends readonly [] ? Out : Updated<FieldAt<T, Head>, Rest, Out>; }
-			>
+			? (
+				& Omit<{ [SF in keyof T as SF extends string | number ? `${SF}` : never]: T[SF]; }, Head>
+				& {
+					[UK in Head]: Rest extends readonly [] ? Out
+						: Updated<
+							(string extends Head
+								? (T extends object
+									? (T extends unknown
+										? ([
+											([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+											: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: T[(T extends unknown ? keyof T & (string | number) : never)])
+										: never)
+									: never)
+								: T extends object ? T[
+										(
+											| Head
+											| (Head extends `${infer N extends number}` ? `${N}` extends Head ? N : Head : Head)
+										) & keyof T
+									]
+								: never),
+							Rest,
+							Out
+						>;
+				}
+			) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; } : never
 		: Out
 	: Path extends readonly [infer Head extends string, ...infer Rest extends readonly string[]]
-		? { [K in Head]: Rest extends readonly [] ? Out : Updated<{}, Rest, Out>; }
+		? { [UK in Head]: Rest extends readonly [] ? Out : Updated<{}, Rest, Out>; }
 	: Out;
 type PathValue<T, Path extends readonly string[]> = Path extends
-	readonly [infer Head extends string, ...infer Rest extends string[]] ? PathValue<FieldAt<T, Head>, Rest>
+	readonly [infer Head extends string, ...infer Rest extends string[]]
+	? PathValue<
+		(string extends Head
+			? (T extends object
+				? (T extends unknown
+					? ([
+						([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+						: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: T[(T extends unknown ? keyof T & (string | number) : never)])
+					: never)
+				: never)
+			: T extends object ? T[
+					(
+						| Head
+						| (Head extends `${infer N extends number}` ? `${N}` extends Head ? N : Head : Head)
+					) & keyof T
+				]
+			: never),
+		Rest
+	>
 	: Path extends readonly [] ? T
 	: unknown;
-// The leaf type a record can deliver to the callback: a union branch that lacks the key (or holds
-// only undefined for it) creates the path instead of delivering a value, so it contributes nothing.
-type GuardLeaf<T, Path extends readonly string[]> = T extends unknown
-	? [NonNullable<PathValue<T, Path>>] extends [never] ? never : PathValue<T, Path>
-	: never;
 // A leaf that can hold a value the callback's annotation does not admit is rejected with a marker
 // naming the record's leaf type and the callback's type, instead of collapsing to `never`.
-type UpdateGuard<T, Path extends readonly string[], Leaf> = [Leaf] extends [never] ? unknown
-	: [GuardLeaf<T, Path>] extends [Leaf] ? unknown
-	: { readonly __updateInLeafMismatch: { readonly recordLeaf: GuardLeaf<T, Path>; readonly callbackLeaf: Leaf; }; };
-type UpdateContext<R extends object, Path extends readonly [string, ...string[]], Leaf> =
-	& R
-	& UpdateGuard<R, Path, Leaf>;
-// A record is admissible when its leaf at the path fits the transform's input. The shape half
-// checks that through assignability for a generic record constrained by the path, and the context
-// half checks it for a record supplied by the pipeline, so a stored operation stays assignable to
-// a pipeline step while a generic wrapper keeps the input record's own fields on the result.
-type ShapeLeaf<Leaf> = [unknown] extends [Leaf] ? unknown : [Leaf] extends [never] ? unknown : Leaf;
 type UpdateShape<T, Path extends readonly string[], Leaf> = Path extends
 	readonly [infer Head extends string, ...infer Rest extends string[]]
 	? {} extends Pick<T, Head & keyof T>
-		? { [K in Head & keyof T]?: Rest extends readonly [] ? ShapeLeaf<Leaf> : UpdateShape<FieldAt<T, Head>, Rest, Leaf>; }
-	: { [K in Head & keyof T]: Rest extends readonly [] ? ShapeLeaf<Leaf> : UpdateShape<FieldAt<T, Head>, Rest, Leaf>; }
+		? {
+			[US in Head & keyof T]?: Rest extends readonly []
+				? ([unknown] extends [Leaf] ? unknown : [Leaf] extends [never] ? unknown : Leaf)
+				: UpdateShape<
+					(string extends Head
+						? (T extends object
+							? (T extends unknown
+								? ([
+									([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+										? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+										: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+											? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+										: never),
+								] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+									: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+										? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+										: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+											? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+										: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+									: T[(T extends unknown ? keyof T & (string | number) : never)])
+								: never)
+							: never)
+						: T extends object ? T[
+								(
+									| Head
+									| (Head extends `${infer N extends number}` ? `${N}` extends Head ? N : Head : Head)
+								) & keyof T
+							]
+						: never),
+					Rest,
+					Leaf
+				>;
+		}
+	: {
+		[US in Head & keyof T]: Rest extends readonly []
+			? ([unknown] extends [Leaf] ? unknown : [Leaf] extends [never] ? unknown : Leaf)
+			: UpdateShape<
+				(string extends Head
+					? (T extends object
+						? (T extends unknown
+							? ([
+								([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+									? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+									: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+										? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+									: never),
+							] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+								: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+									? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+									: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+										? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+									: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+								: T[(T extends unknown ? keyof T & (string | number) : never)])
+							: never)
+						: never)
+					: T extends object ? T[
+							(
+								| Head
+								| (Head extends `${infer N extends number}` ? `${N}` extends Head ? N : Head : Head)
+							) & keyof T
+						]
+					: never),
+				Rest,
+				Leaf
+			>;
+	}
 	: unknown;
-type UpdateOperation<R extends object, Path extends readonly [string, ...string[]], Leaf, Out> = <T extends object>(
-	record: T & (UpdateShape<T, Path, Leaf> | UpdateContext<R, Path, Leaf>) & UpdateGuard<T, Path, Leaf>,
-) => Updated<T, Path, Out>;
-type MaybeValue<T> = T extends CoreMaybe.Some<infer A> ? A : never;
-type ResultValue<T> = T extends CoreResult.Ok<infer A> ? A : never;
-type ResultError<T> = T extends CoreResult.Err<infer E> ? E : never;
-type MaybeFieldsOf<T> = T extends unknown ? NonNullable<T[RecKey<T>]> : never;
-type Simplify<T> = { [K in keyof T]: T[K]; };
-type SequenceResultOutput<T> = T extends unknown
-	? Simplify<
-		& {
-			readonly [
-				K in RecKey<T> as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
-			]: ResultValue<T[K]>;
-		}
-		& {
-			readonly [
-				K in RecKey<T> as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
-			]?: ResultValue<NonNullable<T[K]>>;
-		}
-	>
-	: never;
-type SequenceResultError<T> = T extends unknown ? ResultError<NonNullable<T[RecKey<T>]>> : never;
-type SequenceMaybeOutput<T> = T extends unknown
-	? Simplify<
-		& {
-			readonly [
-				K in RecKey<T> as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
-			]: MaybeValue<T[K]>;
-		}
-		& {
-			readonly [
-				K in RecKey<T> as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
-			]?: MaybeValue<NonNullable<T[K]>>;
-		}
-	>
-	: never;
 
 // =============================================================================
 // Private Helpers & Traverse/Sequence Implementations
 // =============================================================================
-const _isNonEmpty = <T extends object>(record: T): record is T & NonEmptyRecord<RecordValue<T>, `${RecKey<T>}`> =>
-	Object.keys(record).length > 0;
+const _isNonEmpty = <T extends object>(
+	record: T,
+): record is
+	& T
+	& Brand<
+		"NonEmptyRec",
+		(string extends (`${(T extends unknown ? keyof T & (string | number) : never)}`)
+			? Readonly<
+				Partial<
+					Record<
+						string,
+						(T extends unknown
+							? ([
+								([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+									? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+									: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+										? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+									: never),
+							] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+								: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+									? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+									: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+										? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+									: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+								: T[
+									(T extends unknown ? keyof T & (string | number) : never)
+								])
+							: never)
+					>
+				>
+			>
+			: Readonly<
+				Record<
+					(`${(T extends unknown ? keyof T & (string | number) : never)}`),
+					(T extends unknown
+						? ([
+							([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never),
+						] extends [never] ? T[
+								(T extends unknown ? keyof T & (string | number) : never)
+							]
+							: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+							: T[(T extends unknown ? keyof T & (string | number) : never)])
+						: never)
+				>
+			>) & {
+			readonly [nonEmptyValueBrand]: T extends unknown
+				? ([
+					([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+					: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: T[(T extends unknown ? keyof T & (string | number) : never)])
+				: never;
+		}
+	> => Object.keys(record).length > 0;
 
 const _setKey = <A>(record: Record<string, A>, key: string, value: A): void => {
 	if (key === "__proto__") {
@@ -246,11 +404,102 @@ const _setKey = <A>(record: Record<string, A>, key: string, value: A): void => {
 	}
 };
 
-function traverseMaybe<R extends object, B, A = object extends R ? unknown : RecordValue<R>>(
+function traverseMaybe<
+	R extends object,
+	B,
+	A = object extends R ? unknown
+		: (R extends unknown
+			? ([
+				([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? R[(R extends unknown ? keyof R & (string | number) : never)]
+				: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: R[(R extends unknown ? keyof R & (string | number) : never)])
+			: never),
+>(
 	transform: (value: A) => CoreMaybe<B>,
 ): {
-	<T extends object>(record: EntriesOf<T, A>): CoreMaybe<MappedRecord<T, B>>;
-	(record: Context<R, A>): CoreMaybe<MappedRecord<R, B>>;
+	<T extends object>(
+		record:
+			& T
+			& ((T extends unknown
+				? ([
+					([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? T[
+						(T extends unknown ? keyof T & (string | number) : never)
+					]
+					: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: T[
+						(T extends unknown ? keyof T & (string | number) : never)
+					])
+				: never) extends A ? unknown : never),
+	): CoreMaybe<
+		(T extends unknown
+			? (T extends unknown
+				? [
+					([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? false : true
+				: never) extends true ? Rec.Sparse<B, (T extends unknown ? keyof T & (string | number) : never) & string>
+			: string extends keyof T ? Rec.Sparse<B>
+			: { readonly [MappedKey in keyof T as MappedKey extends string | number ? `${MappedKey}` : never]: B; }
+			: never)
+	>;
+	(
+		record: object extends R ? never
+			: (
+				& R
+				& ((R extends unknown
+					? ([
+						([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? R[
+							(R extends unknown ? keyof R & (string | number) : never)
+						]
+						: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: R[(R extends unknown ? keyof R & (string | number) : never)])
+					: never) extends A ? unknown : never)
+			),
+	): CoreMaybe<
+		(R extends unknown
+			? (R extends unknown
+				? [
+					([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? false : true
+				: never) extends true ? Rec.Sparse<B, (R extends unknown ? keyof R & (string | number) : never) & string>
+			: string extends keyof R ? Rec.Sparse<B>
+			: { readonly [MappedKey in keyof R as MappedKey extends string | number ? `${MappedKey}` : never]: B; }
+			: never)
+	>;
 };
 function traverseMaybe<A, B>(transform: (value: A) => CoreMaybe<B>) {
 	return (record: object) => {
@@ -278,7 +527,7 @@ function traverseMaybe<A, B>(transform: (value: A) => CoreMaybe<B>) {
  * Symbol keys are ignored. A field whose value is `undefined` is skipped and typed optional in
  * the output record.
  *
- * @see {@link Rec.sequence.Result} to sequence Results instead.
+ * @see {@link Rec | Rec.sequence.Result} to sequence Results instead.
  *
  * @example
  * ```ts
@@ -286,8 +535,35 @@ function traverseMaybe<A, B>(transform: (value: A) => CoreMaybe<B>) {
  * ```
  */
 const sequenceMaybe = <T extends object = {}>(
-	record: T & { readonly [K in RecKey<T>]?: CoreMaybe<unknown> | undefined; },
-): CoreMaybe<SequenceMaybeOutput<T>> => {
+	record:
+		& T
+		& { readonly [K in (T extends unknown ? keyof T & (string | number) : never)]?: CoreMaybe<unknown> | undefined; },
+): CoreMaybe<
+	(T extends unknown ? (
+			& {
+				readonly [
+					SR in (T extends unknown ? keyof T & (string | number) : never) as {} extends Record<SR, unknown> ? never
+						: undefined extends T[SR] ? never
+						: SR
+				]:
+					(T[SR] extends infer MaybeValueBranch
+						? (MaybeValueBranch extends CoreMaybe.Some<infer MaybePayload> ? MaybePayload : never)
+						: never);
+			}
+			& {
+				readonly [
+					SR in (T extends unknown ? keyof T & (string | number) : never) as {} extends Record<SR, unknown> ? SR
+						: undefined extends T[SR] ? SR
+						: never
+				]?:
+					(NonNullable<T[SR]> extends infer MaybeValueBranch
+						? (MaybeValueBranch extends CoreMaybe.Some<infer MaybePayload> ? MaybePayload : never) : never);
+			}
+		) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; }
+		: never
+		: never)
+> => {
+	type SequenceMaybe = ReturnType<typeof sequenceMaybe<T>>;
 	const result: Record<string, unknown> = {};
 	const recordKeys = Object.keys(record);
 	for (let i = 0; i < recordKeys.length; i++) {
@@ -297,18 +573,112 @@ const sequenceMaybe = <T extends object = {}>(
 			continue;
 		}
 		if (maybeVal.kind === "None") {
-			return maybeVal as CoreMaybe<SequenceMaybeOutput<T>>;
+			return maybeVal as SequenceMaybe;
 		}
 		_setKey(result, key, maybeVal.value);
 	}
-	return { kind: "Some", value: result } as CoreMaybe<SequenceMaybeOutput<T>>;
+	return { kind: "Some", value: result } as SequenceMaybe;
 };
 
-function traverseResult<R extends object, E = never, B = never, A = object extends R ? unknown : RecordValue<R>>(
+function traverseResult<
+	R extends object,
+	E = never,
+	B = never,
+	A = object extends R ? unknown
+		: (R extends unknown
+			? ([
+				([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? R[(R extends unknown ? keyof R & (string | number) : never)]
+				: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: R[(R extends unknown ? keyof R & (string | number) : never)])
+			: never),
+>(
 	transform: (value: A) => CoreResult<E, B>,
 ): {
-	<T extends object>(record: EntriesOf<T, A>): CoreResult<E, MappedRecord<T, B>>;
-	(record: Context<R, A>): CoreResult<E, MappedRecord<R, B>>;
+	<T extends object>(
+		record:
+			& T
+			& ((T extends unknown
+				? ([
+					([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? T[
+						(T extends unknown ? keyof T & (string | number) : never)
+					]
+					: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: T[
+						(T extends unknown ? keyof T & (string | number) : never)
+					])
+				: never) extends A ? unknown : never),
+	): CoreResult<
+		E,
+		(T extends unknown
+			? (T extends unknown
+				? [
+					([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? false : true
+				: never) extends true ? Rec.Sparse<B, (T extends unknown ? keyof T & (string | number) : never) & string>
+			: string extends keyof T ? Rec.Sparse<B>
+			: { readonly [MappedKey in keyof T as MappedKey extends string | number ? `${MappedKey}` : never]: B; }
+			: never)
+	>;
+	(
+		record: object extends R ? never
+			: (
+				& R
+				& ((R extends unknown
+					? ([
+						([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? R[
+							(R extends unknown ? keyof R & (string | number) : never)
+						]
+						: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: R[(R extends unknown ? keyof R & (string | number) : never)])
+					: never) extends A ? unknown : never)
+			),
+	): CoreResult<
+		E,
+		(R extends unknown
+			? (R extends unknown
+				? [
+					([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? false : true
+				: never) extends true ? Rec.Sparse<B, (R extends unknown ? keyof R & (string | number) : never) & string>
+			: string extends keyof R ? Rec.Sparse<B>
+			: { readonly [MappedKey in keyof R as MappedKey extends string | number ? `${MappedKey}` : never]: B; }
+			: never)
+	>;
 };
 function traverseResult<E, A, B>(transform: (value: A) => CoreResult<E, B>) {
 	return (record: object) => {
@@ -333,7 +703,7 @@ function traverseResult<E, A, B>(transform: (value: A) => CoreResult<E, B>) {
  * Symbol keys are ignored. A field whose value is `undefined` is skipped and typed optional in
  * the output record.
  *
- * @see {@link Rec.sequence.Maybe} to sequence Maybes instead.
+ * @see {@link Rec | Rec.sequence.Maybe} to sequence Maybes instead.
  *
  * @example
  * ```ts
@@ -341,9 +711,43 @@ function traverseResult<E, A, B>(transform: (value: A) => CoreResult<E, B>) {
  * ```
  */
 const sequenceResult = <T extends object = {}>(
-	record: T & { readonly [K in RecKey<T>]?: CoreResult<unknown, unknown> | undefined; },
-): CoreResult<SequenceResultError<T>, SequenceResultOutput<T>> => {
-	type SequenceResult = CoreResult<SequenceResultError<T>, SequenceResultOutput<T>>;
+	record:
+		& T
+		& {
+			readonly [K in (T extends unknown ? keyof T & (string | number) : never)]?: CoreResult<unknown, unknown> | undefined;
+		},
+): CoreResult<
+	(T extends unknown ? (NonNullable<
+			T[(T extends unknown ? keyof T & (string | number) : never)]
+		> extends infer ResultErrorBranch
+			? (ResultErrorBranch extends CoreResult.Err<infer ResultErrorPayload> ? ResultErrorPayload : never)
+			: never)
+		: never),
+	(T extends unknown ? (
+			& {
+				readonly [
+					SR in (T extends unknown ? keyof T & (string | number) : never) as {} extends Record<SR, unknown> ? never
+						: undefined extends T[SR] ? never
+						: SR
+				]:
+					(T[SR] extends infer ResultValueBranch
+						? (ResultValueBranch extends CoreResult.Ok<infer ResultValuePayload> ? ResultValuePayload : never)
+						: never);
+			}
+			& {
+				readonly [
+					SR in (T extends unknown ? keyof T & (string | number) : never) as {} extends Record<SR, unknown> ? SR
+						: undefined extends T[SR] ? SR
+						: never
+				]?:
+					(NonNullable<T[SR]> extends infer ResultValueBranch
+						? (ResultValueBranch extends CoreResult.Ok<infer ResultValuePayload> ? ResultValuePayload : never)
+						: never);
+			}
+		) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; } : never
+		: never)
+> => {
+	type SequenceResult = ReturnType<typeof sequenceResult<T>>;
 	const result: Record<string, unknown> = {};
 	const recordKeys = Object.keys(record);
 	for (let i = 0; i < recordKeys.length; i++) {
@@ -382,7 +786,7 @@ const RecIs = {
 	/**
 	 * Returns true if the record has no keys.
 	 *
-	 * @see {@link nonEmpty} for checking if a record has keys.
+	 * @see {@link Rec | Rec.is.nonEmpty} for checking if a record has keys.
 	 *
 	 * @example
 	 * ```ts
@@ -395,7 +799,7 @@ const RecIs = {
 	/**
 	 * Type guard to check if a record is non-empty.
 	 *
-	 * @see {@link empty} for checking if a record has no keys.
+	 * @see {@link Rec | Rec.is.empty} for checking if a record has no keys.
 	 *
 	 * @example
 	 * ```ts
@@ -422,7 +826,7 @@ function mapValues<A, B>(transform: (value: A) => B) {
  * Transforms each value in a record. Declared keys stay on the result; an open dictionary returns
  * a `Rec.Sparse` record.
  *
- * @see {@link mapWithKey} for transforming values with key access.
+ * @see {@link Rec | Rec.mapWithKey} for transforming values with key access.
  * @see {@link mapKeys} for transforming keys while preserving values.
  * @see {@link mapEntries} for transforming keys and values simultaneously.
  *
@@ -431,9 +835,99 @@ function mapValues<A, B>(transform: (value: A) => B) {
  * pipe({ a: 1, b: 2 }, Rec.map(n => n * 2)); // { a: 2, b: 4 }
  * ```
  */
-function map<R extends object, B, A = object extends R ? unknown : RecordValue<R>>(
+function map<
+	R extends object,
+	B,
+	A = object extends R ? unknown
+		: (R extends unknown
+			? ([
+				([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? R[(R extends unknown ? keyof R & (string | number) : never)]
+				: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: R[(R extends unknown ? keyof R & (string | number) : never)])
+			: never),
+>(
 	transform: (value: A) => B,
-): MapOperation<R, A, B>;
+): {
+	<T extends object>(
+		record:
+			& T
+			& ((T extends unknown
+				? ([
+					([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? T[
+						(T extends unknown ? keyof T & (string | number) : never)
+					]
+					: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: T[
+						(T extends unknown ? keyof T & (string | number) : never)
+					])
+				: never) extends A ? unknown : never),
+	): T extends unknown
+		? (T extends unknown
+			? [
+				([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? false : true
+			: never) extends true ? Rec.Sparse<B, (T extends unknown ? keyof T & (string | number) : never) & string>
+		: string extends keyof T ? Rec.Sparse<B>
+		: { readonly [MappedKey in keyof T as MappedKey extends string | number ? `${MappedKey}` : never]: B; }
+		: never;
+	(
+		record: object extends R ? never
+			: (
+				& R
+				& ((R extends unknown
+					? ([
+						([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? R[
+							(R extends unknown ? keyof R & (string | number) : never)
+						]
+						: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: R[(R extends unknown ? keyof R & (string | number) : never)])
+					: never) extends A ? unknown : never)
+			),
+	): R extends unknown
+		? (R extends unknown
+			? [
+				([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? false : true
+			: never) extends true ? Rec.Sparse<B, (R extends unknown ? keyof R & (string | number) : never) & string>
+		: string extends keyof R ? Rec.Sparse<B>
+		: { readonly [MappedKey in keyof R as MappedKey extends string | number ? `${MappedKey}` : never]: B; }
+		: never;
+};
 function map<A, B>(transform: (value: A) => B) {
 	return mapValues(transform);
 }
@@ -453,9 +947,75 @@ function map<A, B>(transform: (value: A) => B) {
  * ```
  */
 const filterMap =
-	<R extends object, B, A = object extends R ? unknown : RecordValue<R>>(
+	<
+		R extends object,
+		B,
+		A = object extends R ? unknown
+			: (R extends unknown
+				? ([
+					([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? R[(R extends unknown ? keyof R & (string | number) : never)]
+					: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: R[(R extends unknown ? keyof R & (string | number) : never)])
+				: never),
+	>(
 		transform: (value: A) => CoreMaybe<B>,
-	): SelectOperation<R, A, Rec.Sparse<B>> =>
+	): {
+		<T extends object>(
+			record:
+				& T
+				& ((T extends unknown
+					? ([
+						([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? T[
+							(T extends unknown ? keyof T & (string | number) : never)
+						]
+						: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: T[
+							(T extends unknown ? keyof T & (string | number) : never)
+						])
+					: never) extends A ? unknown : never),
+		): Rec.Sparse<B>;
+		(
+			record: object extends R ? never
+				: (
+					& R
+					& ((R extends unknown
+						? ([
+							([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never),
+						] extends [never] ? R[
+								(R extends unknown ? keyof R & (string | number) : never)
+							]
+							: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+							: R[(R extends unknown ? keyof R & (string | number) : never)])
+						: never) extends A ? unknown : never)
+				),
+		): Rec.Sparse<B>;
+	} =>
 	<T extends object>(record: T): Rec.Sparse<B> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, B> = {};
@@ -484,7 +1044,7 @@ function mapKeyValues<A, B>(transform: (key: string, value: A) => B) {
  * Transforms each value in a record, also receiving the key. Declared keys stay on the result; an
  * open dictionary returns a `Rec.Sparse` record.
  *
- * @see {@link map} for transforming values without key access.
+ * @see {@link Rec | Rec.map} for transforming values without key access.
  *
  * @example
  * ```ts
@@ -492,9 +1052,99 @@ function mapKeyValues<A, B>(transform: (key: string, value: A) => B) {
  * // { a: "a:1", b: "b:2" }
  * ```
  */
-function mapWithKey<R extends object, B, A = object extends R ? unknown : RecordValue<R>>(
+function mapWithKey<
+	R extends object,
+	B,
+	A = object extends R ? unknown
+		: (R extends unknown
+			? ([
+				([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? R[(R extends unknown ? keyof R & (string | number) : never)]
+				: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: R[(R extends unknown ? keyof R & (string | number) : never)])
+			: never),
+>(
 	transform: (key: string, value: A) => B,
-): MapOperation<R, A, B>;
+): {
+	<T extends object>(
+		record:
+			& T
+			& ((T extends unknown
+				? ([
+					([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? T[
+						(T extends unknown ? keyof T & (string | number) : never)
+					]
+					: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: T[
+						(T extends unknown ? keyof T & (string | number) : never)
+					])
+				: never) extends A ? unknown : never),
+	): T extends unknown
+		? (T extends unknown
+			? [
+				([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? false : true
+			: never) extends true ? Rec.Sparse<B, (T extends unknown ? keyof T & (string | number) : never) & string>
+		: string extends keyof T ? Rec.Sparse<B>
+		: { readonly [MappedKey in keyof T as MappedKey extends string | number ? `${MappedKey}` : never]: B; }
+		: never;
+	(
+		record: object extends R ? never
+			: (
+				& R
+				& ((R extends unknown
+					? ([
+						([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? R[
+							(R extends unknown ? keyof R & (string | number) : never)
+						]
+						: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: R[(R extends unknown ? keyof R & (string | number) : never)])
+					: never) extends A ? unknown : never)
+			),
+	): R extends unknown
+		? (R extends unknown
+			? [
+				([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? false : true
+			: never) extends true ? Rec.Sparse<B, (R extends unknown ? keyof R & (string | number) : never) & string>
+		: string extends keyof R ? Rec.Sparse<B>
+		: { readonly [MappedKey in keyof R as MappedKey extends string | number ? `${MappedKey}` : never]: B; }
+		: never;
+};
 function mapWithKey<A, B>(transform: (key: string, value: A) => B) {
 	return mapKeyValues(transform);
 }
@@ -512,9 +1162,74 @@ function mapWithKey<A, B>(transform: (key: string, value: A) => B) {
  * ```
  */
 const filter =
-	<R extends object, A = object extends R ? unknown : RecordValue<R>>(
+	<
+		R extends object,
+		A = object extends R ? unknown
+			: (R extends unknown
+				? ([
+					([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? R[(R extends unknown ? keyof R & (string | number) : never)]
+					: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: R[(R extends unknown ? keyof R & (string | number) : never)])
+				: never),
+	>(
 		predicate: (value: A) => boolean,
-	): SelectOperation<R, A, Rec.Sparse<A>> =>
+	): {
+		<T extends object>(
+			record:
+				& T
+				& ((T extends unknown
+					? ([
+						([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? T[
+							(T extends unknown ? keyof T & (string | number) : never)
+						]
+						: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: T[
+							(T extends unknown ? keyof T & (string | number) : never)
+						])
+					: never) extends A ? unknown : never),
+		): Rec.Sparse<A>;
+		(
+			record: object extends R ? never
+				: (
+					& R
+					& ((R extends unknown
+						? ([
+							([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never),
+						] extends [never] ? R[
+								(R extends unknown ? keyof R & (string | number) : never)
+							]
+							: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+							: R[(R extends unknown ? keyof R & (string | number) : never)])
+						: never) extends A ? unknown : never)
+				),
+		): Rec.Sparse<A>;
+	} =>
 	<T extends object>(record: T): Rec.Sparse<A> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, A> = {};
@@ -541,9 +1256,74 @@ const filter =
  * ```
  */
 const filterWithKey =
-	<R extends object, A = object extends R ? unknown : RecordValue<R>>(
+	<
+		R extends object,
+		A = object extends R ? unknown
+			: (R extends unknown
+				? ([
+					([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? R[(R extends unknown ? keyof R & (string | number) : never)]
+					: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: R[(R extends unknown ? keyof R & (string | number) : never)])
+				: never),
+	>(
 		predicate: (key: string, value: A) => boolean,
-	): SelectOperation<R, A, Rec.Sparse<A>> =>
+	): {
+		<T extends object>(
+			record:
+				& T
+				& ((T extends unknown
+					? ([
+						([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? T[
+							(T extends unknown ? keyof T & (string | number) : never)
+						]
+						: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: T[
+							(T extends unknown ? keyof T & (string | number) : never)
+						])
+					: never) extends A ? unknown : never),
+		): Rec.Sparse<A>;
+		(
+			record: object extends R ? never
+				: (
+					& R
+					& ((R extends unknown
+						? ([
+							([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never),
+						] extends [never] ? R[
+								(R extends unknown ? keyof R & (string | number) : never)
+							]
+							: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+							: R[(R extends unknown ? keyof R & (string | number) : never)])
+						: never) extends A ? unknown : never)
+				),
+		): Rec.Sparse<A>;
+	} =>
 	<T extends object>(record: T): Rec.Sparse<A> => {
 		const recordKeys = Object.keys(record);
 		const result: Record<string, A> = {};
@@ -570,11 +1350,82 @@ const filterWithKey =
  * pipe(open, Rec.lookup("c")); // None
  * ```
  */
-const lookup = <K extends string>(key: K): LookupOperation<K> =>
-	((record: object): CoreMaybe<unknown> =>
+const lookup = <K extends string>(
+	key: K,
+): string extends K
+	? <T extends object>(
+		record: T,
+	) => CoreMaybe<
+		(T extends unknown
+			? ([
+				([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+				: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: T[(T extends unknown ? keyof T & (string | number) : never)])
+			: never)
+	>
+	: <T extends object>(
+		record:
+			& T
+			& (
+				| Record<K, unknown>
+				| (string extends K ? unknown
+					: [K] extends [`${(T extends unknown ? keyof T & (string | number) : never)}`] ? unknown : MissingLookupKey<T, K>)
+			),
+	) => CoreMaybe<
+		(string extends K
+			? (T extends unknown
+				? ([
+					([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+					: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: T[(T extends unknown ? keyof T & (string | number) : never)])
+				: never)
+			: [K] extends [`${(T extends unknown ? keyof T & (string | number) : never)}`]
+				? (T extends unknown
+					? symbol extends keyof T
+						? ([
+							([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never),
+						] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+							: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+							: T[(T extends unknown ? keyof T & (string | number) : never)])
+					: K extends keyof { [SF in keyof T as SF extends string | number ? `${SF}` : never]: T[SF]; }
+						? { [SF in keyof T as SF extends string | number ? `${SF}` : never]: T[SF]; }[K]
+					: never
+					: never)
+			: never)
+	> =>
+{
+	type LookupResult = ReturnType<typeof lookup<K>>;
+	return ((record: object): CoreMaybe<unknown> =>
 		Object.hasOwn(record, key)
 			? CoreMaybe.make.some((record as Record<string, unknown>)[key])
-			: CoreMaybe.make.none()) as LookupOperation<K>;
+			: CoreMaybe.make.none()) as LookupResult;
+};
 
 /**
  * Returns enumerable string keys, including numeric keys converted to strings.
@@ -587,7 +1438,8 @@ const lookup = <K extends string>(key: K): LookupOperation<K> =>
  * Rec.keys({ a: 1, b: 2 }); // ["a", "b"]
  * ```
  */
-const keys = <T extends object>(record: T): readonly (`${RecKey<T>}`)[] => Object.keys(record) as (`${RecKey<T>}`)[];
+const keys = <T extends object>(record: T): readonly `${(T extends unknown ? keyof T & (string | number) : never)}`[] =>
+	Object.keys(record) as `${(T extends unknown ? keyof T & (string | number) : never)}`[];
 
 /**
  * Returns all values of a record.
@@ -600,7 +1452,39 @@ const keys = <T extends object>(record: T): readonly (`${RecKey<T>}`)[] => Objec
  * Rec.values({ a: 1, b: 2 }); // [1, 2]
  * ```
  */
-const values = <T extends object>(record: T): readonly RecordValue<T>[] => Object.values(record) as RecordValue<T>[];
+const values = <T extends object>(
+	record: T,
+): readonly (T extends unknown
+	? ([
+		([T] extends [{ readonly [entryBrand]: infer EntryValue; }] ? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+			: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+				? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+			: never),
+	] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+		: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+			? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+			: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+				? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+			: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+		: T[(T extends unknown ? keyof T & (string | number) : never)])
+	: never)[] =>
+	Object.values(
+		record,
+	) as (T extends unknown
+		? ([
+			([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+				? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+				: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+					? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+				: never),
+		] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+			: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+				? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+				: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+					? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+				: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+			: T[(T extends unknown ? keyof T & (string | number) : never)])
+		: never)[];
 
 /**
  * Returns all key-value pairs of a record.
@@ -613,8 +1497,46 @@ const values = <T extends object>(record: T): readonly RecordValue<T>[] => Objec
  * Rec.entries({ a: 1, b: 2 }); // [["a", 1], ["b", 2]]
  * ```
  */
-const entries = <T extends object>(record: T): readonly (readonly [`${RecKey<T>}`, RecordValue<T>])[] =>
-	Object.entries(record) as unknown as (readonly [`${RecKey<T>}`, RecordValue<T>])[];
+const entries = <T extends object>(
+	record: T,
+): readonly (readonly [
+	`${(T extends unknown ? keyof T & (string | number) : never)}`,
+	(T extends unknown
+		? ([
+			([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+				? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+				: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+					? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+				: never),
+		] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+			: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+				? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+				: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+					? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+				: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+			: T[(T extends unknown ? keyof T & (string | number) : never)])
+		: never),
+])[] =>
+	Object.entries(
+		record,
+	) as unknown as (readonly [
+		`${(T extends unknown ? keyof T & (string | number) : never)}`,
+		(T extends unknown
+			? ([
+				([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+				: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: T[(T extends unknown ? keyof T & (string | number) : never)])
+			: never),
+	])[];
 
 // --- from ---
 const RecFrom = {
@@ -627,39 +1549,6 @@ const RecFrom = {
 	 * ```
 	 */
 	entries: <A>(pairs: readonly (readonly [string, A])[]): Rec.Sparse<A> => Object.fromEntries(pairs) as Rec.Sparse<A>,
-};
-
-/**
- * Groups elements of an array into a `Rec.Sparse` record keyed by the result of `keyBy`. Each key
- * maps to the array of elements that produced it, in insertion order; only produced keys are present.
- *
- * Unlike `Dict.groupBy`, keys are always strings. Use `Dict.groupBy` when you need non-string
- * keys or want to avoid the plain-object prototype chain.
- *
- * @example
- * ```ts
- * pipe(
- *   ["apple", "avocado", "banana", "blueberry"],
- *   Rec.groupBy(s => s[0]),
- * ); // { a: ["apple", "avocado"], b: ["banana", "blueberry"] }
- * ```
- */
-const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Rec.Sparse<readonly A[]> => {
-	const result: Record<string, A[]> = {};
-	const n = items.length;
-	for (let i = 0; i < n; i++) {
-		const item = items[i];
-		const key = keyBy(item);
-		const group = result[key];
-		if (Array.isArray(group)) {
-			group.push(item);
-		} else if (key === "__proto__") {
-			Object.defineProperty(result, key, { value: [item], writable: true, enumerable: true, configurable: true });
-		} else {
-			result[key] = [item];
-		}
-	}
-	return result as Rec.Sparse<A[]>;
 };
 
 /**
@@ -698,8 +1587,61 @@ const pick =
  * pipe({ a: 1, b: 2, c: 3 }, Rec.omit("b")); // { a: 1, c: 3 }
  * ```
  */
-const omit =
-	<const Keys extends readonly string[]>(...omittedKeys: Keys) => <A extends object>(record: A): Omitted<A, Keys> => {
+const omit = <const Keys extends readonly string[]>(...omittedKeys: Keys) => {
+	function omitRecord<A extends object>(
+		record: A,
+	): A extends unknown
+		? (A extends unknown
+			? [
+				([A] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [A] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? false : true
+			: never) extends true
+			? Rec.Sparse<
+				(A extends unknown
+					? ([
+						([A] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [A] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? A[(A extends unknown ? keyof A & (string | number) : never)]
+						: ([A] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [A] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: A[(A extends unknown ? keyof A & (string | number) : never)])
+					: never),
+				Exclude<(A extends unknown ? keyof A & (string | number) : never) & string, DefiniteOmitted<Keys>>
+			>
+		: (
+			& {
+				[
+					OP in keyof A as OP extends string | number
+						? string extends Keys[number] ? never
+						: {} extends Record<OP, unknown> ? never : `${OP}` extends `${Keys[number]}` ? never
+						: OP
+						: never
+				]: A[OP];
+			}
+			& {
+				[
+					OP in keyof A as OP extends string | number
+						? `${OP}` extends DefiniteOmitted<Keys> ? never
+						: {} extends Record<OP, unknown> ? OP : `${OP}` extends `${Keys[number]}` ? OP
+						: never
+						: never
+				]?: A[OP];
+			}
+		) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; }
+		: never
+		: never
+	{
+		type OmitResult = ReturnType<typeof omitRecord<A>>;
 		const omitSet = new Set<string>(omittedKeys);
 		const result = {} as Record<string, unknown>;
 		const recKeys = Object.keys(record);
@@ -709,46 +1651,568 @@ const omit =
 				_setKey(result, key, (record as Record<string, unknown>)[key]);
 			}
 		}
-		return result as Omitted<A, Keys>;
-	};
+		return result as OmitResult;
+	}
+	return omitRecord;
+};
 
 /**
  * Merges two records. Values from the second record take precedence. A dynamic overlay keeps base
  * fields required and widens their value type where an override is possible.
  *
- * @see {@link mergeWith} for merging records with custom collision resolution.
+ * @see {@link Rec | Rec.mergeWith} for merging records with custom collision resolution.
  *
  * @example
  * ```ts
  * pipe({ a: 1, b: 2 }, Rec.merge({ b: 3, c: 4 })); // { a: 1, b: 3, c: 4 }
  * ```
  */
-const merge = <const O extends object>(other: O) => <M extends object>(record: M): Merged<M, O> =>
-	({ ...record, ...other }) as Merged<M, O>;
-
-// A possible override can change the value of an existing field, but cannot remove it.
-type RequiredKeys<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? never : K; }[keyof T];
-type MergeFields<M, O> =
-	& {
-		readonly [K in RequiredKeys<Named<M>> | RequiredKeys<Named<O>>]: K extends RequiredKeys<Named<O>> ? Named<O>[K]
-			: Lookup<M, K> | Lookup<O, K>;
+const merge = <const O extends object>(other: O) => {
+	function mergeRecords<M extends object>(
+		record: M,
+	): M extends unknown
+		? (O extends unknown
+			? (string extends keyof M | keyof O
+				?
+					& Readonly<
+						Partial<
+							Record<
+								string,
+								| (M extends unknown
+									? ([
+										([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never),
+									] extends [never] ? M[
+											(M extends unknown ? keyof M & (string | number) : never)
+										]
+										: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+										: M[(M extends unknown ? keyof M & (string | number) : never)])
+									: never)
+								| (O extends unknown
+									? ([
+										([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never),
+									] extends [never] ? O[
+											(O extends unknown ? keyof O & (string | number) : never)
+										]
+										: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+										: O[
+											(O extends unknown ? keyof O & (string | number) : never)
+										])
+									: never)
+							>
+						>
+					>
+					& (
+						& {
+							readonly [
+								K1 in
+									| {
+										[
+											RQ in keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]-?: {} extends Pick<
+											{
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											},
+											RQ
+										> ? never
+											: RQ;
+									}[
+										keyof {
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										}
+									]
+									| {
+										[
+											RQ in keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											}
+										]-?: {} extends Pick<
+											{
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											},
+											RQ
+										> ? never
+											: RQ;
+									}[
+										keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										}
+									]
+							]: K1 extends {
+								[
+									RQ in keyof {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									}
+								]-?: {} extends Pick<
+									{
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									},
+									RQ
+								> ? never
+									: RQ;
+							}[
+								keyof {
+									[
+										NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+								}
+							] ? {
+									[
+										NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: {
+										[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+									}[NF];
+								}[K1]
+								:
+									| (M extends unknown
+										? symbol extends keyof M
+											? ([
+												([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+												: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: M[(M extends unknown ? keyof M & (string | number) : never)])
+										: K1 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+											? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K1]
+										: never
+										: never)
+									| (O extends unknown
+										? symbol extends keyof O
+											? ([
+												([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+												: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: O[(O extends unknown ? keyof O & (string | number) : never)])
+										: K1 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+											? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K1]
+										: never
+										: never);
+						}
+						& {
+							readonly [
+								K2 in
+									& Exclude<
+										| keyof {
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										}
+										| keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: {
+												[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+											}[NF];
+										},
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof {
+															[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+														} as NF extends string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											}
+										]
+									>
+									& string
+							]?:
+								| (M extends unknown
+									? symbol extends keyof M
+										? ([
+											([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+											: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: M[(M extends unknown ? keyof M & (string | number) : never)])
+									: K2 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+										? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K2]
+									: never
+									: never)
+								| (O extends unknown
+									? symbol extends keyof O
+										? ([
+											([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+											: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: O[(O extends unknown ? keyof O & (string | number) : never)])
+									: K2 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+										? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K2]
+									: never
+									: never);
+						}
+					)
+				: (
+					& {
+						readonly [
+							K1 in
+								| {
+									[
+										RQ in keyof {
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										}
+									]-?: {} extends Pick<
+										{
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										},
+										RQ
+									> ? never
+										: RQ;
+								}[
+									keyof {
+										[
+											NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+									}
+								]
+								| {
+									[
+										RQ in keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										}
+									]-?: {} extends Pick<
+										{
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										},
+										RQ
+									> ? never
+										: RQ;
+								}[
+									keyof {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									}
+								]
+						]: K1 extends {
+							[
+								RQ in keyof {
+									[
+										NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+								}
+							]-?: {} extends Pick<
+								{
+									[
+										NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+								},
+								RQ
+							> ? never
+								: RQ;
+						}[
+							keyof {
+								[
+									NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+							}
+						] ? {
+								[
+									NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: {
+									[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+								}[NF];
+							}[K1]
+							:
+								| (M extends unknown
+									? symbol extends keyof M
+										? ([
+											([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+											: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: M[(M extends unknown ? keyof M & (string | number) : never)])
+									: K1 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+										? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K1]
+									: never
+									: never)
+								| (O extends unknown
+									? symbol extends keyof O
+										? ([
+											([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+											: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: O[(O extends unknown ? keyof O & (string | number) : never)])
+									: K1 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+										? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K1]
+									: never
+									: never);
+					}
+					& {
+						readonly [
+							K2 in
+								& Exclude<
+									| keyof {
+										[
+											NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+									}
+									| keyof {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: {
+											[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+										}[NF];
+									},
+									| {
+										[
+											RQ in keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]-?: {} extends Pick<
+											{
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											},
+											RQ
+										> ? never
+											: RQ;
+									}[
+										keyof {
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										}
+									]
+									| {
+										[
+											RQ in keyof {
+												[
+													NF in keyof {
+														[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+													} as NF extends string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											}
+										]-?: {} extends Pick<
+											{
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											},
+											RQ
+										> ? never
+											: RQ;
+									}[
+										keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										}
+									]
+								>
+								& string
+						]?:
+							| (M extends unknown
+								? symbol extends keyof M
+									? ([
+										([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never),
+									] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+										: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+										: M[(M extends unknown ? keyof M & (string | number) : never)])
+								: K2 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+									? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K2]
+								: never
+								: never)
+							| (O extends unknown
+								? symbol extends keyof O
+									? ([
+										([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never),
+									] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+										: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+										: O[(O extends unknown ? keyof O & (string | number) : never)])
+								: K2 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+									? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K2]
+								: never
+								: never);
+					}
+				) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; }
+				: never)
+			: never)
+		: never
+	{
+		type MergeResult = ReturnType<typeof mergeRecords<M>>;
+		return ({ ...record, ...other }) as MergeResult;
 	}
-	& {
-		readonly [K in Exclude<keyof Named<M> | keyof Named<O>, RequiredKeys<Named<M>> | RequiredKeys<Named<O>>> & string]?:
-			| Lookup<M, K>
-			| Lookup<O, K>;
-	};
-type Merged<M, O> = M extends unknown
-	? O extends unknown
-		? string extends keyof M | keyof O
-			? Readonly<Partial<Record<string, RecordValue<M> | RecordValue<O>>>> & MergeFields<M, O>
-		: Simplify<MergeFields<M, O>>
-	: never
-	: never;
+	return mergeRecords;
+};
 
-type MergedValues<M, O, A> = string extends keyof M | keyof O
-	? Rec.Sparse<A> & Readonly<Record<RequiredKeys<Named<M>> | RequiredKeys<Named<O>>, A>>
-	: MappedRecord<Merged<M, O>, A>;
 const _mergeWithRecords = <A>(
 	combine: (first: A, second: A) => A,
 	first: Readonly<Record<string, A>>,
@@ -788,8 +2252,1319 @@ const _mergeWithRecords = <A>(
 function mergeWith<A>(
 	combine: (first: A, second: A) => A,
 ): {
-	<O extends object>(second: EntriesOf<O, A>): <M extends object>(first: EntriesOf<M, A>) => MergedValues<M, O, A>;
-	<M extends object, O extends object>(first: EntriesOf<M, A>, second: EntriesOf<O, A>): MergedValues<M, O, A>;
+	<O extends object>(
+		second:
+			& O
+			& ((O extends unknown
+				? ([
+					([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? O[
+						(O extends unknown ? keyof O & (string | number) : never)
+					]
+					: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: O[
+						(O extends unknown ? keyof O & (string | number) : never)
+					])
+				: never) extends A ? unknown : never),
+	): <M extends object>(
+		first:
+			& M
+			& ((M extends unknown
+				? ([
+					([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? M[
+						(M extends unknown ? keyof M & (string | number) : never)
+					]
+					: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: M[
+						(M extends unknown ? keyof M & (string | number) : never)
+					])
+				: never) extends A ? unknown : never),
+	) => string extends keyof M | keyof O
+		?
+			& Rec.Sparse<A>
+			& Readonly<
+				Record<
+					| {
+						[
+							RQ in keyof {
+								[
+									NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+							}
+						]-?: {} extends Pick<
+							{
+								[
+									NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+							},
+							RQ
+						> ? never
+							: RQ;
+					}[
+						keyof {
+							[
+								NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+									string | number ? `${NF}` : never
+							]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+						}
+					]
+					| {
+						[
+							RQ in keyof {
+								[
+									NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+							}
+						]-?: {} extends Pick<
+							{
+								[
+									NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: {
+									[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+								}[NF];
+							},
+							RQ
+						> ? never
+							: RQ;
+					}[
+						keyof {
+							[
+								NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+									string | number ? `${NF}` : never
+							]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+						}
+					],
+					A
+				>
+			>
+		: ((M extends unknown
+			? (O extends unknown
+				? (string extends keyof M | keyof O
+					?
+						& Readonly<
+							Partial<
+								Record<
+									string,
+									| (M extends unknown
+										? ([
+											([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? M[
+												(M extends unknown ? keyof M & (string | number) : never)
+											]
+											: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: M[(M extends unknown ? keyof M & (string | number) : never)])
+										: never)
+									| (O extends unknown
+										? ([
+											([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+											: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: O[(O extends unknown ? keyof O & (string | number) : never)])
+										: never)
+								>
+							>
+						>
+						& (
+							& {
+								readonly [
+									K1 in
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											}
+										]
+								]: K1 extends {
+									[
+										RQ in keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										}
+									]-?: {} extends Pick<
+										{
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										},
+										RQ
+									> ? never
+										: RQ;
+								}[
+									keyof {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									}
+								] ? {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: {
+											[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+										}[NF];
+									}[K1]
+									:
+										| (M extends unknown
+											? symbol extends keyof M
+												? ([
+													([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+														? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+														: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+															? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+														: never),
+												] extends [never] ? M[
+														(M extends unknown ? keyof M & (string | number) : never)
+													]
+													: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+														? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+														: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+															? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+														: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+													: M[(M extends unknown ? keyof M & (string | number) : never)])
+											: K1 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+												? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K1]
+											: never
+											: never)
+										| (O extends unknown
+											? symbol extends keyof O
+												? ([
+													([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+														? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+														: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+															? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+														: never),
+												] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+													: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+														? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+														: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+															? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+														: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+													: O[(O extends unknown ? keyof O & (string | number) : never)])
+											: K1 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+												? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K1]
+											: never
+											: never);
+							}
+							& {
+								readonly [
+									K2 in
+										& Exclude<
+											| keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+											| keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: {
+													[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+												}[NF];
+											},
+											| {
+												[
+													RQ in keyof {
+														[
+															NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+																string | number ? `${NF}` : never
+														]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+													}
+												]-?: {} extends Pick<
+													{
+														[
+															NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+																string | number ? `${NF}` : never
+														]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+													},
+													RQ
+												> ? never
+													: RQ;
+											}[
+												keyof {
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												}
+											]
+											| {
+												[
+													RQ in keyof {
+														[
+															NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+																string | number ? `${NF}` : never
+														]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+													}
+												]-?: {} extends Pick<
+													{
+														[
+															NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+																string | number ? `${NF}` : never
+														]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+													},
+													RQ
+												> ? never
+													: RQ;
+											}[
+												keyof {
+													[
+														NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												}
+											]
+										>
+										& string
+								]?:
+									| (M extends unknown
+										? symbol extends keyof M
+											? ([
+												([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+												: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: M[(M extends unknown ? keyof M & (string | number) : never)])
+										: K2 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+											? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K2]
+										: never
+										: never)
+									| (O extends unknown
+										? symbol extends keyof O
+											? ([
+												([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+												: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: O[(O extends unknown ? keyof O & (string | number) : never)])
+										: K2 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+											? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K2]
+										: never
+										: never);
+							}
+						)
+					: (
+						& {
+							readonly [
+								K1 in
+									| {
+										[
+											RQ in keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]-?: {} extends Pick<
+											{
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											},
+											RQ
+										> ? never
+											: RQ;
+									}[
+										keyof {
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										}
+									]
+									| {
+										[
+											RQ in keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											}
+										]-?: {} extends Pick<
+											{
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											},
+											RQ
+										> ? never
+											: RQ;
+									}[
+										keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										}
+									]
+							]: K1 extends {
+								[
+									RQ in keyof {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									}
+								]-?: {} extends Pick<
+									{
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									},
+									RQ
+								> ? never
+									: RQ;
+							}[
+								keyof {
+									[
+										NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+								}
+							] ? {
+									[
+										NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+								}[K1]
+								:
+									| (M extends unknown
+										? symbol extends keyof M
+											? ([
+												([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? M[
+													(M extends unknown ? keyof M & (string | number) : never)
+												]
+												: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: M[(M extends unknown ? keyof M & (string | number) : never)])
+										: K1 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+											? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K1]
+										: never
+										: never)
+									| (O extends unknown
+										? symbol extends keyof O
+											? ([
+												([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+												: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: O[(O extends unknown ? keyof O & (string | number) : never)])
+										: K1 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+											? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K1]
+										: never
+										: never);
+						}
+						& {
+							readonly [
+								K2 in
+									& Exclude<
+										| keyof {
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										}
+										| keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: {
+												[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+											}[NF];
+										},
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof {
+															[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+														} as NF extends string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											}
+										]
+									>
+									& string
+							]?:
+								| (M extends unknown
+									? symbol extends keyof M
+										? ([
+											([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+											: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: M[(M extends unknown ? keyof M & (string | number) : never)])
+									: K2 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+										? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K2]
+									: never
+									: never)
+								| (O extends unknown
+									? symbol extends keyof O
+										? ([
+											([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+											: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: O[(O extends unknown ? keyof O & (string | number) : never)])
+									: K2 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+										? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K2]
+									: never
+									: never);
+						}
+					) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; }
+					: never)
+				: never)
+			: never) extends infer MappedRecordBranch
+			? (MappedRecordBranch extends unknown
+				? (MappedRecordBranch extends unknown
+					? [
+						([MappedRecordBranch] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [MappedRecordBranch] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? false : true
+					: never) extends true
+					? Rec.Sparse<
+						A,
+						(MappedRecordBranch extends unknown ? keyof MappedRecordBranch & (string | number) : never) & string
+					>
+				: string extends keyof MappedRecordBranch ? Rec.Sparse<A>
+				: {
+					readonly [MappedKey in keyof MappedRecordBranch as MappedKey extends string | number ? `${MappedKey}` : never]: A;
+				}
+				: never)
+			: never);
+	<M extends object, O extends object>(
+		first:
+			& M
+			& ((M extends unknown
+				? ([
+					([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? M[
+						(M extends unknown ? keyof M & (string | number) : never)
+					]
+					: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: M[(M extends unknown ? keyof M & (string | number) : never)])
+				: never) extends A ? unknown : never),
+		second:
+			& O
+			& ((O extends unknown
+				? ([
+					([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+					: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: O[(O extends unknown ? keyof O & (string | number) : never)])
+				: never) extends A ? unknown : never),
+	): string extends keyof M | keyof O
+		?
+			& Rec.Sparse<A>
+			& Readonly<
+				Record<
+					| {
+						[
+							RQ in keyof {
+								[
+									NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+							}
+						]-?: {} extends Pick<
+							{
+								[
+									NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+							},
+							RQ
+						> ? never
+							: RQ;
+					}[
+						keyof {
+							[
+								NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+									string | number ? `${NF}` : never
+							]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+						}
+					]
+					| {
+						[
+							RQ in keyof {
+								[
+									NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+							}
+						]-?: {} extends Pick<
+							{
+								[
+									NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+										string | number ? `${NF}` : never
+								]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+							},
+							RQ
+						> ? never
+							: RQ;
+					}[
+						keyof {
+							[
+								NF in keyof {
+									[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+								} as NF extends string | number ? `${NF}` : never
+							]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+						}
+					],
+					A
+				>
+			>
+		: ((M extends unknown
+			? (O extends unknown
+				? (string extends keyof M | keyof O
+					?
+						& Readonly<
+							Partial<
+								Record<
+									string,
+									| (M extends unknown
+										? ([
+											([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+											: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: M[
+												(M extends unknown ? keyof M & (string | number) : never)
+											])
+										: never)
+									| (O extends unknown
+										? ([
+											([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? O[
+												(O extends unknown ? keyof O & (string | number) : never)
+											]
+											: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: O[(O extends unknown ? keyof O & (string | number) : never)])
+										: never)
+								>
+							>
+						>
+						& (
+							& {
+								readonly [
+									K1 in
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof {
+															[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+														} as NF extends string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: {
+													[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+												}[NF];
+											}
+										]
+								]: K1 extends {
+									[
+										RQ in keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										}
+									]-?: {} extends Pick<
+										{
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										},
+										RQ
+									> ? never
+										: RQ;
+								}[
+									keyof {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									}
+								] ? {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									}[K1]
+									:
+										| (M extends unknown
+											? symbol extends keyof M
+												? ([
+													([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+														? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+														: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+															? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+														: never),
+												] extends [never] ? M[
+														(M extends unknown ? keyof M & (string | number) : never)
+													]
+													: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+														? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+														: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+															? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+														: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+													: M[(M extends unknown ? keyof M & (string | number) : never)])
+											: K1 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+												? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K1]
+											: never
+											: never)
+										| (O extends unknown
+											? symbol extends keyof O
+												? ([
+													([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+														? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+														: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+															? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+														: never),
+												] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+													: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+														? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+														: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+															? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+														: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+													: O[(O extends unknown ? keyof O & (string | number) : never)])
+											: K1 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+												? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K1]
+											: never
+											: never);
+							}
+							& {
+								readonly [
+									K2 in
+										& Exclude<
+											| keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+											| keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											},
+											| {
+												[
+													RQ in keyof {
+														[
+															NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+																string | number ? `${NF}`
+																: never
+														]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+													}
+												]-?: {} extends Pick<
+													{
+														[
+															NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+																string | number ? `${NF}` : never
+														]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+													},
+													RQ
+												> ? never
+													: RQ;
+											}[
+												keyof {
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												}
+											]
+											| {
+												[
+													RQ in keyof {
+														[
+															NF in keyof {
+																[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+															} as NF extends string | number ? `${NF}` : never
+														]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+													}
+												]-?: {} extends Pick<
+													{
+														[
+															NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+																string | number ? `${NF}` : never
+														]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+													},
+													RQ
+												> ? never
+													: RQ;
+											}[
+												keyof {
+													[
+														NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												}
+											]
+										>
+										& string
+								]?:
+									| (M extends unknown
+										? symbol extends keyof M
+											? ([
+												([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+												: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: M[(M extends unknown ? keyof M & (string | number) : never)])
+										: K2 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+											? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K2]
+										: never
+										: never)
+									| (O extends unknown
+										? symbol extends keyof O
+											? ([
+												([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+												: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: O[(O extends unknown ? keyof O & (string | number) : never)])
+										: K2 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+											? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K2]
+										: never
+										: never);
+							}
+						)
+					: (
+						& {
+							readonly [
+								K1 in
+									| {
+										[
+											RQ in keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]-?: {} extends Pick<
+											{
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											},
+											RQ
+										> ? never
+											: RQ;
+									}[
+										keyof {
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										}
+									]
+									| {
+										[
+											RQ in keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											}
+										]-?: {} extends Pick<
+											{
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											},
+											RQ
+										> ? never
+											: RQ;
+									}[
+										keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+										}
+									]
+							]: K1 extends {
+								[
+									RQ in keyof {
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									}
+								]-?: {} extends Pick<
+									{
+										[
+											NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+												string | number ? `${NF}` : never
+										]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+									},
+									RQ
+								> ? never
+									: RQ;
+							}[
+								keyof {
+									[
+										NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+								}
+							] ? {
+									[
+										NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+											string | number ? `${NF}` : never
+									]: {
+										[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+									}[NF];
+								}[K1]
+								:
+									| (M extends unknown
+										? symbol extends keyof M
+											? ([
+												([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+												: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: M[(M extends unknown ? keyof M & (string | number) : never)])
+										: K1 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+											? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K1]
+										: never
+										: never)
+									| (O extends unknown
+										? symbol extends keyof O
+											? ([
+												([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never),
+											] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+												: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+													? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+													: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+														? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+													: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+												: O[(O extends unknown ? keyof O & (string | number) : never)])
+										: K1 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+											? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K1]
+										: never
+										: never);
+						}
+						& {
+							readonly [
+								K2 in
+									& Exclude<
+										| keyof {
+											[
+												NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+										}
+										| keyof {
+											[
+												NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+													string | number ? `${NF}` : never
+											]: {
+												[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+											}[NF];
+										},
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof M as {} extends Record<KN, unknown> ? never : KN]: M[KN]; }[NF];
+											}
+										]
+										| {
+											[
+												RQ in keyof {
+													[
+														NF in keyof {
+															[KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN];
+														} as NF extends string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												}
+											]-?: {} extends Pick<
+												{
+													[
+														NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+															string | number ? `${NF}` : never
+													]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+												},
+												RQ
+											> ? never
+												: RQ;
+										}[
+											keyof {
+												[
+													NF in keyof { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; } as NF extends
+														string | number ? `${NF}` : never
+												]: { [KN in keyof O as {} extends Record<KN, unknown> ? never : KN]: O[KN]; }[NF];
+											}
+										]
+									>
+									& string
+							]?:
+								| (M extends unknown
+									? symbol extends keyof M
+										? ([
+											([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? M[(M extends unknown ? keyof M & (string | number) : never)]
+											: ([M] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [M] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: M[(M extends unknown ? keyof M & (string | number) : never)])
+									: K2 extends keyof { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }
+										? { [SF in keyof M as SF extends string | number ? `${SF}` : never]: M[SF]; }[K2]
+									: never
+									: never)
+								| (O extends unknown
+									? symbol extends keyof O
+										? ([
+											([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never),
+										] extends [never] ? O[(O extends unknown ? keyof O & (string | number) : never)]
+											: ([O] extends [{ readonly [entryBrand]: infer EntryValue; }]
+												? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+												: [O] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+													? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+												: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+											: O[(O extends unknown ? keyof O & (string | number) : never)])
+									: K2 extends keyof { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }
+										? { [SF in keyof O as SF extends string | number ? `${SF}` : never]: O[SF]; }[K2]
+									: never
+									: never);
+						}
+					) extends infer SimplifySource ? { [SM in keyof SimplifySource]: SimplifySource[SM]; }
+					: never)
+				: never)
+			: never) extends infer MappedRecordBranch
+			? (MappedRecordBranch extends unknown
+				? (MappedRecordBranch extends unknown
+					? [
+						([MappedRecordBranch] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [MappedRecordBranch] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? false : true
+					: never) extends true
+					? Rec.Sparse<
+						A,
+						(MappedRecordBranch extends unknown ? keyof MappedRecordBranch & (string | number) : never) & string
+					>
+				: string extends keyof MappedRecordBranch ? Rec.Sparse<A>
+				: {
+					readonly [MappedKey in keyof MappedRecordBranch as MappedKey extends string | number ? `${MappedKey}` : never]: A;
+				}
+				: never)
+			: never);
 };
 function mergeWith<A>(
 	combine: (first: A, second: A) => A,
@@ -816,7 +3591,7 @@ const size = <T extends object>(record: T): number => Object.keys(record).length
  * Transforms each key while preserving values, returning a `Rec.Sparse` record.
  * If two keys map to the same new key, the last one wins.
  *
- * @see {@link map} for transforming values.
+ * @see {@link Rec | Rec.map} for transforming values.
  * @see {@link mapEntries} for transforming keys and values simultaneously.
  *
  * @example
@@ -825,19 +3600,53 @@ const size = <T extends object>(record: T): number => Object.keys(record).length
  * // { FIRSTNAME: "Alice", LASTNAME: "Smith" }
  * ```
  */
-const mapKeys = (transform: (key: string) => string) => <T extends object>(record: T): Rec.Sparse<RecordValue<T>> => {
-	type A = RecordValue<T>;
-	const recKeys = Object.keys(record);
-	if (recKeys.length === 0) {
-		return record as Rec.Sparse<A>;
-	}
-	const result: Record<string, A> = {};
-	for (let i = 0; i < recKeys.length; i++) {
-		const k = recKeys[i];
-		_setKey(result, transform(k), (record as Readonly<Record<string, A>>)[k]);
-	}
-	return result as Rec.Sparse<A>;
-};
+const mapKeys =
+	(transform: (key: string) => string) =>
+	<T extends object>(
+		record: T,
+	): Rec.Sparse<
+		(T extends unknown
+			? ([
+				([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+				: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: T[(T extends unknown ? keyof T & (string | number) : never)])
+			: never)
+	> => {
+		type A = T extends unknown
+			? ([
+				([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+				: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: T[(T extends unknown ? keyof T & (string | number) : never)])
+			: never;
+		const recKeys = Object.keys(record);
+		if (recKeys.length === 0) {
+			return record as Rec.Sparse<A>;
+		}
+		const result: Record<string, A> = {};
+		for (let i = 0; i < recKeys.length; i++) {
+			const k = recKeys[i];
+			_setKey(result, transform(k), (record as Readonly<Record<string, A>>)[k]);
+		}
+		return result as Rec.Sparse<A>;
+	};
 
 /**
  * Removes all `None` values from a `Record<string, Maybe<A>>`, returning a native `Rec.Sparse<A>`.
@@ -851,11 +3660,20 @@ const mapKeys = (transform: (key: string) => string) => <T extends object>(recor
  * ```
  */
 const compact = <T extends object = {}>(
-	record: T & { readonly [K in RecKey<T>]?: CoreMaybe<unknown> | undefined; },
-): Rec.Sparse<MaybeValue<MaybeFieldsOf<T>>> => {
+	record:
+		& T
+		& { readonly [K in (T extends unknown ? keyof T & (string | number) : never)]?: CoreMaybe<unknown> | undefined; },
+): Rec.Sparse<
+	((T extends unknown ? NonNullable<T[(T extends unknown ? keyof T & (string | number) : never)]> : never) extends
+		infer MaybeValueBranch ? (MaybeValueBranch extends CoreMaybe.Some<infer MaybePayload> ? MaybePayload : never) : never)
+> => {
 	const recKeys = Object.keys(record);
 	if (recKeys.length === 0) {
-		return {} as Rec.Sparse<MaybeValue<MaybeFieldsOf<T>>>;
+		return {} as Rec.Sparse<
+			((T extends unknown ? NonNullable<T[(T extends unknown ? keyof T & (string | number) : never)]> : never) extends
+				infer MaybeValueBranch ? (MaybeValueBranch extends CoreMaybe.Some<infer MaybePayload> ? MaybePayload : never)
+				: never)
+		>;
 	}
 	const result: Record<string, unknown> = {};
 	for (let i = 0; i < recKeys.length; i++) {
@@ -865,13 +3683,17 @@ const compact = <T extends object = {}>(
 			_setKey(result, k, v.value);
 		}
 	}
-	return result as Rec.Sparse<MaybeValue<MaybeFieldsOf<T>>>;
+	return result as Rec.Sparse<
+		((T extends unknown ? NonNullable<T[(T extends unknown ? keyof T & (string | number) : never)]> : never) extends
+			infer MaybeValueBranch ? (MaybeValueBranch extends CoreMaybe.Some<infer MaybePayload> ? MaybePayload : never)
+			: never)
+	>;
 };
 
 /**
  * Transforms key and value pairs simultaneously, returning a `Rec.Sparse` record.
  *
- * @see {@link map} for transforming values.
+ * @see {@link Rec | Rec.map} for transforming values.
  * @see {@link mapKeys} for transforming keys.
  *
  * @example
@@ -883,9 +3705,76 @@ const compact = <T extends object = {}>(
  * ```
  */
 const mapEntries =
-	<R extends object, K2 extends string, B, A = object extends R ? unknown : RecordValue<R>>(
+	<
+		R extends object,
+		K2 extends string,
+		B,
+		A = object extends R ? unknown
+			: (R extends unknown
+				? ([
+					([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never),
+				] extends [never] ? R[(R extends unknown ? keyof R & (string | number) : never)]
+					: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+						? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+						: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+							? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+						: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+					: R[(R extends unknown ? keyof R & (string | number) : never)])
+				: never),
+	>(
 		transform: (key: string, value: A) => readonly [K2, B],
-	): SelectOperation<R, A, Rec.Sparse<B, K2>> =>
+	): {
+		<T extends object>(
+			record:
+				& T
+				& ((T extends unknown
+					? ([
+						([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never),
+					] extends [never] ? T[
+							(T extends unknown ? keyof T & (string | number) : never)
+						]
+						: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+							? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+							: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+								? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+							: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+						: T[
+							(T extends unknown ? keyof T & (string | number) : never)
+						])
+					: never) extends A ? unknown : never),
+		): Rec.Sparse<B, K2>;
+		(
+			record: object extends R ? never
+				: (
+					& R
+					& ((R extends unknown
+						? ([
+							([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never),
+						] extends [never] ? R[
+								(R extends unknown ? keyof R & (string | number) : never)
+							]
+							: ([R] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [R] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+							: R[(R extends unknown ? keyof R & (string | number) : never)])
+						: never) extends A ? unknown : never)
+				),
+		): Rec.Sparse<B, K2>;
+	} =>
 	<T extends object>(record: T): Rec.Sparse<B, K2> => {
 		const recKeys = Object.keys(record);
 		if (recKeys.length === 0) {
@@ -924,7 +3813,44 @@ const updateIn = <
 	Out,
 	R extends object = never,
 	Leaf = PathValue<R, Path>,
->(path: Path, transform: (value: CoreMaybe<Leaf>) => Out): UpdateOperation<R, Path, Leaf, Out> => {
+>(
+	path: Path,
+	transform: (value: CoreMaybe<Leaf>) => Out,
+): <T extends object>(
+	record:
+		& T
+		& (
+			| UpdateShape<T, Path, Leaf>
+			| (
+				& R
+				& ([Leaf] extends [never] ? unknown
+					: [
+						(R extends unknown ? [NonNullable<PathValue<R, Path>>] extends [never] ? never : PathValue<R, Path> : never),
+					] extends [Leaf] ? unknown
+					: {
+						readonly __updateInLeafMismatch: {
+							readonly recordLeaf: R extends unknown
+								? [NonNullable<PathValue<R, Path>>] extends [never] ? never : PathValue<R, Path>
+								: never;
+							readonly callbackLeaf: Leaf;
+						};
+					})
+			)
+		)
+		& ([Leaf] extends [never] ? unknown
+			: [
+				(T extends unknown ? [NonNullable<PathValue<T, Path>>] extends [never] ? never : PathValue<T, Path> : never),
+			] extends [Leaf] ? unknown
+			: {
+				readonly __updateInLeafMismatch: {
+					readonly recordLeaf: T extends unknown ? [NonNullable<PathValue<T, Path>>] extends [never] ? never
+						: PathValue<T, Path>
+						: never;
+					readonly callbackLeaf: Leaf;
+				};
+			}),
+) => Updated<T, Path, Out> => {
+	type UpdateInResult = ReturnType<typeof updateIn<Path, Out, R, Leaf>>;
 	const updateNode = (obj: unknown, pathKeys: readonly string[]): unknown => {
 		const [head, ...tail] = pathKeys;
 		const current = (obj && typeof obj === "object" ? obj : {}) as Record<string, unknown>;
@@ -937,7 +3863,7 @@ const updateIn = <
 		_setKey(result, head, updateNode(present ? current[head] : undefined, tail));
 		return result;
 	};
-	return ((record: object) => updateNode(record, path)) as unknown as UpdateOperation<R, Path, Leaf, Out>;
+	return ((record: object) => updateNode(record, path)) as unknown as UpdateInResult;
 };
 
 const RecTo = {
@@ -949,23 +3875,61 @@ const RecTo = {
 	 * Rec.to.Dict({ a: 1, b: 2 }); // ReadonlyMap { "a" => 1, "b" => 2 }
 	 * ```
 	 */
-	Dict: <T extends object>(record: T): ReadonlyMap<`${RecKey<T>}`, RecordValue<T>> => Dict.from.entries(entries(record)),
+	Dict: <T extends object>(
+		record: T,
+	): ReadonlyMap<
+		`${(T extends unknown ? keyof T & (string | number) : never)}`,
+		(T extends unknown
+			? ([
+				([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never),
+			] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+				: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+					? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+					: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+						? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+					: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+				: T[(T extends unknown ? keyof T & (string | number) : never)])
+			: never)
+	> => Dict.from.entries(entries(record)),
 };
 
 const RecNonEmpty = {
 	/**
-	 * Creates a NonEmptyRecord containing a single key-value entry.
+	 * Creates a one-key record containing a single key-value entry.
 	 *
 	 * @example
 	 * ```ts
 	 * Rec.NonEmpty.singleton("key", 42); // { key: 42 }
 	 * ```
 	 */
-	singleton: <K extends string, A>(key: K, value: A): Singleton<A, K> => ({ [key]: value }) as Singleton<A, K>,
+	singleton: <K extends string, A>(
+		key: K,
+		value: A,
+	): K extends unknown
+		? Brand<
+			"NonEmptyRec",
+			(string extends (K) ? Readonly<Partial<Record<string, (A)>>> : Readonly<Record<(K), (A)>>) & {
+				readonly [nonEmptyValueBrand]: A;
+			}
+		>
+		: never =>
+		({ [key]: value }) as (K extends unknown
+			? Brand<
+				"NonEmptyRec",
+				(string extends (K) ? Readonly<Partial<Record<string, (A)>>> : Readonly<Record<(K), (A)>>) & {
+					readonly [nonEmptyValueBrand]: A;
+				}
+			>
+			: never),
 
 	from: {
 		/**
-		 * Refines a standard record to a NonEmptyRecord, returning `Some` if it has keys, `None` otherwise.
+		 * Refines a standard record to one with at least one key, returning `Some` if it has keys, `None`
+		 * otherwise.
 		 *
 		 * @example
 		 * ```ts
@@ -973,44 +3937,204 @@ const RecNonEmpty = {
 		 * Rec.NonEmpty.from.record({});       // None
 		 * ```
 		 */
-		record: <T extends object>(record: T): CoreMaybe<NonEmptyRecord<RecordValue<T>, `${RecKey<T>}`>> =>
-			_isNonEmpty(record) ? CoreMaybe.make.some(record) : CoreMaybe.make.none(),
+		record: <T extends object>(
+			record: T,
+		): CoreMaybe<
+			Brand<
+				"NonEmptyRec",
+				(string extends (`${(T extends unknown ? keyof T & (string | number) : never)}`)
+					? Readonly<
+						Partial<
+							Record<
+								string,
+								(T extends unknown
+									? ([
+										([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never),
+									] extends [never] ? T[
+											(T extends unknown ? keyof T & (string | number) : never)
+										]
+										: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+											? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+											: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+												? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+											: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+										: T[
+											(T extends unknown ? keyof T & (string | number) : never)
+										])
+									: never)
+							>
+						>
+					>
+					: Readonly<
+						Record<
+							(`${(T extends unknown ? keyof T & (string | number) : never)}`),
+							(T extends unknown
+								? ([
+									([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+										? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+										: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+											? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+										: never),
+								] extends [never] ? T[
+										(T extends unknown ? keyof T & (string | number) : never)
+									]
+									: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+										? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+										: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+											? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+										: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+									: T[(T extends unknown ? keyof T & (string | number) : never)])
+								: never)
+						>
+					>) & {
+					readonly [nonEmptyValueBrand]: T extends unknown
+						? ([
+							([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never),
+						] extends [never] ? T[(T extends unknown ? keyof T & (string | number) : never)]
+							: ([T] extends [{ readonly [entryBrand]: infer EntryValue; }]
+								? Extract<EntryValue, { readonly [entryBrand]: unknown; }>
+								: [T] extends [{ readonly [entryBrand]?: infer EntryValue; }]
+									? Extract<NonNullable<EntryValue>, { readonly [entryBrand]: unknown; }>
+								: never) extends { readonly [entryBrand]: infer PresentValue; } ? PresentValue
+							: T[(T extends unknown ? keyof T & (string | number) : never)])
+						: never;
+				}
+			>
+		> => _isNonEmpty(record) ? CoreMaybe.make.some(record) : CoreMaybe.make.none(),
 	},
 
 	/**
-	 * Returns all keys of a non-empty record as a NonEmptyArr.
+	 * Returns all keys of a non-empty record as a non-empty array.
 	 *
 	 * @example
 	 * ```ts
 	 * Rec.NonEmpty.keys(Rec.NonEmpty.singleton("a", 1)); // ["a"]
 	 * ```
 	 */
-	keys: <T extends Brand<InternalNonEmpty<"Rec">, object>>(record: T): NonEmptyArr<`${RecKey<T>}`> =>
-		keys(record) as NonEmptyArr<`${RecKey<T>}`>,
+	keys: <T extends Brand<"NonEmptyRec", object>>(
+		record: T,
+	): readonly [
+		(`${(T extends unknown ? keyof T & (string | number) : never)}`),
+		...(`${(T extends unknown ? keyof T & (string | number) : never)}`)[],
+	] =>
+		keys(record) as readonly [
+			(`${(T extends unknown ? keyof T & (string | number) : never)}`),
+			...(`${(T extends unknown ? keyof T & (string | number) : never)}`)[],
+		],
 
 	/**
-	 * Returns all values of a non-empty record as a NonEmptyArr.
+	 * Returns all values of a non-empty record as a non-empty array.
 	 *
 	 * @example
 	 * ```ts
 	 * Rec.NonEmpty.values(Rec.NonEmpty.singleton("a", 1)); // [1]
 	 * ```
 	 */
-	values: <T extends Brand<InternalNonEmpty<"Rec">, object>>(record: T): NonEmptyArr<NonEmptyValue<T>> =>
-		values(record) as NonEmptyArr<NonEmptyValue<T>>,
+	values: <T extends Brand<"NonEmptyRec", object>>(
+		record: T,
+	): readonly [
+		(T extends
+			Brand<
+				"NonEmptyRec",
+				Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+					readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+				}
+			> ? NonEmptyPayloadValue
+			: never),
+		...(T extends
+			Brand<
+				"NonEmptyRec",
+				Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+					readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+				}
+			> ? NonEmptyPayloadValue
+			: never)[],
+	] =>
+		values(record) as readonly [
+			(T extends
+				Brand<
+					"NonEmptyRec",
+					Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+						readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+					}
+				> ? NonEmptyPayloadValue
+				: never),
+			...(T extends
+				Brand<
+					"NonEmptyRec",
+					Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+						readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+					}
+				> ? NonEmptyPayloadValue
+				: never)[],
+		],
 
 	/**
-	 * Returns all entries of a non-empty record as a NonEmptyArr.
+	 * Returns all entries of a non-empty record as a non-empty array.
 	 *
 	 * @example
 	 * ```ts
 	 * Rec.NonEmpty.entries(Rec.NonEmpty.singleton("a", 1)); // [["a", 1]]
 	 * ```
 	 */
-	entries: <T extends Brand<InternalNonEmpty<"Rec">, object>>(
+	entries: <T extends Brand<"NonEmptyRec", object>>(
 		record: T,
-	): NonEmptyArr<readonly [`${RecKey<T>}`, NonEmptyValue<T>]> =>
-		entries(record) as unknown as NonEmptyArr<readonly [`${RecKey<T>}`, NonEmptyValue<T>]>,
+	): readonly [
+		(readonly [
+			`${(T extends unknown ? keyof T & (string | number) : never)}`,
+			(T extends
+				Brand<
+					"NonEmptyRec",
+					Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+						readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+					}
+				> ? NonEmptyPayloadValue
+				: never),
+		]),
+		...(readonly [
+			`${(T extends unknown ? keyof T & (string | number) : never)}`,
+			(T extends
+				Brand<
+					"NonEmptyRec",
+					Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+						readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+					}
+				> ? NonEmptyPayloadValue
+				: never),
+		])[],
+	] =>
+		entries(record) as unknown as readonly [
+			(readonly [
+				`${(T extends unknown ? keyof T & (string | number) : never)}`,
+				(T extends
+					Brand<
+						"NonEmptyRec",
+						Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+							readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+						}
+					> ? NonEmptyPayloadValue
+					: never),
+			]),
+			...(readonly [
+				`${(T extends unknown ? keyof T & (string | number) : never)}`,
+				(T extends
+					Brand<
+						"NonEmptyRec",
+						Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+							readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+						}
+					> ? NonEmptyPayloadValue
+					: never),
+			])[],
+		],
 
 	/**
 	 * Reduces the values of a non-empty record using the first value as the initial accumulator.
@@ -1021,14 +4145,23 @@ const RecNonEmpty = {
 	 * if (Maybe.is.some(totals)) pipe(totals.value, Rec.NonEmpty.reduce((x: number, y: number) => x + y)); // 3
 	 * ```
 	 */
-	reduce: <A>(reducer: (accumulator: A, value: A) => A) => <K extends string>(record: NonEmptyRecord<A, K>): A => {
-		const vals = Object.values(record) as readonly A[];
-		let [acc] = vals;
-		for (let i = 1; i < vals.length; i++) {
-			acc = reducer(acc, vals[i]);
-		}
-		return acc;
-	},
+	reduce:
+		<A>(reducer: (accumulator: A, value: A) => A) =>
+		<K extends string>(
+			record: Brand<
+				"NonEmptyRec",
+				(string extends (K) ? Readonly<Partial<Record<string, (A)>>> : Readonly<Record<(K), (A)>>) & {
+					readonly [nonEmptyValueBrand]: A;
+				}
+			>,
+		): A => {
+			const vals = Object.values(record) as readonly A[];
+			let [acc] = vals;
+			for (let i = 1; i < vals.length; i++) {
+				acc = reducer(acc, vals[i]);
+			}
+			return acc;
+		},
 
 	/**
 	 * Transforms each value of a non-empty record, preserving non-emptiness. A literal key stays
@@ -1041,10 +4174,122 @@ const RecNonEmpty = {
 	 * pipe(Rec.NonEmpty.singleton("a", 1), Rec.NonEmpty.map(n => n * 2)); // { a: 2 }
 	 * ```
 	 */
-	map: <B, R extends NonEmptyBrand = never, A = [R] extends [never] ? unknown : NonEmptyPayload<R>>(
+	map: <
+		B,
+		R extends Brand<"NonEmptyRec", object> = never,
+		A = [R] extends [never] ? unknown
+			: (R extends
+				Brand<
+					"NonEmptyRec",
+					Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+						readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+					}
+				> ? NonEmptyPayloadValue
+				: never),
+	>(
 		transform: (value: A) => B,
-	): NonEmptyMapOperation<R, A, B> =>
-		((record: object) => mapValues(transform)(record)) as unknown as NonEmptyMapOperation<R, A, B>,
+	): [R] extends [never]
+		? (<T extends Brand<"NonEmptyRec", object>>(
+			record:
+				& T
+				& (unknown extends
+					(T extends
+						Brand<
+							"NonEmptyRec",
+							Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+								readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+							}
+						> ? NonEmptyPayloadValue
+						: never) ? unknown
+					: [
+						(T extends
+							Brand<
+								"NonEmptyRec",
+								Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+									readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+								}
+							> ? NonEmptyPayloadValue
+							: never),
+					] extends [A] ? unknown
+					: never),
+		) => T extends Brand<"NonEmptyRec", object>
+			? Brand<
+				"NonEmptyRec",
+				(string extends (`${(T extends unknown ? keyof T & (string | number) : never)}`)
+					? Readonly<Partial<Record<string, (B)>>>
+					: Readonly<Record<(`${(T extends unknown ? keyof T & (string | number) : never)}`), (B)>>) & {
+					readonly [nonEmptyValueBrand]: B;
+				}
+			>
+			: never)
+		: {
+			<T extends Brand<"NonEmptyRec", object>>(
+				record:
+					& T
+					& (unknown extends
+						(T extends
+							Brand<
+								"NonEmptyRec",
+								Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+									readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+								}
+							> ? NonEmptyPayloadValue
+							: never) ? unknown
+						: [
+							(T extends
+								Brand<
+									"NonEmptyRec",
+									Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+										readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+									}
+								> ? NonEmptyPayloadValue
+								: never),
+						] extends [A] ? unknown
+						: never),
+			): T extends Brand<"NonEmptyRec", object>
+				? Brand<
+					"NonEmptyRec",
+					(string extends (`${(T extends unknown ? keyof T & (string | number) : never)}`)
+						? Readonly<Partial<Record<string, (B)>>>
+						: Readonly<Record<(`${(T extends unknown ? keyof T & (string | number) : never)}`), (B)>>) & {
+						readonly [nonEmptyValueBrand]: B;
+					}
+				>
+				: never;
+			(
+				record:
+					& R
+					& (unknown extends
+						(R extends
+							Brand<
+								"NonEmptyRec",
+								Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+									readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+								}
+							> ? NonEmptyPayloadValue
+							: never) ? unknown
+						: [
+							(R extends
+								Brand<
+									"NonEmptyRec",
+									Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+										readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+									}
+								> ? NonEmptyPayloadValue
+								: never),
+						] extends [A] ? unknown
+						: never),
+			): R extends Brand<"NonEmptyRec", object>
+				? Brand<
+					"NonEmptyRec",
+					(string extends (`${(R extends unknown ? keyof R & (string | number) : never)}`)
+						? Readonly<Partial<Record<string, (B)>>>
+						: Readonly<Record<(`${(R extends unknown ? keyof R & (string | number) : never)}`), (B)>>) & {
+						readonly [nonEmptyValueBrand]: B;
+					}
+				>
+				: never;
+		} => ((record: object) => mapValues(transform)(record)) as unknown as ReturnType<typeof RecNonEmpty.map<B, R, A>>,
 
 	/**
 	 * Transforms each value of a non-empty record with key access, preserving non-emptiness. A
@@ -1057,10 +4302,125 @@ const RecNonEmpty = {
 	 * // { a: "a:1" }
 	 * ```
 	 */
-	mapWithKey: <B, R extends NonEmptyBrand = never, A = [R] extends [never] ? unknown : NonEmptyPayload<R>>(
+	mapWithKey: <
+		B,
+		R extends Brand<"NonEmptyRec", object> = never,
+		A = [R] extends [never] ? unknown
+			: (R extends
+				Brand<
+					"NonEmptyRec",
+					Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+						readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+					}
+				> ? NonEmptyPayloadValue
+				: never),
+	>(
 		transform: (key: string, value: A) => B,
-	): NonEmptyMapOperation<R, A, B> =>
-		((record: object) => mapKeyValues(transform)(record)) as unknown as NonEmptyMapOperation<R, A, B>,
+	): [R] extends [never]
+		? (<T extends Brand<"NonEmptyRec", object>>(
+			record:
+				& T
+				& (unknown extends
+					(T extends
+						Brand<
+							"NonEmptyRec",
+							Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+								readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+							}
+						> ? NonEmptyPayloadValue
+						: never) ? unknown
+					: [
+						(T extends
+							Brand<
+								"NonEmptyRec",
+								Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+									readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+								}
+							> ? NonEmptyPayloadValue
+							: never),
+					] extends [A] ? unknown
+					: never),
+		) => T extends Brand<"NonEmptyRec", object>
+			? Brand<
+				"NonEmptyRec",
+				(string extends (`${(T extends unknown ? keyof T & (string | number) : never)}`)
+					? Readonly<Partial<Record<string, (B)>>>
+					: Readonly<Record<(`${(T extends unknown ? keyof T & (string | number) : never)}`), (B)>>) & {
+					readonly [nonEmptyValueBrand]: B;
+				}
+			>
+			: never)
+		: {
+			<T extends Brand<"NonEmptyRec", object>>(
+				record:
+					& T
+					& (unknown extends
+						(T extends
+							Brand<
+								"NonEmptyRec",
+								Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+									readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+								}
+							> ? NonEmptyPayloadValue
+							: never) ? unknown
+						: [
+							(T extends
+								Brand<
+									"NonEmptyRec",
+									Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+										readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+									}
+								> ? NonEmptyPayloadValue
+								: never),
+						] extends [A] ? unknown
+						: never),
+			): T extends Brand<"NonEmptyRec", object>
+				? Brand<
+					"NonEmptyRec",
+					(string extends (`${(T extends unknown ? keyof T & (string | number) : never)}`)
+						? Readonly<Partial<Record<string, (B)>>>
+						: Readonly<Record<(`${(T extends unknown ? keyof T & (string | number) : never)}`), (B)>>) & {
+						readonly [nonEmptyValueBrand]: B;
+					}
+				>
+				: never;
+			(
+				record:
+					& R
+					& (unknown extends
+						(R extends
+							Brand<
+								"NonEmptyRec",
+								Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+									readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+								}
+							> ? NonEmptyPayloadValue
+							: never) ? unknown
+						: [
+							(R extends
+								Brand<
+									"NonEmptyRec",
+									Readonly<Partial<Record<string, infer NonEmptyPayloadValue>>> & {
+										readonly [nonEmptyValueBrand]: infer NonEmptyPayloadValue;
+									}
+								> ? NonEmptyPayloadValue
+								: never),
+						] extends [A] ? unknown
+						: never),
+			): R extends Brand<"NonEmptyRec", object>
+				? Brand<
+					"NonEmptyRec",
+					(string extends (`${(R extends unknown ? keyof R & (string | number) : never)}`)
+						? Readonly<Partial<Record<string, (B)>>>
+						: Readonly<Record<(`${(R extends unknown ? keyof R & (string | number) : never)}`), (B)>>) & {
+						readonly [nonEmptyValueBrand]: B;
+					}
+				>
+				: never;
+		} =>
+		((record: object) => mapKeyValues(transform)(record)) as unknown as ReturnType<
+			typeof RecNonEmpty.mapWithKey<B, R, A>
+		>,
 };
 
 // =============================================================================
@@ -1079,7 +4439,6 @@ export const Rec = {
 	keys,
 	values,
 	entries,
-	groupBy,
 	pick,
 	omit,
 	merge,
@@ -1098,7 +4457,7 @@ export const Rec = {
 	 */
 	sequence: { Maybe: sequenceMaybe, Result: sequenceResult },
 	/**
-	 * Utilities for working with guaranteed non-empty records (`NonEmptyRecord`).
+	 * Utilities for working with guaranteed non-empty records.
 	 */
 	NonEmpty: RecNonEmpty,
 };
@@ -1106,15 +4465,19 @@ export const Rec = {
 export namespace Rec {
 	/**
 	 * A native record with dynamic keys. Only entries that exist have a value of type A: a direct
-	 * read yields `A | undefined`, and `Rec.lookup` separates an absent key from a present `undefined`.
-	 * The present-entry marker lives on a private symbol, so a domain value with a field named
-	 * `present` is not mistaken for a marker, and an arbitrary symbol property is admitted as
-	 * `unknown` because it may carry any value.
+	 * read yields `A | undefined`, and `Rec.lookup` returns `None` for an absent key and
+	 * `Some(undefined)` for a present key whose value is `undefined`. An arbitrary symbol property
+	 * is admitted as `unknown` because it may carry any value.
 	 */
 	export type Sparse<A, K extends string = string> = Readonly<Partial<Record<K, A>>> & {
-		readonly [entryBrand]?: Entry<A>;
+		readonly [entryBrand]?: { readonly [entryBrand]: A; };
 		readonly [key: symbol]: unknown;
 	};
 	/** A non-empty record: at least one key is present. */
-	export type NonEmpty<A, K extends string = string> = NonEmptyRecord<A, K>;
+	export type NonEmpty<A, K extends string = string> = Brand<
+		"NonEmptyRec",
+		(string extends (K) ? Readonly<Partial<Record<string, (A)>>> : Readonly<Record<(K), (A)>>) & {
+			readonly [nonEmptyValueBrand]: A;
+		}
+	>;
 }

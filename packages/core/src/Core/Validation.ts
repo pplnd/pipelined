@@ -1,16 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import {
-	isNonEmptyArr,
-	type KindErrorsOf,
-	type KindValueOf,
-	type MatchReturn,
-	type NonEmptyArr,
-	type WithErrors,
-	type WithKind,
-	type WithValue,
-} from "../internal/InternalTypes";
+import { isNonEmptyArr, type MatchReturn } from "../internal/InternalTypes";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import type { Predicate } from "./Predicate.ts";
 import type { Refinement } from "./Refinement.ts";
@@ -48,11 +39,11 @@ export type Validation<E, A> = Validation.Passed<A> | Validation.Failed<E>;
 
 export namespace Validation {
 	/** A validation that succeeded, holding the checked value. */
-	export type Passed<A> = WithKind<"Passed"> & WithValue<A>;
+	export type Passed<A> = { readonly kind: "Passed"; } & { readonly value: A; };
 	/** A validation that failed with one or more errors. */
-	export type Failed<E> = WithKind<"Failed"> & WithErrors<E>;
+	export type Failed<E> = { readonly kind: "Failed"; } & { readonly errors: readonly [E, ...E[]]; };
 	/** Per-field error lists collected by `Validation.keyed`. */
-	export type KeyedErrors<T, E = unknown> = { readonly [K in keyof T]?: NonEmptyArr<E>; };
+	export type KeyedErrors<T, E = unknown> = { readonly [K in keyof T]?: readonly [E, ...E[]]; };
 	/** Per-field validation outcomes keyed by input field. */
 	export type KeyedResult<T, E> = { readonly [K in keyof T]: Validation<E, T[K]>; };
 	/** Extracts the input type a validator function accepts. */
@@ -70,9 +61,9 @@ export namespace Validation {
 // =============================================================================
 const makePassed = <A>(value: A): Validation.Passed<A> => ({ kind: "Passed", value });
 const makeFailed = <const E>(error: E): Validation.Failed<E> => ({ kind: "Failed", errors: [error] });
-const makeFailedAll = <E>(errors: NonEmptyArr<E>): Validation.Failed<E> => ({
+const makeFailedAll = <E>(errors: readonly [E, ...E[]]): Validation.Failed<E> => ({
 	kind: "Failed",
-	errors: errors.slice() as unknown as NonEmptyArr<E>,
+	errors: errors.slice() as unknown as readonly [E, ...E[]],
 });
 
 const isPassed = <E, A>(validation: Validation<E, A>): validation is Validation.Passed<A> =>
@@ -89,28 +80,41 @@ const isFailed = <E, A>(validation: Validation<E, A>): validation is Validation.
 // `pipe(validation, Validation.to.Result)` infer both channels from the piped value, and the
 // leading `E1`/`E2` parameters keep explicit generic calls (`to.Result<E1, E2>(combineErrors)`)
 // working.
-type ValidationToResultReturn<Arg> = [Arg] extends [(errors: NonEmptyArr<infer E1>) => infer E2]
-	? <A = never>(validation: Validation<E1, A>) => CoreResult<E2, A>
-	: [Arg] extends [Validation<infer E, infer A>] ? CoreResult<NonEmptyArr<E>, A>
-	: never;
-
 function toResult<
 	E1,
 	E2 = never,
-	Arg extends ((errors: NonEmptyArr<never>) => unknown) | Validation<unknown, unknown> = (errors: NonEmptyArr<E1>) => E2,
->(arg: Arg): ValidationToResultReturn<Arg> {
+	Arg extends ((errors: readonly [never, ...never[]]) => unknown) | Validation<unknown, unknown> = (
+		errors: readonly [E1, ...E1[]],
+	) => E2,
+>(
+	arg: Arg,
+): [Arg] extends [(errors: readonly [infer ErrorFirst, ...infer ErrorRest]) => infer CombinedError]
+	? <A = never>(validation: Validation<ErrorFirst | ErrorRest[number], A>) => CoreResult<CombinedError, A>
+	: [Arg] extends [Validation<infer ValidationError, infer ValidationValue>]
+		? CoreResult<readonly [ValidationError, ...ValidationError[]], ValidationValue>
+	: never
+{
 	if (typeof arg === "function") {
 		return (<A = never>(validation: Validation<E1, A>): CoreResult<E2, A> =>
 			isPassed(validation)
 				? CoreResult.make.ok(validation.value)
-				: CoreResult.make.err(
-					(arg as (errors: NonEmptyArr<E1>) => E2)(validation.errors),
-				)) as unknown as ValidationToResultReturn<Arg>;
+				: CoreResult.make.err((arg as (errors: readonly [E1, ...E1[]]) => E2)(validation.errors))) as unknown as ([
+					Arg,
+				] extends [(errors: readonly [infer ErrorFirst, ...infer ErrorRest]) => infer CombinedError]
+					? <A = never>(validation: Validation<ErrorFirst | ErrorRest[number], A>) => CoreResult<CombinedError, A>
+					: [Arg] extends [Validation<infer ValidationError, infer ValidationValue>]
+						? CoreResult<readonly [ValidationError, ...ValidationError[]], ValidationValue>
+					: never);
 	}
 	const validation = arg as Validation<E1, unknown>;
 	return (isPassed(validation)
 		? CoreResult.make.ok(validation.value)
-		: CoreResult.make.err(validation.errors)) as unknown as ValidationToResultReturn<Arg>;
+		: CoreResult.make.err(validation.errors)) as unknown as ([Arg] extends
+			[(errors: readonly [infer ErrorFirst, ...infer ErrorRest]) => infer CombinedError]
+			? <A = never>(validation: Validation<ErrorFirst | ErrorRest[number], A>) => CoreResult<CombinedError, A>
+			: [Arg] extends [Validation<infer ValidationError, infer ValidationValue>]
+				? CoreResult<readonly [ValidationError, ...ValidationError[]], ValidationValue>
+			: never);
 }
 
 function apply<E2 = never, A = never>(
@@ -126,26 +130,6 @@ function apply<E2 = never, A = never>(
 		return makeFailedAll([...validationFunction.errors, ...validationValue.errors]);
 	};
 }
-
-type FieldKeys<T> = T extends unknown ? keyof T : never;
-type StructErrorOf<T> = KindErrorsOf<T, "Failed">;
-type StructValueOf<T> = KindValueOf<T, "Passed">;
-type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
-type StructOutput<T> = T extends unknown
-	? StructSimplify<
-		& {
-			[
-				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
-			]: StructValueOf<T[K]>;
-		}
-		& {
-			[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?: StructValueOf<
-				NonNullable<T[K]>
-			>;
-		}
-	>
-	: never;
-type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 function makeKeyed<const Validators extends Record<PropertyKey, (value: any) => Validation<any, any>>>(
 	validators: Validators,
@@ -167,7 +151,7 @@ function makeKeyed(validators: Record<PropertyKey, (value: any) => Validation<an
 // Public Export
 // =============================================================================
 const matchValidationCases =
-	<E, A, B>(cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; }) =>
+	<E, A, B>(cases: { passed: (value: A) => B; failed: (errors: readonly [E, ...E[]]) => B; }) =>
 	(validation: Validation<E, A>): B =>
 		isPassed(validation) ? cases.passed(validation.value) : cases.failed(validation.errors);
 
@@ -179,18 +163,51 @@ const matchValidationCases =
 // The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
 function matchValidation<S extends Validation<unknown, unknown>, const B1, const B2>(
-	cases: { passed: (value: StructValueOf<S>) => B1; failed: (errors: NonEmptyArr<StructErrorOf<S>>) => B2; },
+	cases: {
+		passed: (
+			value: S extends { readonly kind: "Passed"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+		) => B1;
+		failed: (
+			errors: readonly [
+				(S extends { readonly kind: "Failed"; } & { readonly errors: readonly [infer ErrorFirst, ...infer ErrorRest]; }
+					? ErrorFirst | ErrorRest[number]
+					: never),
+				...(S extends { readonly kind: "Failed"; } & { readonly errors: readonly [infer ErrorFirst, ...infer ErrorRest]; }
+					? ErrorFirst | ErrorRest[number]
+					: never)[],
+			],
+		) => B2;
+	},
 ): (validation: S) => MatchReturn<[B1, B2]>;
-function matchValidation<E, A, B>(
-	cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; },
-): (validation: Validation<E, A>) => B;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchValidation<E, A, const B1, const B2>(
+	cases: { passed: (value: A) => B1; failed: (errors: readonly [E, ...E[]]) => B2; },
+): (validation: Validation<E, A>) => MatchReturn<[B1, B2]>;
+function matchValidation<E, A, const B>(
+	cases: { passed: (value: A) => B; failed: (errors: readonly [E, ...E[]]) => B; },
+): (validation: Validation<E, A>) => MatchReturn<[B]>;
 function matchValidation(cases: any): any {
 	return matchValidationCases(cases);
 }
 
 function matchValueValidation<S extends Validation<unknown, unknown>, const B1, const B2>(
 	validation: S,
-	cases: { passed: (value: StructValueOf<S>) => B1; failed: (errors: NonEmptyArr<StructErrorOf<S>>) => B2; },
+	cases: {
+		passed: (
+			value: S extends { readonly kind: "Passed"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+		) => B1;
+		failed: (
+			errors: readonly [
+				(S extends { readonly kind: "Failed"; } & { readonly errors: readonly [infer ErrorFirst, ...infer ErrorRest]; }
+					? ErrorFirst | ErrorRest[number]
+					: never),
+				...(S extends { readonly kind: "Failed"; } & { readonly errors: readonly [infer ErrorFirst, ...infer ErrorRest]; }
+					? ErrorFirst | ErrorRest[number]
+					: never)[],
+			],
+		) => B2;
+	},
 ): MatchReturn<[B1, B2]>;
 function matchValueValidation(validation: Validation<any, any>, cases: any): any {
 	return matchValidationCases(cases)(validation);
@@ -221,10 +238,10 @@ export const Validation = {
 		/**
 		 * Creates a failed Validation from a non-empty array of errors.
 		 *
-		 * The parameter is `NonEmptyArr<E>`: narrow a plain error array with `Arr.is.nonEmpty`
+		 * The parameter is a non-empty readonly error array: narrow a plain error array with `Arr.is.nonEmpty`
 		 * before calling, and return a passed value when the array is empty.
 		 *
-		 * @see {@link Validation.make.failed} to fail with a single error.
+		 * @see {@link Validation | Validation.make.failed} to fail with a single error.
 		 *
 		 * @example
 		 * ```ts
@@ -241,7 +258,7 @@ export const Validation = {
 		/**
 		 * Type guard that checks if a Validation is passed.
 		 *
-		 * @see {@link Validation.is.failed} to check if a Validation is failed.
+		 * @see {@link Validation | Validation.is.failed} to check if a Validation is failed.
 		 *
 		 * @example
 		 * ```ts
@@ -256,7 +273,7 @@ export const Validation = {
 		/**
 		 * Type guard that checks if a Validation is failed.
 		 *
-		 * @see {@link Validation.is.passed} to check if a Validation is passed.
+		 * @see {@link Validation | Validation.is.passed} to check if a Validation is passed.
 		 *
 		 * @example
 		 * ```ts
@@ -390,7 +407,7 @@ export const Validation = {
 			for (let i = 0; i < len; i++) {
 				mapped[i] = transform(errors[i]);
 			}
-			return makeFailedAll(mapped as unknown as NonEmptyArr<F>);
+			return makeFailedAll(mapped as unknown as readonly [F, ...F[]]);
 		}
 		return validation;
 	},
@@ -515,7 +532,8 @@ export const Validation = {
 	 * ```
 	 */
 	tapError:
-		<E>(sideEffect: (errors: NonEmptyArr<E>) => void) => <A = never>(validation: Validation<E, A>): Validation<E, A> => {
+		<E>(sideEffect: (errors: readonly [E, ...E[]]) => void) =>
+		<A = never>(validation: Validation<E, A>): Validation<E, A> => {
 			if (isFailed(validation)) { sideEffect(validation.errors); }
 			return validation;
 		},
@@ -528,7 +546,7 @@ export const Validation = {
 	 * @see {@link Validation.recoverUnless} to conditionally recover based on accumulated errors.
 	 */
 	recover:
-		<E1, B = never, E2 = never>(fallback: (errors: NonEmptyArr<E1>) => Validation<E2, B>) =>
+		<E1, B = never, E2 = never>(fallback: (errors: readonly [E1, ...E1[]]) => Validation<E2, B>) =>
 		<A = never>(validation: Validation<E1, A>): Validation<E2, A | B> =>
 			isPassed(validation) ? validation : fallback(validation.errors),
 
@@ -549,7 +567,10 @@ export const Validation = {
 	 * ```
 	 */
 	recoverUnless:
-		<E1, B = never, E2 = never>(isBlocked: Predicate<E1>, fallback: (errors: NonEmptyArr<E1>) => Validation<E2, B>) =>
+		<E1, B = never, E2 = never>(
+			isBlocked: Predicate<E1>,
+			fallback: (errors: readonly [E1, ...E1[]]) => Validation<E2, B>,
+		) =>
 		<A = never>(validation: Validation<E1, A>): Validation<E1 | E2, A | B> => {
 			if (isFailed(validation)) {
 				const { errors } = validation;
@@ -573,7 +594,7 @@ export const Validation = {
 		/**
 		 * Converts a Validation to a Result.
 		 * Passed becomes Ok.
-		 * Direct call converts Failed to Err with accumulated error list `NonEmptyArr<E>`.
+		 * Direct call converts Failed to Err with a non-empty accumulated error list.
 		 * Curried call converts Failed to Err with combined error `E2` via `combineErrors`.
 		 *
 		 * @example
@@ -619,10 +640,70 @@ export const Validation = {
 	 * ```
 	 */
 	struct: <T extends object = {}>(
-		fields: T & { readonly [K in FieldKeys<T>]?: Validation<unknown, unknown> | undefined; },
-	): Validation<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
-		type ErrUnion = StructErrorOf<StructFieldsOf<T>>;
-		type Out = StructOutput<T>;
+		fields: T & { readonly [K in (T extends unknown ? keyof T : never)]?: Validation<unknown, unknown> | undefined; },
+	): Validation<
+		((T extends object ? T[keyof T] : never) extends infer FieldValue
+			? FieldValue extends
+				{ readonly kind: "Failed"; } & { readonly errors: readonly [infer ErrorFirst, ...infer ErrorRest]; }
+				? ErrorFirst | ErrorRest[number]
+			: never
+			: never),
+		T extends unknown ? {
+				[
+					SimplifiedKey in keyof (
+						& {
+							[
+								FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? never
+									: undefined extends T[FieldKey] ? never : FieldKey
+							]: T[FieldKey] extends infer FieldValue
+								? FieldValue extends { readonly kind: "Passed"; } & { readonly value: infer ValuePayload; } ? ValuePayload
+								: never
+								: never;
+						}
+						& {
+							[
+								FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? FieldKey
+									: undefined extends T[FieldKey] ? FieldKey
+									: never
+							]?: NonNullable<T[FieldKey]> extends infer FieldValue
+								? FieldValue extends { readonly kind: "Passed"; } & { readonly value: infer ValuePayload; } ? ValuePayload
+								: never
+								: never;
+						}
+					)
+				]: (
+					& {
+						[
+							FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? never
+								: undefined extends T[FieldKey] ? never : FieldKey
+						]: T[FieldKey] extends infer FieldValue
+							? FieldValue extends { readonly kind: "Passed"; } & { readonly value: infer ValuePayload; } ? ValuePayload
+							: never
+							: never;
+					}
+					& {
+						[
+							FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? FieldKey
+								: undefined extends T[FieldKey] ? FieldKey
+								: never
+						]?: NonNullable<T[FieldKey]> extends infer FieldValue
+							? FieldValue extends { readonly kind: "Passed"; } & { readonly value: infer ValuePayload; } ? ValuePayload
+							: never
+							: never;
+					}
+				)[SimplifiedKey];
+			}
+			: never
+	> => {
+		type StructReturn = ReturnType<typeof Validation.struct<T>>;
+		type ErrUnion = StructReturn extends infer U
+			? U extends { readonly kind: "Failed"; readonly errors: readonly [infer ErrorFirst, ...infer ErrorRest]; }
+				? ErrorFirst | ErrorRest[number]
+			: never
+			: never;
+		type Out = StructReturn extends infer U
+			? U extends { readonly kind: "Passed"; readonly value: infer ValuePayload; } ? ValuePayload : never
+			: never;
 		const record = {} as Out;
 		const errors: ErrUnion[] = [];
 		const keys = Reflect.ownKeys(fields);
@@ -667,7 +748,7 @@ export const Validation = {
 			/**
 			 * Type guard checking if every keyed field is Passed.
 			 *
-			 * @see {@link Validation.keyed.is.failed} to check if any keyed field failed.
+			 * @see {@link Validation | Validation.keyed.is.failed} to check if any keyed field failed.
 			 *
 			 * @example
 			 * ```ts
@@ -690,7 +771,7 @@ export const Validation = {
 			/**
 			 * Checks if at least one keyed field is Failed.
 			 *
-			 * @see {@link Validation.keyed.is.passed} to check if all keyed fields passed.
+			 * @see {@link Validation | Validation.keyed.is.passed} to check if all keyed fields passed.
 			 *
 			 * @example
 			 * ```ts
@@ -713,7 +794,7 @@ export const Validation = {
 		 * Extracts all validated field values if every field passed.
 		 * Returns `Some(data)` if all passed, `None` if any field failed.
 		 *
-		 * @see {@link Validation.keyed.getErrors} to extract keyed field errors when failures occur.
+		 * @see {@link Validation | Validation.keyed.getErrors} to extract keyed field errors when failures occur.
 		 *
 		 * @example
 		 * ```ts
@@ -738,7 +819,7 @@ export const Validation = {
 		 * Symmetrical to `getPassed`: returns `Some(errors)` when there are failures,
 		 * or `None` if every field passed.
 		 *
-		 * @see {@link Validation.keyed.getPassed} to extract keyed values when all fields pass.
+		 * @see {@link Validation | Validation.keyed.getPassed} to extract keyed values when all fields pass.
 		 *
 		 * @example
 		 * ```ts
@@ -756,12 +837,12 @@ export const Validation = {
 		> => {
 			type ErrUnion = T[keyof T] extends Validation<infer E, unknown> ? E : never;
 			let hasFailed = false;
-			const out: { [K in keyof T]?: NonEmptyArr<ErrUnion>; } = {};
+			const out: { [K in keyof T]?: readonly [ErrUnion, ...ErrUnion[]]; } = {};
 			for (const key of Reflect.ownKeys(keyed) as (keyof T)[]) {
 				const v = keyed[key];
 				if (v.kind === "Failed") {
 					hasFailed = true;
-					out[key] = v.errors as NonEmptyArr<ErrUnion>;
+					out[key] = v.errors as readonly [ErrUnion, ...ErrUnion[]];
 				}
 			}
 			return hasFailed ? CoreMaybe.make.some(out) : CoreMaybe.make.none();

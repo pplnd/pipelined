@@ -347,6 +347,41 @@ test("Outcome.match: explicit type arguments resolve on the shared-return overlo
 	expectTypeOf(mapper).toEqualTypeOf<(outcome: Batcher.Outcome<string, number, boolean>) => string>();
 });
 
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = Batcher.Outcome.match<string, number, boolean, "ok" | "missing" | "err">({
+		ok: () => "ok",
+		missing: () => "missing",
+		err: () => "err",
+	});
+
+	expectTypeOf(literal).toEqualTypeOf<(outcome: Batcher.Outcome<string, number, boolean>) => string>();
+
+	const tagged = Batcher.Outcome.match<
+		string,
+		number,
+		boolean,
+		{ kind: "ok"; value: number; } | { kind: "missing"; key: boolean; } | { kind: "err"; error: string; }
+	>({
+		ok: (value) => ({ kind: "ok", value }),
+		missing: (key) => ({ kind: "missing", key }),
+		err: (error) => ({ kind: "err", error }),
+	});
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		(
+			outcome: Batcher.Outcome<string, number, boolean>,
+		) => { kind: "ok"; value: number; } | { kind: "missing"; key: boolean; } | { kind: "err"; error: string; }
+	>();
+
+	const explicit = Batcher.Outcome.match<string, number, boolean, string>({
+		ok: (value) => `ok: ${value}`,
+		missing: (key) => `missing: ${key}`,
+		err: (error) => `err: ${error}`,
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(outcome: Batcher.Outcome<string, number, boolean>) => string>();
+});
+
 test("Outcome.match: a standalone annotated mapper keeps its precise input type", () => {
 	const mapper = Batcher.Outcome.match({
 		ok: (value: number) => `ok: ${value}`,

@@ -1,4 +1,4 @@
-import type { Awaitable } from "../internal/InternalTypes";
+import type { Deferred } from "../Core/Deferred.ts";
 
 /**
  * Pipes a value through a sequence of operations, supporting asynchronous transitions at any step.
@@ -17,88 +17,95 @@ import type { Awaitable } from "../internal/InternalTypes";
  * @see {@link flowAsync} for creating reusable async pipelines
  * @see {@link pipe} for synchronous pipelines
  */
-export function pipeAsync<A>(a: Awaitable<A>): Promise<A>;
-export function pipeAsync<A, B>(a: Awaitable<A>, ab: (a: A) => Awaitable<B>): Promise<B>;
-export function pipeAsync<A, B, C>(a: Awaitable<A>, ab: (a: A) => Awaitable<B>, bc: (b: B) => Awaitable<C>): Promise<C>;
+export function pipeAsync<A>(a: A | PromiseLike<A> | Deferred<A>): Promise<A>;
+export function pipeAsync<A, B>(
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+): Promise<B>;
+export function pipeAsync<A, B, C>(
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+): Promise<C>;
 export function pipeAsync<A, B, C, D>(
-	a: Awaitable<A>,
-	ab: (a: A) => Awaitable<B>,
-	bc: (b: B) => Awaitable<C>,
-	cd: (c: C) => Awaitable<D>,
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+	cd: (c: C) => D | PromiseLike<D> | Deferred<D>,
 ): Promise<D>;
 export function pipeAsync<A, B, C, D, E>(
-	a: Awaitable<A>,
-	ab: (a: A) => Awaitable<B>,
-	bc: (b: B) => Awaitable<C>,
-	cd: (c: C) => Awaitable<D>,
-	de: (d: D) => Awaitable<E>,
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+	cd: (c: C) => D | PromiseLike<D> | Deferred<D>,
+	de: (d: D) => E | PromiseLike<E> | Deferred<E>,
 ): Promise<E>;
 export function pipeAsync<A, B, C, D, E, F>(
-	a: Awaitable<A>,
-	ab: (a: A) => Awaitable<B>,
-	bc: (b: B) => Awaitable<C>,
-	cd: (c: C) => Awaitable<D>,
-	de: (d: D) => Awaitable<E>,
-	ef: (e: E) => Awaitable<F>,
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+	cd: (c: C) => D | PromiseLike<D> | Deferred<D>,
+	de: (d: D) => E | PromiseLike<E> | Deferred<E>,
+	ef: (e: E) => F | PromiseLike<F> | Deferred<F>,
 ): Promise<F>;
 export function pipeAsync<A, B, C, D, E, F, G>(
-	a: Awaitable<A>,
-	ab: (a: A) => Awaitable<B>,
-	bc: (b: B) => Awaitable<C>,
-	cd: (c: C) => Awaitable<D>,
-	de: (d: D) => Awaitable<E>,
-	ef: (e: E) => Awaitable<F>,
-	fg: (f: F) => Awaitable<G>,
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+	cd: (c: C) => D | PromiseLike<D> | Deferred<D>,
+	de: (d: D) => E | PromiseLike<E> | Deferred<E>,
+	ef: (e: E) => F | PromiseLike<F> | Deferred<F>,
+	fg: (f: F) => G | PromiseLike<G> | Deferred<G>,
 ): Promise<G>;
 export function pipeAsync<A, B, C, D, E, F, G, H>(
-	a: Awaitable<A>,
-	ab: (a: A) => Awaitable<B>,
-	bc: (b: B) => Awaitable<C>,
-	cd: (c: C) => Awaitable<D>,
-	de: (d: D) => Awaitable<E>,
-	ef: (e: E) => Awaitable<F>,
-	fg: (f: F) => Awaitable<G>,
-	gh: (g: G) => Awaitable<H>,
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+	cd: (c: C) => D | PromiseLike<D> | Deferred<D>,
+	de: (d: D) => E | PromiseLike<E> | Deferred<E>,
+	ef: (e: E) => F | PromiseLike<F> | Deferred<F>,
+	fg: (f: F) => G | PromiseLike<G> | Deferred<G>,
+	gh: (g: G) => H | PromiseLike<H> | Deferred<H>,
 ): Promise<H>;
 export function pipeAsync<A, B, C, D, E, F, G, H, I>(
-	a: Awaitable<A>,
-	ab: (a: A) => Awaitable<B>,
-	bc: (b: B) => Awaitable<C>,
-	cd: (c: C) => Awaitable<D>,
-	de: (d: D) => Awaitable<E>,
-	ef: (e: E) => Awaitable<F>,
-	fg: (f: F) => Awaitable<G>,
-	gh: (g: G) => Awaitable<H>,
-	hi: (h: H) => Awaitable<I>,
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+	cd: (c: C) => D | PromiseLike<D> | Deferred<D>,
+	de: (d: D) => E | PromiseLike<E> | Deferred<E>,
+	ef: (e: E) => F | PromiseLike<F> | Deferred<F>,
+	fg: (f: F) => G | PromiseLike<G> | Deferred<G>,
+	gh: (g: G) => H | PromiseLike<H> | Deferred<H>,
+	hi: (h: H) => I | PromiseLike<I> | Deferred<I>,
 ): Promise<I>;
 export function pipeAsync<A, B, C, D, E, F, G, H, I, J>(
-	a: Awaitable<A>,
-	ab: (a: A) => Awaitable<B>,
-	bc: (b: B) => Awaitable<C>,
-	cd: (c: C) => Awaitable<D>,
-	de: (d: D) => Awaitable<E>,
-	ef: (e: E) => Awaitable<F>,
-	fg: (f: F) => Awaitable<G>,
-	gh: (g: G) => Awaitable<H>,
-	hi: (h: H) => Awaitable<I>,
-	ij: (i: I) => Awaitable<J>,
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+	cd: (c: C) => D | PromiseLike<D> | Deferred<D>,
+	de: (d: D) => E | PromiseLike<E> | Deferred<E>,
+	ef: (e: E) => F | PromiseLike<F> | Deferred<F>,
+	fg: (f: F) => G | PromiseLike<G> | Deferred<G>,
+	gh: (g: G) => H | PromiseLike<H> | Deferred<H>,
+	hi: (h: H) => I | PromiseLike<I> | Deferred<I>,
+	ij: (i: I) => J | PromiseLike<J> | Deferred<J>,
 ): Promise<J>;
 export function pipeAsync<A, B, C, D, E, F, G, H, I, J, K>(
-	a: Awaitable<A>,
-	ab: (a: A) => Awaitable<B>,
-	bc: (b: B) => Awaitable<C>,
-	cd: (c: C) => Awaitable<D>,
-	de: (d: D) => Awaitable<E>,
-	ef: (e: E) => Awaitable<F>,
-	fg: (f: F) => Awaitable<G>,
-	gh: (g: G) => Awaitable<H>,
-	hi: (h: H) => Awaitable<I>,
-	ij: (i: I) => Awaitable<J>,
-	jk: (j: J) => Awaitable<K>,
+	a: A | PromiseLike<A> | Deferred<A>,
+	ab: (a: A) => B | PromiseLike<B> | Deferred<B>,
+	bc: (b: B) => C | PromiseLike<C> | Deferred<C>,
+	cd: (c: C) => D | PromiseLike<D> | Deferred<D>,
+	de: (d: D) => E | PromiseLike<E> | Deferred<E>,
+	ef: (e: E) => F | PromiseLike<F> | Deferred<F>,
+	fg: (f: F) => G | PromiseLike<G> | Deferred<G>,
+	gh: (g: G) => H | PromiseLike<H> | Deferred<H>,
+	hi: (h: H) => I | PromiseLike<I> | Deferred<I>,
+	ij: (i: I) => J | PromiseLike<J> | Deferred<J>,
+	jk: (j: J) => K | PromiseLike<K> | Deferred<K>,
 ): Promise<K>;
 export async function pipeAsync(
 	a: unknown,
-	...fns: ReadonlyArray<(x: unknown) => Awaitable<unknown>>
+	...fns: ReadonlyArray<(x: unknown) => unknown | PromiseLike<unknown> | Deferred<unknown>>
 ): Promise<unknown> {
 	let result = await a;
 	for (const fn of fns) {

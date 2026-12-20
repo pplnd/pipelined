@@ -19,7 +19,7 @@ export const assertEquivalent = (
 /**
  * Compares records by own enumerable key/value content and ignores the
  * prototype chain. `Object.groupBy` returns a null-prototype record while
- * `Rec.groupBy` returns a plain object; the timing comparison is still valid,
+ * `Arr.groupBy` returns a plain object; the timing comparison is still valid,
  * but `isDeepStrictEqual` would reject the pair on the prototype difference.
  */
 export const sameRecordContent = (first: unknown, second: unknown): boolean => {

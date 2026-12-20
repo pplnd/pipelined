@@ -1,6 +1,6 @@
 import { pipe } from "#composition";
 import { Maybe } from "#core";
-import { Rec } from "#data";
+import { Arr, Rec } from "#data";
 import { test } from "vitest";
 import { assertEquivalent, sameRecordContent } from "../../__bench__/equivalence.ts";
 
@@ -10,7 +10,7 @@ const recFilter = Rec.filter;
 const recCompact = Rec.compact;
 const recMapKeys = Rec.mapKeys;
 const recLookup = Rec.lookup;
-const recGroupBy = Rec.groupBy;
+const arrGroupBy = Arr.groupBy;
 
 const makeRec = (n: number): Record<string, number> =>
 	Object.fromEntries(Array.from({ length: n }, (_, i) => [`key${i}`, i]));
@@ -90,7 +90,7 @@ const nativeLookup = (record: Readonly<Record<string, number>>, key: string) => 
 	return hasKey ? { kind: "Some" as const, value } : { kind: "None" as const };
 };
 
-const currentGroupBy = (items: readonly number[]) => pipeFn(items, recGroupBy((n) => String(n % 10)));
+const currentGroupBy = (items: readonly number[]) => pipeFn(items, arrGroupBy((n) => String(n % 10)));
 const nativeGroupBy = (items: readonly number[]) => Object.groupBy(items, (n) => String(n % 10));
 const manualGroupBy = (items: readonly number[]) => {
 	const result: Record<string, number[]> = {};
@@ -178,7 +178,7 @@ test("rec-lookup-100-hit", async ({ bench }) => {
 test("rec-groupBy-10k", async ({ bench }) => {
 	assertEquivalent("rec-groupBy-10k", currentGroupBy(data10k), nativeGroupBy(data10k), sameRecordContent);
 	await bench.compare(
-		bench("1. (current) Rec.groupBy 10k", () => currentGroupBy(data10k)),
+		bench("1. (current) Arr.groupBy 10k", () => currentGroupBy(data10k)),
 		bench("2. native Object.groupBy 10k", () => nativeGroupBy(data10k)),
 	);
 });

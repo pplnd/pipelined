@@ -1,16 +1,4 @@
-import {
-	type KindErrorOf,
-	type KindValueOf,
-	type MatchReturn,
-	type WithConcurrency,
-	type WithCooldown,
-	type WithDuration,
-	type WithError,
-	type WithId,
-	type WithKind,
-	type WithMinInterval,
-	type WithValue,
-} from "../internal/InternalTypes.ts";
+import type { MatchReturn } from "../internal/InternalTypes.ts";
 import {
 	makeBuffered,
 	makeConcurrent,
@@ -33,49 +21,6 @@ import { Result as CoreResult } from "./Result.ts";
 import type { Task } from "./Task.ts";
 
 declare const _opBrand: unique symbol;
-
-type NormalizeArgs<T> = [T] extends [void] ? [] : T extends readonly unknown[] ? T : [T];
-
-// Union of all valid option shapes — exposed as a single type so the TS language service
-// can show all strategy literals in autocomplete (overload aggregation is unreliable).
-type AllInterpretOptions<Args extends readonly unknown[], E> =
-	& (
-		| ({ strategy: "once"; retry?: RetryPolicy<E>; } & { readonly timeout?: TimeoutPolicy<unknown>; })
-		| ({ strategy: "restartable"; retry?: RetryPolicy<E>; } & WithMinInterval & {
-			readonly timeout?: TimeoutPolicy<unknown>;
-		})
-		| ({ strategy: "exclusive"; retry?: RetryPolicy<E>; } & WithCooldown & { readonly timeout?: TimeoutPolicy<unknown>; })
-		| (
-			& {
-				strategy: "queue";
-				retry?: RetryPolicy<E>;
-				maxSize?: number;
-				overflow?: "drop" | "replace-last";
-				dedupe?: Equality<Args>;
-			}
-			& WithConcurrency
-			& { readonly timeout?: TimeoutPolicy<unknown>; }
-		)
-		| ({ strategy: "buffered"; retry?: RetryPolicy<E>; } & { readonly maxSize?: number; } & {
-			readonly timeout?: TimeoutPolicy<unknown>;
-		})
-		| ({ strategy: "debounced"; retry?: RetryPolicy<E>; leading?: boolean; maxWait?: Duration; } & WithDuration & {
-			readonly timeout?: TimeoutPolicy<unknown>;
-		})
-		| ({ strategy: "throttled"; retry?: RetryPolicy<E>; trailing?: boolean; } & WithDuration & {
-			readonly timeout?: TimeoutPolicy<unknown>;
-		})
-		| ({ strategy: "concurrent"; retry?: RetryPolicy<E>; overflow?: "queue" | "drop"; concurrency?: number; } & {
-			readonly timeout?: TimeoutPolicy<unknown>;
-		})
-		| ({
-			strategy: "keyed";
-			perKey?: "exclusive" | "restartable";
-			keyBy?: (...args: Args) => unknown;
-			retry?: RetryPolicy<E>;
-		} & { readonly timeout?: TimeoutPolicy<unknown>; })
-	)
-	& WithId;
 
 // ---------------------------------------------------------------------------
 // Op<Args, E, A>
@@ -121,15 +66,15 @@ export type Op<Args extends readonly unknown[] = readonly unknown[], E = unknown
 
 export namespace Op {
 	/** Normalizes a factory parameter list into the tuple type carried by `Op<Args, …>`. */
-	export type ToArgs<T> = NormalizeArgs<T>;
+	export type ToArgs<T> = [T] extends [void] ? [] : T extends readonly unknown[] ? T : [T];
 	/** The settled result of one run: `Ok`, `Err`, or `Nil`. */
 	export type Outcome<E, A> = Ok<A> | Err<E> | Nil;
 	/** A successful outcome holding the produced value. */
-	export type Ok<A> = WithKind<"OpOk"> & WithValue<A>;
+	export type Ok<A> = { readonly kind: "OpOk"; } & { readonly value: A; };
 	/** A failed outcome holding the modeled error. */
-	export type Err<E> = WithKind<"OpErr"> & WithError<E>;
+	export type Err<E> = { readonly kind: "OpErr"; } & { readonly error: E; };
 	/** A run that ended without a value; `reason` says why. */
-	export type Nil = WithKind<"OpNil"> & { readonly reason: NilReason; };
+	export type Nil = { readonly kind: "OpNil"; } & { readonly reason: NilReason; };
 	/** Why a run ended without a value: aborted, dropped, replaced, or evicted. */
 	export type NilReason = "aborted" | "dropped" | "replaced" | "evicted";
 	/** The run was cancelled through `manager.abort()` or an external signal. */
@@ -143,13 +88,13 @@ export namespace Op {
 	/** The full observable state of a manager: lifecycle states plus the settled outcome. */
 	export type State<E, A> = Idle | Pending | Queued | Retrying<E> | Outcome<E, A>;
 	/** No run has started yet. */
-	export type Idle = WithKind<"Idle">;
+	export type Idle = { readonly kind: "Idle"; };
 	/** A run is in flight. */
-	export type Pending = WithKind<"Pending">;
+	export type Pending = { readonly kind: "Pending"; };
 	/** A run is waiting in line; `position` is its zero-based place in the queue. */
-	export type Queued = WithKind<"Queued"> & { readonly position: number; };
+	export type Queued = { readonly kind: "Queued"; } & { readonly position: number; };
 	/** A failed attempt is waiting to retry; carries the attempt count, the last error, and the remaining delay. */
-	export type Retrying<E> = WithKind<"Retrying"> & {
+	export type Retrying<E> = { readonly kind: "Retrying"; } & {
 		readonly attempt: number;
 		readonly lastError: E;
 		/** Zero for an immediate retry. */
@@ -383,93 +328,51 @@ export namespace Op {
 	/**
 	 * Union of all valid option shapes accepted by `Op.interpret`.
 	 */
-	export type InterpretOptions<Args extends readonly unknown[] = readonly unknown[], E = unknown> = AllInterpretOptions<
-		Args,
-		E
-	>;
+	export type InterpretOptions<Args extends readonly unknown[] = readonly unknown[], E = unknown> =
+		& (
+			| ({ strategy: "once"; retry?: RetryPolicy<E>; } & { readonly timeout?: TimeoutPolicy<unknown>; })
+			| ({ strategy: "restartable"; retry?: RetryPolicy<E>; } & { readonly minInterval?: Duration; } & {
+				readonly timeout?: TimeoutPolicy<unknown>;
+			})
+			| ({ strategy: "exclusive"; retry?: RetryPolicy<E>; } & { readonly cooldown?: Duration; } & {
+				readonly timeout?: TimeoutPolicy<unknown>;
+			})
+			| (
+				& {
+					strategy: "queue";
+					retry?: RetryPolicy<E>;
+					maxSize?: number;
+					overflow?: "drop" | "replace-last";
+					dedupe?: Equality<Args>;
+				}
+				& { readonly concurrency?: number; }
+				& { readonly timeout?: TimeoutPolicy<unknown>; }
+			)
+			| ({ strategy: "buffered"; retry?: RetryPolicy<E>; } & { readonly maxSize?: number; } & {
+				readonly timeout?: TimeoutPolicy<unknown>;
+			})
+			| ({ strategy: "debounced"; retry?: RetryPolicy<E>; leading?: boolean; maxWait?: Duration; } & {
+				readonly duration: Duration;
+			} & { readonly timeout?: TimeoutPolicy<unknown>; })
+			| ({ strategy: "throttled"; retry?: RetryPolicy<E>; trailing?: boolean; } & { readonly duration: Duration; } & {
+				readonly timeout?: TimeoutPolicy<unknown>;
+			})
+			| ({ strategy: "concurrent"; retry?: RetryPolicy<E>; overflow?: "queue" | "drop"; concurrency?: number; } & {
+				readonly timeout?: TimeoutPolicy<unknown>;
+			})
+			| ({
+				strategy: "keyed";
+				perKey?: "exclusive" | "restartable";
+				keyBy?: (...args: Args) => unknown;
+				retry?: RetryPolicy<E>;
+			} & { readonly timeout?: TimeoutPolicy<unknown>; })
+		)
+		& { readonly id?: string; };
 }
 
 // ---------------------------------------------------------------------------
 // Op.interpret — internal helpers (not part of the public Op namespace)
 // ---------------------------------------------------------------------------
-
-// `Retrying<E>` is only added to the state union when retry options are present.
-type MaybeRetry<E, O> = O extends { retry?: infer R; }
-	? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
-	: never;
-
-type TimeoutErrorOf<O> = O extends { timeout?: infer T; }
-	? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
-	: never;
-type CombinedError<E, O> = E | TimeoutErrorOf<O>;
-
-// Extracts the key type from the `keyed` strategy's `keyBy` function, defaulting to the first argument type.
-// When `keyBy` is optional or explicitly `undefined`, both the callback return and the first argument are valid keys.
-type KeyByReturn<Args extends readonly unknown[], K> = [NonNullable<K>] extends [never] ? never
-	: NonNullable<K> extends (...args: Args) => infer R ? R
-	: never;
-type KeyType<Args extends readonly unknown[], O> = "keyBy" extends keyof O
-	? undefined extends O["keyBy"]
-		? (Args extends readonly [infer First, ...unknown[]] ? First : unknown) | KeyByReturn<Args, O["keyBy"]>
-	: KeyByReturn<Args, O["keyBy"]> extends never ? (Args extends readonly [infer First, ...unknown[]] ? First : unknown)
-	: KeyByReturn<Args, O["keyBy"]>
-	: Args extends readonly [infer First, ...unknown[]] ? First
-	: unknown;
-
-type OverflowOf<O> = "overflow" extends keyof O ? O["overflow"] : undefined;
-type PerKeyOf<O> = "perKey" extends keyof O ? O["perKey"] : undefined;
-
-type ConcurrentStates<E, A, O> =
-	| (Extract<OverflowOf<O>, "queue"> extends never ? never : Op.ConcurrentQueueState<E, A>)
-	| (Extract<OverflowOf<O>, "drop" | undefined> extends never ? never : Op.ConcurrentDropState<E, A>);
-
-type KeyedPerKeyStates<E, C, A, O> =
-	| (Extract<PerKeyOf<O>, "restartable"> extends never ? never : Op.KeyedRestartablePerKey<C, A>)
-	| (Extract<PerKeyOf<O>, "exclusive" | undefined> extends never ? never : Op.KeyedExclusivePerKey<C, A>)
-	| MaybeRetry<E, O>;
-
-type OptionValue<O, K extends PropertyKey> = K extends keyof O ? O[K] : never;
-type QueueExtra<O> =
-	| ("replace-last" extends OptionValue<O, "overflow"> ? Op.EvictedNil : never)
-	| ([NonNullable<OptionValue<O, "dedupe">>] extends [never] ? never : Op.DroppedNil)
-	| ([Extract<OptionValue<O, "maxSize">, number>] extends [never] ? never
-		: [OptionValue<O, "overflow">] extends [never] ? Op.DroppedNil
-		: "drop" extends OptionValue<O, "overflow"> ? Op.DroppedNil
-		: undefined extends OptionValue<O, "overflow"> ? Op.DroppedNil
-		: never);
-
-// Throttled state depends on whether trailing execution can happen at runtime.
-// `trailing: true` settles a superseded run as "evicted"; every other shape (absent, false,
-// undefined) settles it as "dropped". An optional `trailing?: true` may resolve to either at
-// runtime, so both outcomes stay in the union.
-type ThrottledStates<E, A, O> =
-	| (true extends OptionValue<O, "trailing"> ? Op.ThrottledTrailingState<E, A> : never)
-	| (O extends { trailing: true; } ? never : Op.ThrottledState<E, A>);
-
-type DispatchStrategy<Args extends readonly unknown[], E, A, O> = O extends { strategy: "throttled"; }
-	? Op.Manager<Args, CombinedError<E, O>, A, ThrottledStates<CombinedError<E, O>, A, O> | MaybeRetry<E, O>>
-	: O extends { strategy: "debounced"; }
-		? Op.Manager<Args, CombinedError<E, O>, A, Op.DebouncedState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
-	: O extends { strategy: "concurrent"; }
-		? Op.Manager<Args, CombinedError<E, O>, A, ConcurrentStates<CombinedError<E, O>, A, O> | MaybeRetry<E, O>>
-	: O extends { strategy: "keyed"; }
-		? Op.KeyedManager<Args, KeyType<Args, O>, CombinedError<E, O>, KeyedPerKeyStates<E, CombinedError<E, O>, A, O>>
-	: O extends { strategy: "once"; }
-		? Op.Manager<Args, CombinedError<E, O>, A, Op.OnceState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
-	: O extends { strategy: "restartable"; }
-		? Op.Manager<Args, CombinedError<E, O>, A, Op.RestartableState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
-	: O extends { strategy: "exclusive"; }
-		? Op.Manager<Args, CombinedError<E, O>, A, Op.ExclusiveState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
-	: O extends { strategy: "queue"; }
-		? Op.Manager<Args, CombinedError<E, O>, A, Op.QueueState<CombinedError<E, O>, A> | QueueExtra<O> | MaybeRetry<E, O>>
-	: O extends { strategy: "buffered"; }
-		? Op.Manager<Args, CombinedError<E, O>, A, Op.BufferedState<CombinedError<E, O>, A> | MaybeRetry<E, O>>
-	: never;
-
-// Conditional return type — dispatches on strategy (and variant flags) to preserve
-// precise state-union typing, distributing over unions of option shapes.
-type InterpretResult<Args extends readonly unknown[], E, A, O> = O extends unknown ? DispatchStrategy<Args, E, A, O>
-	: never;
 
 // Helpers for implementation
 const makeOk = <A>(value: A): Op.Ok<A> => ({ kind: "OpOk", value });
@@ -486,10 +389,283 @@ const isOk = <E, A>(stateOrOutcome: Op.State<E, A>): stateOrOutcome is Op.Ok<A> 
 const isErr = <E, A>(stateOrOutcome: Op.State<E, A>): stateOrOutcome is Op.Err<E> => stateOrOutcome.kind === "OpErr";
 const isNil = <E, A>(stateOrOutcome: Op.State<E, A>): stateOrOutcome is Op.Nil => stateOrOutcome.kind === "OpNil";
 
-function interpretFn<Args extends readonly unknown[], E, A, O extends AllInterpretOptions<Args, E>>(
+function interpretFn<
+	Args extends readonly unknown[],
+	E,
+	A,
+	O
+		extends (
+			& (
+				| ({ strategy: "once"; retry?: RetryPolicy<E>; } & { readonly timeout?: TimeoutPolicy<unknown>; })
+				| ({ strategy: "restartable"; retry?: RetryPolicy<E>; } & { readonly minInterval?: Duration; } & {
+					readonly timeout?: TimeoutPolicy<unknown>;
+				})
+				| ({ strategy: "exclusive"; retry?: RetryPolicy<E>; } & { readonly cooldown?: Duration; } & {
+					readonly timeout?: TimeoutPolicy<unknown>;
+				})
+				| (
+					& {
+						strategy: "queue";
+						retry?: RetryPolicy<E>;
+						maxSize?: number;
+						overflow?: "drop" | "replace-last";
+						dedupe?: Equality<Args>;
+					}
+					& { readonly concurrency?: number; }
+					& { readonly timeout?: TimeoutPolicy<unknown>; }
+				)
+				| ({ strategy: "buffered"; retry?: RetryPolicy<E>; } & { readonly maxSize?: number; } & {
+					readonly timeout?: TimeoutPolicy<unknown>;
+				})
+				| ({ strategy: "debounced"; retry?: RetryPolicy<E>; leading?: boolean; maxWait?: Duration; } & {
+					readonly duration: Duration;
+				} & { readonly timeout?: TimeoutPolicy<unknown>; })
+				| ({ strategy: "throttled"; retry?: RetryPolicy<E>; trailing?: boolean; } & { readonly duration: Duration; } & {
+					readonly timeout?: TimeoutPolicy<unknown>;
+				})
+				| ({ strategy: "concurrent"; retry?: RetryPolicy<E>; overflow?: "queue" | "drop"; concurrency?: number; } & {
+					readonly timeout?: TimeoutPolicy<unknown>;
+				})
+				| ({
+					strategy: "keyed";
+					perKey?: "exclusive" | "restartable";
+					keyBy?: (...args: Args) => unknown;
+					retry?: RetryPolicy<E>;
+				} & { readonly timeout?: TimeoutPolicy<unknown>; })
+			)
+			& { readonly id?: string; }
+		),
+>(
 	op: Op<Args, E, A>,
 	options: O,
-): InterpretResult<Args, E, A, O>;
+): O extends unknown
+	? (O extends { strategy: "throttled"; }
+		? Op.Manager<
+			Args,
+			| E
+			| (O extends { timeout?: infer T; }
+				? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+				: never),
+			A,
+			| (true extends ("trailing" extends keyof O ? O["trailing"] : never)
+				? Op.ThrottledTrailingState<
+					| E
+					| (O extends { timeout?: infer T; } ? ([NonNullable<T>] extends [never] ? never
+							: NonNullable<T> extends { onTimeout: () => infer ET; } ? ET
+							: never)
+						: never),
+					A
+				>
+				: never)
+			| (O extends { trailing: true; } ? never
+				: Op.ThrottledState<
+					| E
+					| (O extends { timeout?: infer T; } ? ([NonNullable<T>] extends [never] ? never
+							: NonNullable<T> extends { onTimeout: () => infer ET; } ? ET
+							: never)
+						: never),
+					A
+				>)
+			| (O extends { retry?: infer R; }
+				? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+				: never)
+		>
+		: O extends { strategy: "debounced"; }
+			? Op.Manager<
+				Args,
+				| E
+				| (O extends { timeout?: infer T; }
+					? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+					: never),
+				A,
+				| Op.DebouncedState<
+					| E
+					| (O extends { timeout?: infer T; }
+						? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+						: never),
+					A
+				>
+				| (O extends { retry?: infer R; }
+					? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+					: never)
+			>
+		: O extends { strategy: "concurrent"; }
+			? Op.Manager<
+				Args,
+				| E
+				| (O extends { timeout?: infer T; }
+					? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+					: never),
+				A,
+				| (Extract<("overflow" extends keyof O ? O["overflow"] : undefined), "queue"> extends never ? never
+					: Op.ConcurrentQueueState<
+						| E
+						| (O extends { timeout?: infer T; }
+							? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+							: never),
+						A
+					>)
+				| (Extract<("overflow" extends keyof O ? O["overflow"] : undefined), "drop" | undefined> extends never ? never
+					: Op.ConcurrentDropState<
+						| E
+						| (O extends { timeout?: infer T; } ? ([NonNullable<T>] extends [never] ? never
+								: NonNullable<T> extends { onTimeout: () => infer ET; } ? ET
+								: never)
+							: never),
+						A
+					>)
+				| (O extends { retry?: infer R; }
+					? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+					: never)
+			>
+		: O extends { strategy: "keyed"; }
+			? Op.KeyedManager<
+				Args,
+				("keyBy" extends keyof O ? undefined extends O["keyBy"] ?
+							| (Args extends readonly [infer First, ...unknown[]] ? First : unknown)
+							| ([NonNullable<O["keyBy"]>] extends [never] ? never
+								: NonNullable<O["keyBy"]> extends ((...args: Args) => infer R) ? R
+								: never)
+					: ([NonNullable<O["keyBy"]>] extends [never] ? never
+						: NonNullable<O["keyBy"]> extends ((...args: Args) => infer R) ? R
+						: never) extends never ? (Args extends readonly [infer First, ...unknown[]] ? First
+							: unknown)
+					: ([NonNullable<O["keyBy"]>] extends [never] ? never
+						: NonNullable<O["keyBy"]> extends ((...args: Args) => infer R) ? R
+						: never)
+					: Args extends readonly [infer First, ...unknown[]] ? First
+					: unknown),
+				| E
+				| (O extends { timeout?: infer T; } ? ([NonNullable<T>] extends [never] ? never
+						: NonNullable<T> extends { onTimeout: () => infer ET; } ? ET
+						: never)
+					: never),
+				| (Extract<("perKey" extends keyof O ? O["perKey"] : undefined), "restartable"> extends never ? never
+					: Op.KeyedRestartablePerKey<
+						| E
+						| (O extends { timeout?: infer T; } ? ([NonNullable<T>] extends [never] ? never
+								: NonNullable<T> extends { onTimeout: () => infer ET; } ? ET
+								: never)
+							: never),
+						A
+					>)
+				| (Extract<("perKey" extends keyof O ? O["perKey"] : undefined), "exclusive" | undefined> extends never ? never
+					: Op.KeyedExclusivePerKey<
+						| E
+						| (O extends { timeout?: infer T; } ? ([NonNullable<T>] extends [never] ? never
+								: NonNullable<T> extends { onTimeout: () => infer ET; } ? ET
+								: never)
+							: never),
+						A
+					>)
+				| (O extends { retry?: infer R; }
+					? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+					: never)
+			>
+		: O extends { strategy: "once"; }
+			? Op.Manager<
+				Args,
+				| E
+				| (O extends { timeout?: infer T; }
+					? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+					: never),
+				A,
+				| Op.OnceState<
+					| E
+					| (O extends { timeout?: infer T; }
+						? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+						: never),
+					A
+				>
+				| (O extends { retry?: infer R; }
+					? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+					: never)
+			>
+		: O extends { strategy: "restartable"; }
+			? Op.Manager<
+				Args,
+				| E
+				| (O extends { timeout?: infer T; }
+					? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+					: never),
+				A,
+				| Op.RestartableState<
+					| E
+					| (O extends { timeout?: infer T; }
+						? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+						: never),
+					A
+				>
+				| (O extends { retry?: infer R; }
+					? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+					: never)
+			>
+		: O extends { strategy: "exclusive"; }
+			? Op.Manager<
+				Args,
+				| E
+				| (O extends { timeout?: infer T; }
+					? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+					: never),
+				A,
+				| Op.ExclusiveState<
+					| E
+					| (O extends { timeout?: infer T; }
+						? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+						: never),
+					A
+				>
+				| (O extends { retry?: infer R; }
+					? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+					: never)
+			>
+		: O extends { strategy: "queue"; }
+			? Op.Manager<
+				Args,
+				| E
+				| (O extends { timeout?: infer T; }
+					? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+					: never),
+				A,
+				| Op.QueueState<
+					| E
+					| (O extends { timeout?: infer T; }
+						? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+						: never),
+					A
+				>
+				| ("replace-last" extends ("overflow" extends keyof O ? O["overflow"] : never) ? Op.EvictedNil : never)
+				| ([NonNullable<("dedupe" extends keyof O ? O["dedupe"] : never)>] extends [never] ? never : Op.DroppedNil)
+				| ([Extract<("maxSize" extends keyof O ? O["maxSize"] : never), number>] extends [never] ? never
+					: [("overflow" extends keyof O ? O["overflow"] : never)] extends [never] ? Op.DroppedNil
+					: "drop" extends ("overflow" extends keyof O ? O["overflow"] : never) ? Op.DroppedNil
+					: undefined extends ("overflow" extends keyof O ? O["overflow"] : never) ? Op.DroppedNil
+					: never)
+				| (O extends { retry?: infer R; }
+					? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+					: never)
+			>
+		: O extends { strategy: "buffered"; }
+			? Op.Manager<
+				Args,
+				| E
+				| (O extends { timeout?: infer T; }
+					? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+					: never),
+				A,
+				| Op.BufferedState<
+					| E
+					| (O extends { timeout?: infer T; }
+						? ([NonNullable<T>] extends [never] ? never : NonNullable<T> extends { onTimeout: () => infer ET; } ? ET : never)
+						: never),
+					A
+				>
+				| (O extends { retry?: infer R; }
+					? ([NonNullable<R>] extends [never] ? never : NonNullable<R> extends RetryPolicy<E> ? Op.Retrying<E> : never)
+					: never)
+			>
+		: never)
+	: never;
 function interpretFn<Args extends readonly unknown[], E, A>(
 	op: Op<Args, E, A>,
 	options: {
@@ -595,9 +771,6 @@ const matchOutcomeCases =
 		return cases.nil(outcome.reason);
 	};
 
-type OutcomeErrorOf<S> = KindErrorOf<S, "OpErr">;
-type OutcomeValueOf<S> = KindValueOf<S, "OpOk">;
-
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between variant-only outcomes — infer each handler on its own and widen to the
 // union of their returns. The channels come from the whole input, not from one branch.
@@ -607,8 +780,8 @@ type OutcomeValueOf<S> = KindValueOf<S, "OpOk">;
 // constraint and resolves on the shared-return overload below.
 function matchOutcome<S extends Op.Outcome<unknown, unknown>, const B1, const B2, const B3>(
 	cases: {
-		ok: (value: OutcomeValueOf<S>) => B1;
-		err: (error: OutcomeErrorOf<S>) => B2;
+		ok: (value: S extends { readonly kind: "OpOk"; } & { readonly value: infer V; } ? V : never) => B1;
+		err: (error: S extends { readonly kind: "OpErr"; } & { readonly error: infer E; } ? E : never) => B2;
 		nil: (reason: Op.NilReason) => B3;
 	},
 ): (outcome: S) => MatchReturn<[B1, B2, B3]>;
@@ -617,9 +790,9 @@ function matchOutcome<S extends Op.Outcome<unknown, unknown>, const B1, const B2
 function matchOutcome<E, A, const B1, const B2, const B3>(
 	cases: { ok: (value: A) => B1; err: (error: E) => B2; nil: (reason: Op.NilReason) => B3; },
 ): (outcome: Op.Outcome<E, A>) => MatchReturn<[B1, B2, B3]>;
-function matchOutcome<E, A, B>(
+function matchOutcome<E, A, const B>(
 	cases: { ok: (value: A) => B; err: (error: E) => B; nil: (reason: Op.NilReason) => B; },
-): (outcome: Op.Outcome<E, A>) => B;
+): (outcome: Op.Outcome<E, A>) => MatchReturn<[B]>;
 function matchOutcome(cases: any): any {
 	return matchOutcomeCases(cases);
 }
@@ -627,8 +800,8 @@ function matchOutcome(cases: any): any {
 function matchValueOutcome<S extends Op.Outcome<unknown, unknown>, const B1, const B2, const B3>(
 	outcome: S,
 	cases: {
-		ok: (value: OutcomeValueOf<S>) => B1;
-		err: (error: OutcomeErrorOf<S>) => B2;
+		ok: (value: S extends { readonly kind: "OpOk"; } & { readonly value: infer V; } ? V : never) => B1;
+		err: (error: S extends { readonly kind: "OpErr"; } & { readonly error: infer E; } ? E : never) => B2;
 		nil: (reason: Op.NilReason) => B3;
 	},
 ): MatchReturn<[B1, B2, B3]>;
@@ -641,8 +814,8 @@ const OpOutcome = {
 		/**
 		 * Creates an Ok outcome with the given value.
 		 *
-		 * @see {@link Op.Outcome.make.err} to create an Err outcome.
-		 * @see {@link Op.Outcome.make.nil} to create a Nil outcome.
+		 * @see {@link Op | Op.Outcome.make.err} to create an Err outcome.
+		 * @see {@link Op | Op.Outcome.make.nil} to create a Nil outcome.
 		 *
 		 * @example
 		 * ```ts
@@ -654,8 +827,8 @@ const OpOutcome = {
 		/**
 		 * Creates an Err outcome with the given error.
 		 *
-		 * @see {@link Op.Outcome.make.ok} to create an Ok outcome.
-		 * @see {@link Op.Outcome.make.nil} to create a Nil outcome.
+		 * @see {@link Op | Op.Outcome.make.ok} to create an Ok outcome.
+		 * @see {@link Op | Op.Outcome.make.nil} to create a Nil outcome.
 		 *
 		 * @example
 		 * ```ts
@@ -667,8 +840,8 @@ const OpOutcome = {
 		/**
 		 * Creates a Nil outcome with the given cancellation or drop reason.
 		 *
-		 * @see {@link Op.Outcome.make.ok} to create an Ok outcome.
-		 * @see {@link Op.Outcome.make.err} to create an Err outcome.
+		 * @see {@link Op | Op.Outcome.make.ok} to create an Ok outcome.
+		 * @see {@link Op | Op.Outcome.make.err} to create an Err outcome.
 		 *
 		 * @example
 		 * ```ts
@@ -682,8 +855,8 @@ const OpOutcome = {
 		/**
 		 * Type guard that checks if an Op state or outcome is Ok.
 		 *
-		 * @see {@link Op.Outcome.is.err} to check if an outcome or state is Err.
-		 * @see {@link Op.Outcome.is.nil} to check if an outcome or state is Nil.
+		 * @see {@link Op | Op.Outcome.is.err} to check if an outcome or state is Err.
+		 * @see {@link Op | Op.Outcome.is.nil} to check if an outcome or state is Nil.
 		 *
 		 * @example
 		 * ```ts
@@ -697,8 +870,8 @@ const OpOutcome = {
 		/**
 		 * Type guard that checks if an Op state or outcome is Err.
 		 *
-		 * @see {@link Op.Outcome.is.ok} to check if an outcome or state is Ok.
-		 * @see {@link Op.Outcome.is.nil} to check if an outcome or state is Nil.
+		 * @see {@link Op | Op.Outcome.is.ok} to check if an outcome or state is Ok.
+		 * @see {@link Op | Op.Outcome.is.nil} to check if an outcome or state is Nil.
 		 *
 		 * @example
 		 * ```ts
@@ -712,8 +885,8 @@ const OpOutcome = {
 		/**
 		 * Type guard that checks if an Op state or outcome is Nil.
 		 *
-		 * @see {@link Op.Outcome.is.ok} to check if an outcome or state is Ok.
-		 * @see {@link Op.Outcome.is.err} to check if an outcome or state is Err.
+		 * @see {@link Op | Op.Outcome.is.ok} to check if an outcome or state is Ok.
+		 * @see {@link Op | Op.Outcome.is.err} to check if an outcome or state is Err.
 		 *
 		 * @example
 		 * ```ts
@@ -733,7 +906,7 @@ const OpOutcome = {
 	 * a sync one, for example — widen to the union of their returns; an explicit `<E, A, B>` call
 	 * instead shares one return type `B` across every handler.
 	 *
-	 * @see {@link Op.Outcome.matchValue} to dispatch on a value directly and return the union of
+	 * @see {@link Op | Op.Outcome.matchValue} to dispatch on a value directly and return the union of
 	 * handler returns.
 	 *
 	 * @example
@@ -753,9 +926,9 @@ const OpOutcome = {
 	/**
 	 * Dispatches on an Op outcome directly, returning the union of handler returns.
 	 *
-	 * Unlike {@link Op.Outcome.match}, handlers do not need to agree on one return type — unrelated
+	 * Unlike {@link Op | Op.Outcome.match}, handlers do not need to agree on one return type — unrelated
 	 * handler returns widen to their union. Prefer this form for direct elimination outside
-	 * pipelines (render bodies, one-off branches); use {@link Op.Outcome.match} inside `pipe`.
+	 * pipelines (render bodies, one-off branches); use {@link Op | Op.Outcome.match} inside `pipe`.
 	 *
 	 * @example
 	 * ```ts
@@ -782,8 +955,8 @@ const OpOutcome = {
 	/**
 	 * Transforms the value inside an Ok outcome using the provided function.
 	 *
-	 * @see {@link Op.Outcome.chain} to sequence operations that themselves return an Op.Outcome.
-	 * @see {@link Op.Outcome.mapError} to transform the error inside an Err outcome.
+	 * @see {@link Op | Op.Outcome.chain} to sequence operations that themselves return an Op.Outcome.
+	 * @see {@link Op | Op.Outcome.mapError} to transform the error inside an Err outcome.
 	 *
 	 * @example
 	 * ```ts
@@ -796,7 +969,7 @@ const OpOutcome = {
 	/**
 	 * Transforms the error inside an Err outcome using the provided function.
 	 *
-	 * @see {@link Op.Outcome.map} to transform the value inside an Ok outcome.
+	 * @see {@link Op | Op.Outcome.map} to transform the value inside an Ok outcome.
 	 *
 	 * @example
 	 * ```ts
@@ -809,7 +982,7 @@ const OpOutcome = {
 	/**
 	 * Sequences an operation that produces an Op.Outcome if the current outcome is Ok.
 	 *
-	 * @see {@link Op.Outcome.map} to transform the inner value without returning a new Op.Outcome.
+	 * @see {@link Op | Op.Outcome.map} to transform the inner value without returning a new Op.Outcome.
 	 *
 	 * @example
 	 * ```ts
@@ -824,7 +997,7 @@ const OpOutcome = {
 	/**
 	 * Executes a side effect if the outcome is Ok and returns the original outcome unchanged.
 	 *
-	 * @see {@link Op.Outcome.tapError} to execute a side effect on Err outcomes.
+	 * @see {@link Op | Op.Outcome.tapError} to execute a side effect on Err outcomes.
 	 *
 	 * @example
 	 * ```ts
@@ -841,7 +1014,7 @@ const OpOutcome = {
 	/**
 	 * Executes a side effect if the outcome is Err and returns the original outcome unchanged.
 	 *
-	 * @see {@link Op.Outcome.tap} to execute a side effect on Ok outcomes.
+	 * @see {@link Op | Op.Outcome.tap} to execute a side effect on Ok outcomes.
 	 *
 	 * @example
 	 * ```ts
@@ -873,8 +1046,8 @@ const OpOutcome = {
 		/**
 		 * Converts an Op.Outcome to a Result.
 		 *
-		 * @see {@link Op.Outcome.to.Maybe} to convert an outcome to a Maybe.
-		 * @see {@link Op.Outcome.from.Result} to create an outcome from a Result.
+		 * @see {@link Op | Op.Outcome.to.Maybe} to convert an outcome to a Maybe.
+		 * @see {@link Op | Op.Outcome.from.Result} to create an outcome from a Result.
 		 *
 		 * @example
 		 * ```ts
@@ -896,8 +1069,8 @@ const OpOutcome = {
 		/**
 		 * Converts an Op.Outcome to a Maybe, mapping Ok to Some and both Err and Nil to None.
 		 *
-		 * @see {@link Op.Outcome.to.Result} to convert an outcome to a Result.
-		 * @see {@link Op.Outcome.from.Maybe} to create an outcome from a Maybe.
+		 * @see {@link Op | Op.Outcome.to.Result} to convert an outcome to a Result.
+		 * @see {@link Op | Op.Outcome.from.Maybe} to create an outcome from a Maybe.
 		 *
 		 * @example
 		 * ```ts
@@ -912,7 +1085,7 @@ const OpOutcome = {
 		/**
 		 * Creates an Op.Outcome from a Result, mapping Ok to OpOk and Err to OpErr.
 		 *
-		 * @see {@link Op.Outcome.to.Result} to convert an outcome to a Result.
+		 * @see {@link Op | Op.Outcome.to.Result} to convert an outcome to a Result.
 		 *
 		 * @example
 		 * ```ts
@@ -929,7 +1102,7 @@ const OpOutcome = {
 		 * @param maybe The Maybe to convert.
 		 * @param onNone Optional callback returning the cancellation or drop reason (defaults to "dropped").
 		 *
-		 * @see {@link Op.Outcome.to.Maybe} to convert an outcome to a Maybe.
+		 * @see {@link Op | Op.Outcome.to.Maybe} to convert an outcome to a Maybe.
 		 *
 		 * @example
 		 * ```ts
@@ -966,8 +1139,8 @@ export const Op = {
 		/**
 		 * Type guard that checks if an Op state is Idle.
 		 *
-		 * @see {@link Op.is.pending} to check if an Op is actively executing.
-		 * @see {@link Op.is.settled} to check if an Op has completed execution.
+		 * @see {@link Op | Op.is.pending} to check if an Op is actively executing.
+		 * @see {@link Op | Op.is.settled} to check if an Op has completed execution.
 		 *
 		 * @example
 		 * ```ts
@@ -981,8 +1154,8 @@ export const Op = {
 		/**
 		 * Type guard that checks if an Op state is Pending (actively executing).
 		 *
-		 * @see {@link Op.is.idle} to check if an Op is waiting to execute.
-		 * @see {@link Op.is.settled} to check if an Op has completed execution.
+		 * @see {@link Op | Op.is.idle} to check if an Op is waiting to execute.
+		 * @see {@link Op | Op.is.settled} to check if an Op has completed execution.
 		 *
 		 * @example
 		 * ```ts
@@ -996,7 +1169,7 @@ export const Op = {
 		/**
 		 * Type guard that checks if an Op state is Queued (waiting in a concurrency queue).
 		 *
-		 * @see {@link Op.is.pending} to check if an Op is actively executing.
+		 * @see {@link Op | Op.is.pending} to check if an Op is actively executing.
 		 *
 		 * @example
 		 * ```ts
@@ -1014,7 +1187,7 @@ export const Op = {
 		 * on such a manager's state narrows the branch to `never`; guard only managers configured
 		 * with a retry policy.
 		 *
-		 * @see {@link Op.is.pending} to check if an Op is actively executing.
+		 * @see {@link Op | Op.is.pending} to check if an Op is actively executing.
 		 *
 		 * @example
 		 * ```ts
@@ -1028,8 +1201,8 @@ export const Op = {
 		/**
 		 * Type guard that checks if an Op state has settled into an outcome (Ok, Err, or Nil).
 		 *
-		 * @see {@link Op.is.pending} to check if an Op is actively executing.
-		 * @see {@link Op.is.idle} to check if an Op has not yet run.
+		 * @see {@link Op | Op.is.pending} to check if an Op is actively executing.
+		 * @see {@link Op | Op.is.idle} to check if an Op has not yet run.
 		 *
 		 * @example
 		 * ```ts

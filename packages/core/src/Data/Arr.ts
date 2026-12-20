@@ -8,10 +8,10 @@ import type { Predicate } from "../Core/Predicate.ts";
 import { Result as CoreResult } from "../Core/Result.ts";
 import { Task as CoreTask } from "../Core/Task.ts";
 import { Validation as CoreValidation } from "../Core/Validation.ts";
-import { isNonEmptyArr, type NonEmptyArr, type TaskValue } from "../internal/InternalTypes";
+import { isNonEmptyArr } from "../internal/InternalTypes";
 import { toBoundedCount, toPositiveInteger } from "../internal/Numbers.ts";
 import type { Rec } from "./Rec.ts";
-const hasEndpoints = <A>(items: readonly A[]): items is NonEmptyArr<A> =>
+const hasEndpoints = <A>(items: readonly A[]): items is readonly [A, ...A[]] =>
 	isNonEmptyArr(items) && Object.hasOwn(items, 0) && Object.hasOwn(items, items.length - 1);
 
 // =============================================================================
@@ -21,19 +21,22 @@ const hasEndpoints = <A>(items: readonly A[]): items is NonEmptyArr<A> =>
 // unrelated payloads keeps both instead of binding to the first branch.
 const traverseMaybe =
 	<A = unknown, T extends CoreMaybe<unknown> = CoreMaybe<unknown>>(transform: (item: A) => T) =>
-	(items: readonly A[]): CoreMaybe<readonly MaybeValue<T>[]> => {
+	(items: readonly A[]): CoreMaybe<
+		readonly (T extends CoreMaybe.Some<infer Value> ? Value : never)[]
+	> => {
 		const n = items.length;
-		const result = new Array<MaybeValue<T>>(n);
+		const result = new Array<(T extends CoreMaybe.Some<infer Value> ? Value : never)>(n);
 		for (let i = 0; i < n; i++) {
 			const mapped = transform(items[i]);
 			if (mapped.kind === "None") { return CoreMaybe.make.none(); }
-			result[i] = (mapped as CoreMaybe.Some<MaybeValue<T>>).value;
+			result[i] = (mapped as CoreMaybe.Some<(T extends CoreMaybe.Some<infer Value> ? Value : never)>).value;
 		}
 		return CoreMaybe.make.some(result);
 	};
 
-type MaybeValue<T> = T extends CoreMaybe.Some<infer A> ? A : never;
-function sequenceMaybe<T extends CoreMaybe<unknown>>(items: readonly T[]): CoreMaybe<readonly MaybeValue<T>[]>;
+function sequenceMaybe<T extends CoreMaybe<unknown>>(
+	items: readonly T[],
+): CoreMaybe<readonly (T extends CoreMaybe.Some<infer Value> ? Value : never)[]>;
 function sequenceMaybe<A>(items: readonly CoreMaybe<A>[]): CoreMaybe<readonly A[]>;
 function sequenceMaybe(items: readonly CoreMaybe<unknown>[]) {
 	return traverseMaybe((item: CoreMaybe<unknown>) => item)(items);
@@ -43,22 +46,28 @@ function sequenceMaybe(items: readonly CoreMaybe<unknown>[]) {
 // unrelated payloads or two unrelated errors keeps both instead of binding to the first branch.
 const traverseResult =
 	<A = unknown, T extends CoreResult<unknown, unknown> = CoreResult<unknown, unknown>>(transform: (item: A) => T) =>
-	(items: readonly A[]): CoreResult<ResultError<T>, readonly ResultValue<T>[]> => {
+	(items: readonly A[]): CoreResult<
+		(T extends CoreResult.Err<infer Error> ? Error : never),
+		readonly (T extends CoreResult.Ok<infer Value> ? Value : never)[]
+	> => {
 		const n = items.length;
-		const result = new Array<ResultValue<T>>(n);
+		const result = new Array<(T extends CoreResult.Ok<infer Value> ? Value : never)>(n);
 		for (let i = 0; i < n; i++) {
 			const mapped = transform(items[i]);
-			if (mapped.kind === "Err") { return mapped as CoreResult.Err<ResultError<T>>; }
-			result[i] = (mapped as CoreResult.Ok<ResultValue<T>>).value;
+			if (mapped.kind === "Err") {
+				return mapped as CoreResult.Err<(T extends CoreResult.Err<infer Error> ? Error : never)>;
+			}
+			result[i] = (mapped as CoreResult.Ok<(T extends CoreResult.Ok<infer Value> ? Value : never)>).value;
 		}
 		return CoreResult.make.ok(result);
 	};
 
-type ResultValue<T> = T extends CoreResult.Ok<infer A> ? A : never;
-type ResultError<T> = T extends CoreResult.Err<infer E> ? E : never;
 function sequenceResult<T extends CoreResult<unknown, unknown>>(
 	items: readonly T[],
-): CoreResult<ResultError<T>, readonly ResultValue<T>[]>;
+): CoreResult<
+	(T extends CoreResult.Err<infer Error> ? Error : never),
+	readonly (T extends CoreResult.Ok<infer Value> ? Value : never)[]
+>;
 function sequenceResult<E, A>(items: readonly CoreResult<E, A>[]): CoreResult<E, readonly A[]>;
 function sequenceResult(items: readonly CoreResult<unknown, unknown>[]) {
 	return traverseResult((item: CoreResult<unknown, unknown>) => item)(items);
@@ -70,28 +79,32 @@ const traverseValidation =
 	<A = unknown, T extends CoreValidation<unknown, unknown> = CoreValidation<unknown, unknown>>(
 		transform: (item: A) => T,
 	) =>
-	(items: readonly A[]): CoreValidation<ValidationError<T>, readonly ValidationValue<T>[]> => {
+	(items: readonly A[]): CoreValidation<
+		(T extends CoreValidation.Failed<infer Error> ? Error : never),
+		readonly (T extends CoreValidation.Passed<infer Value> ? Value : never)[]
+	> => {
 		const n = items.length;
-		const result = new Array<ValidationValue<T>>(n);
-		const errors: ValidationError<T>[] = [];
+		const result = new Array<(T extends CoreValidation.Passed<infer Value> ? Value : never)>(n);
+		const errors: (T extends CoreValidation.Failed<infer Error> ? Error : never)[] = [];
 		for (let i = 0; i < n; i++) {
 			const mapped = transform(items[i]);
 			if (CoreValidation.is.failed(mapped)) {
 				for (let j = 0; j < mapped.errors.length; j++) {
-					errors.push(mapped.errors[j] as ValidationError<T>);
+					errors.push(mapped.errors[j] as (T extends CoreValidation.Failed<infer Error> ? Error : never));
 				}
 			} else if (errors.length === 0) {
-				result[i] = (mapped as CoreValidation.Passed<ValidationValue<T>>).value;
+				result[i] = (mapped as CoreValidation.Passed<(T extends CoreValidation.Passed<infer Value> ? Value : never)>).value;
 			}
 		}
 		return isNonEmptyArr(errors) ? CoreValidation.make.failedAll(errors) : CoreValidation.make.passed(result);
 	};
 
-type ValidationValue<T> = T extends CoreValidation.Passed<infer A> ? A : never;
-type ValidationError<T> = T extends CoreValidation.Failed<infer E> ? E : never;
 function sequenceValidation<T extends CoreValidation<unknown, unknown>>(
 	items: readonly T[],
-): CoreValidation<ValidationError<T>, readonly ValidationValue<T>[]>;
+): CoreValidation<
+	(T extends CoreValidation.Failed<infer Error> ? Error : never),
+	readonly (T extends CoreValidation.Passed<infer Value> ? Value : never)[]
+>;
 function sequenceValidation<E, A>(items: readonly CoreValidation<E, A>[]): CoreValidation<E, readonly A[]>;
 function sequenceValidation(items: readonly CoreValidation<unknown, unknown>[]) {
 	return traverseValidation((item: CoreValidation<unknown, unknown>) => item)(items);
@@ -104,12 +117,12 @@ const traverseTask =
 		transform: (item: A) => T,
 		options?: { concurrency?: number; },
 	) =>
-	(items: readonly A[]): CoreTask<readonly TaskValue<T>[]> =>
+	(items: readonly A[]): CoreTask<readonly (T extends CoreTask<infer Value> ? Value : never)[]> =>
 	(signal) => {
 		const n = items.length;
-		const tasks = new Array<CoreTask<TaskValue<T>>>(n);
+		const tasks = new Array<CoreTask<(T extends CoreTask<infer Value> ? Value : never)>>(n);
 		for (let i = 0; i < n; i++) {
-			tasks[i] = transform(items[i]) as CoreTask<TaskValue<T>>;
+			tasks[i] = transform(items[i]) as CoreTask<(T extends CoreTask<infer Value> ? Value : never)>;
 		}
 		return CoreTask.all(tasks, options)(signal);
 	};
@@ -117,7 +130,7 @@ const traverseTask =
 function sequenceTask<T extends CoreTask<unknown>>(
 	items: readonly T[],
 	options?: { concurrency?: number; },
-): CoreTask<readonly TaskValue<T>[]>;
+): CoreTask<readonly (T extends CoreTask<infer Value> ? Value : never)[]>;
 function sequenceTask<A>(items: readonly CoreTask<A>[], options?: { concurrency?: number; }): CoreTask<readonly A[]>;
 function sequenceTask(items: readonly CoreTask<unknown>[], options?: { concurrency?: number; }) {
 	return traverseTask((item: CoreTask<unknown>) => item, options)(items);
@@ -218,7 +231,7 @@ const init = <A>(items: readonly A[]): CoreMaybe<readonly A[]> =>
  * Returns the first element matching the predicate, or None. Holes are skipped; an explicitly stored
  * `undefined` is checked.
  *
- * @see {@link findLast} for finding the last matching element.
+ * @see {@link Arr | Arr.findLast} for finding the last matching element.
  * @see {@link findIndex} for obtaining the index of the first matching element.
  *
  * @example
@@ -241,7 +254,7 @@ function findFirst<A>(predicate: Predicate<A>): (items: readonly A[]) => CoreMay
  * Returns the last element matching the predicate, or None. Holes are skipped; an explicitly stored
  * `undefined` is checked.
  *
- * @see {@link findFirst} for finding the first matching element.
+ * @see {@link Arr | Arr.findFirst} for finding the first matching element.
  *
  * @example
  * ```ts
@@ -263,7 +276,7 @@ function findLast<A>(predicate: Predicate<A>): (items: readonly A[]) => CoreMayb
  * Returns the index of the first element matching the predicate, or None. Holes are skipped; an
  * explicitly stored `undefined` is checked.
  *
- * @see {@link findFirst} for finding the matching element value.
+ * @see {@link Arr | Arr.findFirst} for finding the matching element value.
  *
  * @example
  * ```ts
@@ -347,7 +360,7 @@ function filter<A>(predicate: Predicate<A>): (items: readonly A[]) => readonly A
  * Maps each element to a Maybe and collects only the Some values.
  * Combines map and filter in a single pass.
  *
- * @see {@link filter} for filtering with a boolean predicate.
+ * @see {@link Arr | Arr.filter} for filtering with a boolean predicate.
  *
  * @example
  * ```ts
@@ -464,7 +477,7 @@ const separate = <E = never, A = never>(items: readonly CoreResult<E, A>[]): rea
 /**
  * Maps each element to a Result, and separates the results into a tuple of failures and successes.
  *
- * @see {@link partition} for partitioning with a boolean predicate.
+ * @see {@link Arr | Arr.partition} for partitioning with a boolean predicate.
  * @see {@link partitionMaybe} for partitioning with a Maybe function.
  *
  * @example
@@ -498,7 +511,7 @@ const partitionMap =
 
 /**
  * Groups elements by the key `keyBy` produces for each item. Returns a `Rec.Sparse` record whose
- * present keys map to non-empty groups.
+ * present keys map to non-empty groups. Every present group is typed as non-empty.
  *
  * @see {@link indexBy} for indexing elements into a Map.
  *
@@ -510,7 +523,7 @@ const partitionMap =
  * ); // { a: ["apple", "avocado"], b: ["banana"] }
  * ```
  */
-const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Rec.Sparse<NonEmptyArr<A>> => {
+const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Rec.Sparse<readonly [A, ...A[]]> => {
 	const result: Record<string, A[]> = {};
 	const n = items.length;
 	for (let i = 0; i < n; i++) {
@@ -525,7 +538,7 @@ const groupBy = <A>(keyBy: (item: A) => string) => (items: readonly A[]): Rec.Sp
 			result[key] = [item];
 		}
 	}
-	return result as unknown as Rec.Sparse<NonEmptyArr<A>>;
+	return result as unknown as Rec.Sparse<readonly [A, ...A[]]>;
 };
 
 /**
@@ -608,8 +621,7 @@ const uniqWith = <A>(areEqual: Equality<A>) => (items: readonly A[]): readonly A
  * ```
  */
 const sortBy = <A>(compare: Ordering<A>) => (items: readonly A[]): readonly A[] => {
-	const arr = items as A[];
-	if (typeof arr.toSorted === "function") { return arr.toSorted(compare); }
+	if (typeof items.toSorted === "function") { return items.toSorted(compare); }
 	return [...items].sort(compare);
 };
 
@@ -779,7 +791,7 @@ const reduce = <A, B>(initial: B, reducer: (accumulator: B, item: A) => B) => (i
 };
 
 /**
- * Prepends a value to the beginning of an array, returning a NonEmptyArr.
+ * Prepends a value to the beginning of an array, returning a non-empty array.
  *
  * @see {@link append} for adding an element to the end.
  *
@@ -788,11 +800,11 @@ const reduce = <A, B>(initial: B, reducer: (accumulator: B, item: A) => B) => (i
  * pipe([1, 2], Arr.prepend(0)); // [0, 1, 2]
  * ```
  */
-const prepend = <const A>(item: A) => <B>(items: readonly B[]): NonEmptyArr<A | B> =>
-	[item, ...items] as unknown as NonEmptyArr<A | B>;
+const prepend = <const A>(item: A) => <B>(items: readonly B[]): readonly [A | B, ...(A | B)[]] =>
+	[item, ...items] as unknown as readonly [A | B, ...(A | B)[]];
 
 /**
- * Appends a value to the end of an array, returning a NonEmptyArr.
+ * Appends a value to the end of an array, returning a non-empty array.
  *
  * @see {@link prepend} for adding an element to the beginning.
  *
@@ -801,8 +813,8 @@ const prepend = <const A>(item: A) => <B>(items: readonly B[]): NonEmptyArr<A | 
  * pipe([1, 2], Arr.append(3)); // [1, 2, 3]
  * ```
  */
-const append = <const A>(item: A) => <B>(items: readonly B[]): NonEmptyArr<A | B> =>
-	[...items, item] as unknown as NonEmptyArr<A | B>;
+const append = <const A>(item: A) => <B>(items: readonly B[]): readonly [A | B, ...(A | B)[]] =>
+	[...items, item] as unknown as readonly [A | B, ...(A | B)[]];
 
 /**
  * Returns the length of an array.
@@ -1007,7 +1019,7 @@ const splitAt = (index: number) => <A>(items: readonly A[]): readonly [readonly 
  * elements returning `Some(b)` are gathered into `successes` (`B` values).
  *
  * @see {@link partitionMap} for partitioning with a Result mapper.
- * @see {@link partition} for partitioning with a boolean predicate.
+ * @see {@link Arr | Arr.partition} for partitioning with a boolean predicate.
  *
  * @example
  * ```ts
@@ -1062,7 +1074,7 @@ const at = (index: number) => <A>(items: readonly A[]): CoreMaybe<A> => {
 /**
  * Finds the first element in an array for which `transform` returns `Some(b)`.
  *
- * @see {@link findFirst} for finding elements with a boolean predicate.
+ * @see {@link Arr | Arr.findFirst} for finding elements with a boolean predicate.
  *
  * @example
  * ```ts
@@ -1242,7 +1254,7 @@ const ArrIs = {
 	 * last slot is a hole has a positive length and fails `nonEmpty` too, so both guards
 	 * can return `false`.
 	 *
-	 * @see {@link nonEmpty} for checking whether the endpoint slots exist.
+	 * @see {@link Arr | Arr.is.nonEmpty} for checking whether the endpoint slots exist.
 	 *
 	 * @example
 	 * ```ts
@@ -1259,7 +1271,7 @@ const ArrIs = {
 	 * is positive; since `empty` checks only `length`, both guards return `false` for such an
 	 * array.
 	 *
-	 * @see {@link empty} for checking the length.
+	 * @see {@link Arr | Arr.is.empty} for checking the length.
 	 *
 	 * @example
 	 * ```ts
@@ -1267,23 +1279,23 @@ const ArrIs = {
 	 * pipe([], Arr.is.nonEmpty);     // false
 	 * ```
 	 */
-	nonEmpty: <A>(items: readonly A[]): items is NonEmptyArr<A> => hasEndpoints(items),
+	nonEmpty: <A>(items: readonly A[]): items is readonly [A, ...A[]] => hasEndpoints(items),
 };
 
 const ArrNonEmpty = {
 	/**
-	 * Creates a NonEmptyArr containing a single element.
+	 * Creates a non-empty array containing a single element.
 	 *
 	 * @example
 	 * ```ts
 	 * Arr.NonEmpty.singleton(42); // [42]
 	 * ```
 	 */
-	singleton: <A>(item: A): NonEmptyArr<A> => [item],
+	singleton: <A>(item: A): readonly [A, ...A[]] => [item],
 
 	from: {
 		/**
-		 * Refines a standard array to a NonEmptyArr, returning `Some` when both endpoints exist, `None` otherwise.
+		 * Refines a standard array to a non-empty array, returning `Some` when both endpoints exist, `None` otherwise.
 		 *
 		 * @example
 		 * ```ts
@@ -1291,33 +1303,33 @@ const ArrNonEmpty = {
 		 * Arr.NonEmpty.from.array([]);     // None
 		 * ```
 		 */
-		array: <A>(items: readonly A[]): CoreMaybe<NonEmptyArr<A>> =>
+		array: <A>(items: readonly A[]): CoreMaybe<readonly [A, ...A[]]> =>
 			hasEndpoints(items) ? CoreMaybe.make.some(items) : CoreMaybe.make.none(),
 	},
 
 	/**
 	 * Returns the first element of a non-empty array without wrapping in `Maybe`.
 	 *
-	 * @see {@link last} for accessing the last element.
+	 * @see {@link Arr | Arr.NonEmpty.last} for accessing the last element.
 	 *
 	 * @example
 	 * ```ts
 	 * Arr.NonEmpty.head([1, 2, 3]); // 1
 	 * ```
 	 */
-	head: <A>(items: NonEmptyArr<A>): A => items[0],
+	head: <A>(items: readonly [A, ...A[]]): A => items[0],
 
 	/**
 	 * Returns the last element of a non-empty array without wrapping in `Maybe`.
 	 *
-	 * @see {@link head} for accessing the first element.
+	 * @see {@link Arr | Arr.NonEmpty.head} for accessing the first element.
 	 *
 	 * @example
 	 * ```ts
 	 * Arr.NonEmpty.last([1, 2, 3]); // 3
 	 * ```
 	 */
-	last: <A>(items: NonEmptyArr<A>): A => items[items.length - 1],
+	last: <A>(items: readonly [A, ...A[]]): A => items[items.length - 1],
 
 	/**
 	 * Returns all elements except the first.
@@ -1328,7 +1340,7 @@ const ArrNonEmpty = {
 	 * Arr.NonEmpty.tail([1]);       // []
 	 * ```
 	 */
-	tail: <A>(items: NonEmptyArr<A>): readonly A[] => items.slice(1),
+	tail: <A>(items: readonly [A, ...A[]]): readonly A[] => items.slice(1),
 
 	/**
 	 * Reduces a non-empty array using its first element as the initial accumulator.
@@ -1338,7 +1350,7 @@ const ArrNonEmpty = {
 	 * pipe([1, 2, 3] as Arr.NonEmpty<number>, Arr.NonEmpty.reduce((a, b) => a + b)); // 6
 	 * ```
 	 */
-	reduce: <A>(reducer: (accumulator: A, item: A) => A) => (items: NonEmptyArr<A>): A => {
+	reduce: <A>(reducer: (accumulator: A, item: A) => A) => (items: readonly [A, ...A[]]): A => {
 		let [accumulator] = items;
 		for (let i = 1; i < items.length; i++) {
 			accumulator = reducer(accumulator, items[i]);
@@ -1354,8 +1366,8 @@ const ArrNonEmpty = {
 	 * pipe([1, 2, 3] as Arr.NonEmpty<number>, Arr.NonEmpty.map(n => n * 2)); // [2, 4, 6]
 	 * ```
 	 */
-	map: <A, B>(transform: (item: A) => B) => (items: NonEmptyArr<A>): NonEmptyArr<B> =>
-		map(transform)(items) as unknown as NonEmptyArr<B>,
+	map: <A, B>(transform: (item: A) => B) => (items: readonly [A, ...A[]]): readonly [B, ...B[]] =>
+		map(transform)(items) as unknown as readonly [B, ...B[]],
 
 	/**
 	 * Transforms each element with its index, preserving non-emptiness.
@@ -1366,8 +1378,9 @@ const ArrNonEmpty = {
 	 * // ["0:a", "1:b"]
 	 * ```
 	 */
-	mapWithIndex: <A, B>(transform: (index: number, item: A) => B) => (items: NonEmptyArr<A>): NonEmptyArr<B> =>
-		mapWithIndex(transform)(items) as unknown as NonEmptyArr<B>,
+	mapWithIndex:
+		<A, B>(transform: (index: number, item: A) => B) => (items: readonly [A, ...A[]]): readonly [B, ...B[]] =>
+			mapWithIndex(transform)(items) as unknown as readonly [B, ...B[]],
 
 	/**
 	 * Inserts a separator between every element, preserving non-emptiness.
@@ -1377,8 +1390,8 @@ const ArrNonEmpty = {
 	 * pipe([1, 2, 3] as Arr.NonEmpty<number>, Arr.NonEmpty.intersperse(0)); // [1, 0, 2, 0, 3]
 	 * ```
 	 */
-	intersperse: <const A>(separator: A) => <B>(items: NonEmptyArr<B>): NonEmptyArr<A | B> =>
-		intersperse(separator)(items) as unknown as NonEmptyArr<A | B>,
+	intersperse: <const A>(separator: A) => <B>(items: readonly [B, ...B[]]): readonly [A | B, ...(A | B)[]] =>
+		intersperse(separator)(items) as unknown as readonly [A | B, ...(A | B)[]],
 
 	/**
 	 * Concatenates a non-empty array with another array, preserving non-emptiness.
@@ -1388,8 +1401,8 @@ const ArrNonEmpty = {
 	 * pipe([1, 2] as Arr.NonEmpty<number>, Arr.NonEmpty.concat([3, 4])); // [1, 2, 3, 4]
 	 * ```
 	 */
-	concat: <const A>(other: readonly A[]) => <B>(items: NonEmptyArr<B>): NonEmptyArr<A | B> =>
-		concat(other)(items) as unknown as NonEmptyArr<A | B>,
+	concat: <const A>(other: readonly A[]) => <B>(items: readonly [B, ...B[]]): readonly [A | B, ...(A | B)[]] =>
+		concat(other)(items) as unknown as readonly [A | B, ...(A | B)[]],
 
 	/**
 	 * Reverses a non-empty array, preserving non-emptiness.
@@ -1399,7 +1412,7 @@ const ArrNonEmpty = {
 	 * pipe([1, 2, 3] as Arr.NonEmpty<number>, Arr.NonEmpty.reverse); // [3, 2, 1]
 	 * ```
 	 */
-	reverse: <A>(items: NonEmptyArr<A>): NonEmptyArr<A> => reverse(items) as unknown as NonEmptyArr<A>,
+	reverse: <A>(items: readonly [A, ...A[]]): readonly [A, ...A[]] => reverse(items) as unknown as readonly [A, ...A[]],
 };
 
 // =============================================================================
@@ -1473,12 +1486,12 @@ export const Arr = {
 	 */
 	sequence: { Maybe: sequenceMaybe, Result: sequenceResult, Task: sequenceTask, Validation: sequenceValidation },
 	/**
-	 * Utilities for working with guaranteed non-empty arrays (`NonEmptyArr`).
+	 * Utilities for working with guaranteed non-empty arrays.
 	 */
 	NonEmpty: ArrNonEmpty,
 };
 
 export namespace Arr {
 	/** A non-empty array: the head element plus the rest. */
-	export type NonEmpty<A> = NonEmptyArr<A>;
+	export type NonEmpty<A> = readonly [A, ...A[]];
 }

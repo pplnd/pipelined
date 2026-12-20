@@ -1,16 +1,14 @@
-import type { NonEmptyArr, Thenable } from "../internal/InternalTypes";
-
 declare const _deferred: unique symbol;
 
 /**
  * A nominally typed, one-shot async value that supports `await` but enforces infallibility.
  *
- * Two design choices work together to make the guarantee structural rather than documentary:
+ * A `Deferred` is created through `Deferred.from.Promise` or returned by the async modules such
+ * as `Task.run`, `Op.Manager.run`, `Resource.use`, and `Graph.run`. The type is nominal, so a
+ * hand-built object `{ then: ... }` is not a `Deferred`.
  *
- * - The phantom `[_deferred]` symbol makes the type **nominal**: only values produced by
- *   `Deferred.from.Promise` satisfy it. A plain object `{ then: ... }` does not.
- * - The single-parameter `.then()` **excludes rejection handlers** by construction. There is
- *   no second argument to pass, so chaining and `.catch()` are impossible.
+ * The single-parameter `.then()` excludes rejection handlers, so chaining and `.catch()` are
+ * impossible.
  *
  * This makes `Deferred<A>` the natural return type for `Task<A>`, which is guaranteed to
  * never reject.
@@ -23,16 +21,17 @@ declare const _deferred: unique symbol;
  */
 export type Deferred<A> = { readonly [_deferred]: A; readonly then: (onfulfilled: (value: A) => unknown) => void; };
 
+// The phantom `[_deferred]` symbol makes the type nominal: only values produced by
+// `Deferred.from.Promise` satisfy it, and a plain object `{ then: ... }` does not. The
+// single-parameter `.then()` excludes rejection handlers by construction.
+//
 // Native promise resolution unwraps a nested thenable before the consumer sees it, so the
 // declared payload is the awaited value. A promise stored inside an ordinary payload — a
 // `Result` field, a tuple element — is not assimilated and keeps its declared type.
-const fromPromise = <A>(p: Thenable<A>): Deferred<Awaited<A>> =>
+const fromPromise = <A>(p: PromiseLike<A> | Deferred<A>): Deferred<Awaited<A>> =>
 	({ then: ((f) => p.then(f as (value: A) => unknown)) as Deferred<Awaited<A>>["then"] }) as Deferred<Awaited<A>>;
 
 const toPromise = <A>(d: Deferred<A>): globalThis.Promise<A> => new globalThis.Promise<A>((resolve) => d.then(resolve));
-
-/** Resolved payload of a `Deferred`, extracted distributively across a union of deferreds. */
-type DeferredValue<T> = T extends Deferred<infer A> ? A : never;
 
 export const Deferred = {
 	// --- from ---
@@ -94,6 +93,8 @@ export const Deferred = {
 	 * console.log(await total); // 3
 	 * ```
 	 */
+	// A throwing transform or side effect rejects the internal promise, which has no rejection
+	// handler, so the returned `Deferred` stays pending.
 	map: <A, B>(transform: (value: A) => B) => (deferred: Deferred<A>): Deferred<Awaited<B>> =>
 		fromPromise(toPromise(deferred).then(transform)),
 
@@ -115,9 +116,14 @@ export const Deferred = {
 	 * ```
 	 */
 	chain:
-		<A, T extends Deferred<unknown>>(transform: (value: A) => T) => (deferred: Deferred<A>): Deferred<DeferredValue<T>> =>
-			fromPromise<DeferredValue<T>>(
-				toPromise(deferred).then((value) => toPromise(transform(value) as Deferred<DeferredValue<T>>)),
+		<A, T extends Deferred<unknown>>(transform: (value: A) => T) =>
+		(deferred: Deferred<A>): Deferred<
+			T extends Deferred<infer Inner> ? Inner : never
+		> =>
+			fromPromise<T extends Deferred<infer Inner> ? Inner : never>(
+				toPromise(deferred).then((value) =>
+					toPromise(transform(value) as Deferred<T extends Deferred<infer Inner> ? Inner : never>)
+				),
 			),
 
 	/**
@@ -171,6 +177,6 @@ export const Deferred = {
 	 * const winner = await Deferred.race([d1, d2]);
 	 * ```
 	 */
-	race: <A>(deferreds: NonEmptyArr<Deferred<A>>): Deferred<Awaited<A>> =>
+	race: <A>(deferreds: readonly [Deferred<A>, ...Deferred<A>[]]): Deferred<Awaited<A>> =>
 		fromPromise(globalThis.Promise.race(deferreds.map((d) => toPromise(d)))),
 };

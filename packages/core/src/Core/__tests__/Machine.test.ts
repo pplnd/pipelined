@@ -160,11 +160,37 @@ test("transition: ignores events with no handler or an undefined handler", () =>
 	);
 });
 
-test("interpret: runs and reports cleanup returned after an entry aborts its actor", () => {
+test("transition: a throwing handler propagates and leaves the state unchanged", () => {
+	const handlerError = new Error("handler failed");
+	const machine = Machine.make<AuthState, AuthEvents>({
+		loggedOut: {
+			on: {
+				SUBMIT: () => {
+					throw handlerError;
+				},
+			},
+		},
+		authenticating: {},
+		authenticated: {},
+		failed: {},
+	});
+	const state = Machine.state("loggedOut");
+
+	expect(() => Machine.transition(machine, { kind: "SUBMIT", value: { email: "dev@example.com" } })(state)).toThrow(
+		handlerError,
+	);
+	expect(() => Machine.to.reducer(machine)(state, { kind: "SUBMIT", value: { email: "dev@example.com" } })).toThrow(
+		handlerError,
+	);
+	expect(state).toStrictEqual({ kind: "loggedOut" });
+});
+
+test("interpret: propagates a throwing cleanup returned after an entry aborts its actor", () => {
 	type State = Machine.State<"idle", void, "active"> | Machine.State<"active", void, never>;
 	type Events = { START: void; };
 	const abortActor = { run: () => {} };
 	let cleaned = false;
+	const cleanupError = new Error("cleanup failed");
 	const machine = Machine.make<State, Events>({
 		idle: { on: { START: () => Machine.state("active") } },
 		active: {
@@ -172,7 +198,7 @@ test("interpret: runs and reports cleanup returned after an entry aborts its act
 				abortActor.run();
 				return () => {
 					cleaned = true;
-					throw new Error("cleanup failed");
+					throw cleanupError;
 				};
 			},
 		},
@@ -180,36 +206,63 @@ test("interpret: runs and reports cleanup returned after an entry aborts its act
 	const actor = Machine.interpret(machine, { initial: Machine.state("idle") });
 	abortActor.run = () => actor.abort();
 
-	expect(() => actor.send({ kind: "START" })).toThrow("cleanup failed");
+	expect(() => actor.send({ kind: "START" })).toThrow(cleanupError);
 	expect(cleaned).toBe(true);
+	expect(actor.isRunning()).toBe(false);
+});
+
+test("interpret: propagates a throwing exit hook when an entry aborts the actor", () => {
+	type State = Machine.State<"idle", void, "active"> | Machine.State<"active", void, never>;
+	type Events = { START: void; };
+	const holder: { actor?: Machine.Actor<State, Events>; } = {};
+	const exitError = new Error("exit after abort failed");
+	const machine = Machine.make<State, Events>({
+		idle: { on: { START: () => Machine.state("active") } },
+		active: {
+			entry: () => {
+				holder.actor?.abort();
+			},
+			exit: () => {
+				throw exitError;
+			},
+		},
+	});
+	const actor = Machine.interpret(machine, { initial: Machine.state("idle") });
+	holder.actor = actor;
+
+	expect(() => actor.send({ kind: "START" })).toThrow(exitError);
 	expect(actor.isRunning()).toBe(false);
 });
 
 test("interpret: a throwing listener stops later listeners and entry effects", () => {
 	const actor = Machine.interpret(createAuthMachine(), { initial: Machine.state("loggedOut") });
+	const listenerError = new Error("first listener");
 	const calls: string[] = [];
 	actor.subscribe(() => {
 		calls.push("first");
-		throw new Error("first listener");
+		throw listenerError;
 	});
 	actor.subscribe(() => {
 		calls.push("second");
 	});
 
-	expect(() => actor.send({ kind: "SUBMIT", value: { email: "dev@example.com" } })).toThrow("first listener");
+	expect(() => actor.send({ kind: "SUBMIT", value: { email: "dev@example.com" } })).toThrow(listenerError);
 	expect(calls).toStrictEqual(["first"]);
 	expect(actor.getState().kind).toBe("authenticating");
+	expect(actor.isRunning()).toBe(true);
 });
 
-test("interpret: a bus-driven transition propagates listener errors after entering the next state", () => {
+test("interpret: a bus-driven transition propagates listener errors while keeping the advanced state", () => {
 	const bus = EventBus.make<AuthEvents>();
 	const actor = Machine.interpret(createAuthMachine(), { initial: Machine.state("loggedOut"), bus });
+	const listenerError = new Error("view failed");
 	actor.subscribe(() => {
-		throw new Error("view failed");
+		throw listenerError;
 	});
 
-	expect(() => EventBus.emit(bus, { kind: "SUBMIT", value: { email: "dev@example.com" } })).toThrow("view failed");
+	expect(() => EventBus.emit(bus, { kind: "SUBMIT", value: { email: "dev@example.com" } })).toThrow(listenerError);
 	expect(actor.getState()).toStrictEqual({ kind: "authenticating", value: { email: "dev@example.com" } });
+	expect(actor.isRunning()).toBe(true);
 
 	actor.abort();
 });
@@ -391,6 +444,30 @@ test("interpret: suppresses stale send calls from previous state entry", () => {
 	expect(actor.getState().kind).toBe("cancelled");
 });
 
+test("interpret: guarded send after the state was left is ignored", () => {
+	type TestState = Machine.State<"loading", void, "cancelled"> | Machine.State<"cancelled", void, never>;
+	type TestEvents = { FINISH: void; };
+	let delayedSend: (() => void) | null = null;
+	const machine = Machine.make<TestState, TestEvents>({
+		loading: {
+			entry: (_state, { send }) => {
+				delayedSend = () => {
+					send({ kind: "FINISH" });
+				};
+			},
+			on: { FINISH: () => Machine.state("cancelled") },
+		},
+		cancelled: {},
+	});
+	const actor = Machine.interpret(machine, { initial: Machine.state("loading") });
+	actor.send({ kind: "FINISH" });
+	const settled = actor.getState();
+	delayedSend!();
+
+	expect(actor.getState()).toBe(settled);
+	expect(actor.getState()).toStrictEqual({ kind: "cancelled" });
+});
+
 test("interpret: queues and evaluates re-entrant send calls sequentially", () => {
 	const log: string[] = [];
 
@@ -460,7 +537,7 @@ test("interpret: abort stops the actor and ignores subsequent dispatches", () =>
 	expect(cleanupRan).toBe(true);
 
 	// Subsequent sends are no-ops
-	actor.send({ kind: "STOP" });
+	expect(actor.send({ kind: "STOP" })).toStrictEqual({ kind: "running" });
 
 	expect(actor.getState().kind).toBe("running");
 });
@@ -501,11 +578,12 @@ test("interpret: stops at the first throwing callback", () => {
 	type State = Machine.State<"start", void, "next"> | Machine.State<"next", void, never>;
 	type Events = { NEXT: void; };
 	const calls: string[] = [];
+	const exitError = new Error("exit failed");
 	const machine = Machine.make<State, Events>({
 		start: {
 			exit: () => {
 				calls.push("exit");
-				throw new Error("exit failed");
+				throw exitError;
 			},
 			on: { NEXT: () => Machine.state("next") },
 		},
@@ -522,19 +600,87 @@ test("interpret: stops at the first throwing callback", () => {
 		throw new Error("listener failed");
 	});
 
-	expect(() => actor.send({ kind: "NEXT" })).toThrow("exit failed");
+	expect(() => actor.send({ kind: "NEXT" })).toThrow(exitError);
 	expect(calls).toStrictEqual(["exit"]);
-	expect(actor.getState().kind).toBe("start");
+	expect(actor.getState()).toStrictEqual({ kind: "next" });
+	expect(actor.isRunning()).toBe(true);
 });
 
-test("interpret: rolls back the initial entry before propagating its error", () => {
+test("interpret: a throwing listener propagates out of send, skips the entry hook, and leaves the actor usable", () => {
+	type State = Machine.State<"idle", void, "active"> | Machine.State<"active", void, "idle">;
+	type Events = { START: void; STOP: void; };
+	const calls: string[] = [];
+	const listenerError = new Error("listener boom");
+	const machine = Machine.make<State, Events>({
+		idle: { on: { START: () => Machine.state("active") } },
+		active: {
+			entry: () => {
+				calls.push("active:entry");
+			},
+			exit: () => {
+				calls.push("active:exit");
+			},
+			on: { STOP: () => Machine.state("idle") },
+		},
+	});
+	const actor = Machine.interpret(machine, { initial: Machine.state("idle") });
+	const unsubscribe = actor.subscribe(() => {
+		calls.push("first");
+		throw listenerError;
+	});
+	actor.subscribe(() => {
+		calls.push("second");
+	});
+
+	expect(() => actor.send({ kind: "START" })).toThrow(listenerError);
+	expect(calls).toStrictEqual(["first"]);
+	expect(actor.getState()).toStrictEqual({ kind: "active" });
+	expect(actor.isRunning()).toBe(true);
+
+	unsubscribe();
+
+	expect(actor.send({ kind: "STOP" })).toStrictEqual({ kind: "idle" });
+	expect(calls).toStrictEqual(["first", "second"]);
+	expect(actor.getState()).toStrictEqual({ kind: "idle" });
+});
+
+test("interpret: a failure leaves queued events for the next send", () => {
+	type State = Machine.State<"a", void, "b"> | Machine.State<"b", void, "c"> | Machine.State<"c", void, never>;
+	type Events = { FAIL: void; QUEUED: void; AFTER: void; };
+	const holder: { actor?: Machine.Actor<State, Events>; } = {};
+	const handlerError = new Error("handler boom");
+	const machine = Machine.make<State, Events>({
+		a: {
+			on: {
+				FAIL: () => {
+					holder.actor?.send({ kind: "QUEUED" });
+					throw handlerError;
+				},
+				QUEUED: () => Machine.state("b"),
+			},
+		},
+		b: { on: { AFTER: () => Machine.state("c") } },
+		c: {},
+	});
+	const actor = Machine.interpret(machine, { initial: Machine.state("a") });
+	holder.actor = actor;
+
+	expect(() => actor.send({ kind: "FAIL" })).toThrow(handlerError);
+	expect(actor.getState()).toStrictEqual({ kind: "a" });
+
+	expect(actor.send({ kind: "AFTER" })).toStrictEqual({ kind: "c" });
+	expect(actor.getState()).toStrictEqual({ kind: "c" });
+});
+
+test("interpret: rolls back the initial entry and propagates when the initial entry throws", () => {
 	type State = Machine.State<"start", void, never>;
 	type Events = { GO: void; };
 	let exited = false;
+	const entryError = new Error("initial entry failed");
 	const machine = Machine.make<State, Events>({
 		start: {
 			entry: () => {
-				throw new Error("initial entry failed");
+				throw entryError;
 			},
 			exit: () => {
 				exited = true;
@@ -543,23 +689,24 @@ test("interpret: rolls back the initial entry before propagating its error", () 
 	});
 	const bus = EventBus.make<Events>();
 
-	expect(() => Machine.interpret(machine, { initial: Machine.state("start"), bus })).toThrow("initial entry failed");
+	expect(() => Machine.interpret(machine, { initial: Machine.state("start"), bus })).toThrow(entryError);
 	expect(exited).toBe(true);
 	expect(() => EventBus.emit(bus, { kind: "GO", value: undefined })).not.toThrow();
 });
 
-test("interpret: propagates cleanup failure before entering the next state", () => {
+test("interpret: propagates when the initial drain fails and does not enter the next state", () => {
 	type State = Machine.State<"init", void, "ready"> | Machine.State<"ready", void, never>;
 	type Events = { GO: void; };
 	let cleaned = false;
 	let entered = false;
+	const cleanupError = new Error("cleanup failed");
 	const machine = Machine.make<State, Events>({
 		init: {
 			entry: (_state, { send }) => {
 				send({ kind: "GO" });
 				return () => {
 					cleaned = true;
-					throw new Error("cleanup failed");
+					throw cleanupError;
 				};
 			},
 			on: { GO: () => Machine.state("ready") },
@@ -571,9 +718,32 @@ test("interpret: propagates cleanup failure before entering the next state", () 
 		},
 	});
 
-	expect(() => Machine.interpret(machine, { initial: Machine.state("init") })).toThrow("cleanup failed");
+	expect(() => Machine.interpret(machine, { initial: Machine.state("init") })).toThrow(cleanupError);
 	expect(cleaned).toBe(true);
 	expect(entered).toBe(false);
+});
+
+test("interpret: abort propagates a throwing cleanup after completing teardown and disposing the bus", () => {
+	type State = Machine.State<"idle", void, never>;
+	type Events = { PING: void; };
+	const cleanupError = new Error("cleanup boom");
+	let cleaned = false;
+	const bus = EventBus.make<Events>();
+	const machine = Machine.make<State, Events>({
+		idle: {
+			entry: () => () => {
+				cleaned = true;
+				throw cleanupError;
+			},
+		},
+	});
+	const actor = Machine.interpret(machine, { initial: Machine.state("idle"), bus });
+
+	expect(() => actor.abort()).toThrow(cleanupError);
+	expect(cleaned).toBe(true);
+	expect(actor.isRunning()).toBe(false);
+	expect(() => EventBus.emit(bus, { kind: "PING", value: undefined })).not.toThrow();
+	expect(actor.getState()).toStrictEqual({ kind: "idle" });
 });
 
 test("interpret: stops queue processing immediately if actor is aborted during transition", () => {
@@ -626,24 +796,26 @@ test("interpret: ignores unhandled events without transitioning or notifying sub
 	expect(listenerCalled).toBe(false);
 });
 
-test("interpret: propagates callback exceptions when no onError handler is provided while keeping state consistent", () => {
+test("interpret: propagates a throwing transition handler and cleanup while keeping state consistent", () => {
 	type TestState = Machine.State<"idle", void, "active"> | Machine.State<"active", void, "idle">;
 	type TestEvents = { EXPLODE: void; NEXT: void; };
 
 	const log: string[] = [];
+	const handlerError = new Error("handler unhandled error");
+	const cleanupError = new Error("cleanup failed");
 
 	const machine = Machine.make<TestState, TestEvents>({
 		idle: {
 			entry: () => () => {
 				log.push("idle:cleanup");
-				throw new Error("cleanup failed");
+				throw cleanupError;
 			},
 			exit: () => {
 				log.push("idle:exit");
 			},
 			on: {
 				EXPLODE: () => {
-					throw new Error("handler unhandled error");
+					throw handlerError;
 				},
 				NEXT: () => Machine.state("active"),
 			},
@@ -657,50 +829,60 @@ test("interpret: propagates callback exceptions when no onError handler is provi
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("idle") });
 
-	expect(() => actor.send({ kind: "EXPLODE" })).toThrow("handler unhandled error");
+	expect(() => actor.send({ kind: "EXPLODE" })).toThrow(handlerError);
 	expect(actor.getState()).toStrictEqual({ kind: "idle" });
+	expect(actor.isRunning()).toBe(true);
 
-	expect(() => actor.send({ kind: "NEXT" })).toThrow("cleanup failed");
-	expect(actor.getState()).toStrictEqual({ kind: "idle" });
+	expect(() => actor.send({ kind: "NEXT" })).toThrow(cleanupError);
+	expect(actor.getState()).toStrictEqual({ kind: "active" });
 	expect(log).toStrictEqual(["idle:cleanup"]);
+	expect(actor.isRunning()).toBe(true);
 });
 
-test("interpret: propagates exit and entry exceptions when no onError handler is provided", () => {
+test("interpret: propagates throwing exit and entry hooks while keeping the actor running", () => {
 	type TestState = Machine.State<"a", void, "b"> | Machine.State<"b", void, "c"> | Machine.State<"c", void, never>;
 	type TestEvents = { STEP: void; };
 
+	const exitError = new Error("exit boom");
+	const entryError = new Error("entry boom");
+	const abortExitError = new Error("abort exit boom");
 	const machine = Machine.make<TestState, TestEvents>({
 		a: {
 			exit: () => {
-				throw new Error("exit boom");
+				throw exitError;
 			},
 			on: { STEP: () => Machine.state("b") },
 		},
 		b: {
 			entry: () => {
-				throw new Error("entry boom");
+				throw entryError;
 			},
 			on: { STEP: () => Machine.state("c") },
 		},
 		c: {
 			exit: () => {
-				throw new Error("abort exit boom");
+				throw abortExitError;
 			},
 		},
 	});
 
 	const actor = Machine.interpret(machine, { initial: Machine.state("a") });
 
-	// a.exit throws before the state advances, so the actor stays in a
-	expect(() => actor.send({ kind: "STEP" })).toThrow("exit boom");
-	expect(actor.getState()).toStrictEqual({ kind: "a" });
+	// a.exit throws after leaving a, so the state advances without running listeners or b.entry.
+	expect(() => actor.send({ kind: "STEP" })).toThrow(exitError);
+	expect(actor.getState()).toStrictEqual({ kind: "b" });
+	expect(actor.isRunning()).toBe(true);
 
-	// Entry throws after the state has advanced; the actor remains in b
+	// Entry throws after the state has advanced; the actor remains in b with its exit path intact.
+	let bExited = false;
 	const entryMachine = Machine.make<TestState, TestEvents>({
 		a: { on: { STEP: () => Machine.state("b") } },
 		b: {
 			entry: () => {
-				throw new Error("entry boom");
+				throw entryError;
+			},
+			exit: () => {
+				bExited = true;
 			},
 			on: { STEP: () => Machine.state("c") },
 		},
@@ -708,26 +890,32 @@ test("interpret: propagates exit and entry exceptions when no onError handler is
 	});
 	const entryActor = Machine.interpret(entryMachine, { initial: Machine.state("a") });
 
-	expect(() => entryActor.send({ kind: "STEP" })).toThrow("entry boom");
+	expect(() => entryActor.send({ kind: "STEP" })).toThrow(entryError);
 	expect(entryActor.getState()).toStrictEqual({ kind: "b" });
+	expect(entryActor.isRunning()).toBe(true);
 
-	// Abort in c throws in c.exit while still marking actor stopped
+	expect(entryActor.send({ kind: "STEP" })).toStrictEqual({ kind: "c" });
+	expect(bExited).toBe(true);
+	expect(entryActor.getState()).toStrictEqual({ kind: "c" });
+
+	// Abort in c throws in c.exit while still marking the actor stopped.
 	const abortActor = Machine.interpret(machine, { initial: Machine.state("c") });
 
-	expect(() => abortActor.abort()).toThrow("abort exit boom");
+	expect(() => abortActor.abort()).toThrow(abortExitError);
 	expect(abortActor.isRunning()).toBe(false);
 });
 
-test("interpret: propagates exception if actor is aborted inside a throwing cleanup without onError", () => {
+test("interpret: propagates a throwing cleanup when the actor is aborted inside it", () => {
 	type TestState = Machine.State<"a", void, "b"> | Machine.State<"b", void, never>;
 	type TestEvents = { NEXT: void; };
 
 	const holder: { actor?: Machine.Actor<TestState, TestEvents>; } = {};
+	const cleanupError = new Error("cleanup abort boom");
 	const machine = Machine.make<TestState, TestEvents>({
 		a: {
 			entry: () => () => {
 				holder.actor?.abort();
-				throw new Error("cleanup abort boom");
+				throw cleanupError;
 			},
 			on: { NEXT: () => Machine.state("b") },
 		},
@@ -737,9 +925,9 @@ test("interpret: propagates exception if actor is aborted inside a throwing clea
 	const actor = Machine.interpret(machine, { initial: Machine.state("a") });
 	holder.actor = actor;
 
-	expect(() => actor.send({ kind: "NEXT" })).toThrow("cleanup abort boom");
+	expect(() => actor.send({ kind: "NEXT" })).toThrow(cleanupError);
 	expect(actor.isRunning()).toBe(false);
-	expect(actor.getState()).toStrictEqual({ kind: "a" });
+	expect(actor.getState()).toStrictEqual({ kind: "b" });
 });
 
 // =============================================================================

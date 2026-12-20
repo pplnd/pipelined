@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 /**
  * Subscribes a stable handler to a single `EventBus` event key for the component's lifetime.
  *
- * The subscription is created once per `(bus, key)` pair on mount; the latest handler is read
- * from a ref that is synced on every commit, so deliveries after any commit observe current
- * props and state without re-subscribing (the stale-closure failure mode never occurs). The
- * subscription is dropped on unmount or key change.
+ * The subscription is created once per `(bus, key)` pair on mount; the hook delivers the latest
+ * committed handler to subscribers without re-subscribing on every render, so deliveries after
+ * any commit observe current props and state. The subscription is dropped on unmount or key
+ * change.
  *
  * Delivery-to-render translation is left to the caller — the handler may update local state;
  * the hook does not buffer or replay events. Handle expected failures inside the handler.
@@ -42,8 +42,9 @@ export function useEventBus<Events extends Record<string, unknown>, K extends ke
 	handler: (payload: Events[K]) => void,
 ): void {
 	const handlerRef = useRef(handler);
-	// Sync in a layout effect: all layout effects run before any passive effect, so a child's
-	// passive effect emitting in the same commit already observes this render's handler.
+	// The latest handler is read from a ref that is synced on every commit. Sync in a layout
+	// effect: all layout effects run before any passive effect, so a child's passive effect
+	// emitting in the same commit already observes this render's handler.
 	useLayoutEffect(() => {
 		handlerRef.current = handler;
 	});

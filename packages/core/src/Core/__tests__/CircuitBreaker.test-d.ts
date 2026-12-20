@@ -1,6 +1,7 @@
 import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { Duration } from "../../Types/Duration.ts";
+import { Aborted } from "../Aborted.ts";
 import { CircuitBreaker } from "../CircuitBreaker.ts";
 import { Deferred } from "../Deferred.ts";
 import { Result } from "../Result.ts";
@@ -73,7 +74,7 @@ test("run: preserves narrowed task error type while appending CircuitOpenError",
 	const protectedTask = breaker.run(task);
 
 	expectTypeOf(protectedTask).toEqualTypeOf<
-		Deferred<Result<SpecificHttpError | CircuitBreaker.OpenError<GeneralHttpError>, { readonly data: string; }>>
+		Deferred<Result<SpecificHttpError | CircuitBreaker.OpenError<GeneralHttpError> | Aborted, { readonly data: string; }>>
 	>();
 });
 
@@ -121,7 +122,7 @@ test("run: default breaker without type argument accepts arbitrary tasks and inf
 	const protectedTask = defaultBreaker.run(task);
 
 	expectTypeOf(protectedTask).toEqualTypeOf<
-		Deferred<Result<{ readonly tag: "Fail"; } | CircuitBreaker.OpenError<unknown>, string>>
+		Deferred<Result<{ readonly tag: "Fail"; } | CircuitBreaker.OpenError<unknown> | Aborted, string>>
 	>();
 });
 
@@ -132,5 +133,28 @@ test("run: preserves result and error types for a protected request", () => {
 		constTruthyBool() ? Task.Result.make.ok(42)() : Task.Result.make.err({ message: "failed" })();
 	const outcome = breaker.run(task, { signal: new AbortController().signal });
 
-	expectTypeOf(outcome).toEqualTypeOf<Deferred<Result<ApiError | CircuitBreaker.OpenError<ApiError>, number>>>();
+	expectTypeOf(outcome).toEqualTypeOf<
+		Deferred<Result<ApiError | CircuitBreaker.OpenError<ApiError> | Aborted, number>>
+	>();
+});
+
+test("run: error union includes Aborted and Aborted.is narrows it", async () => {
+	type ApiError = { readonly kind: "ServiceError"; readonly message: string; };
+	const breaker = CircuitBreaker.make<ApiError>({ failureThreshold: 3, resetTimeout: Duration.seconds(10) });
+	const task: Task.Result<ApiError, number> = () =>
+		constTruthyBool()
+			? Task.Result.make.ok(1)()
+			: Task.Result.make.err({ kind: "ServiceError" as const, message: "failed" })();
+	const outcome = breaker.run(task, { signal: new AbortController().signal });
+
+	expectTypeOf(outcome).toEqualTypeOf<
+		Deferred<Result<ApiError | CircuitBreaker.OpenError<ApiError> | Aborted, number>>
+	>();
+
+	const settled = await outcome;
+
+	if (Result.is.err(settled) && Aborted.is(settled.error)) {
+		expectTypeOf(settled.error).toEqualTypeOf<Aborted>();
+		expectTypeOf(settled.error.reason).toEqualTypeOf<unknown>();
+	}
 });

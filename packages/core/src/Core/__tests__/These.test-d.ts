@@ -487,3 +487,94 @@ test("matchValue: a single-variant input types absent handler channels as never"
 
 	expectTypeOf(out).toEqualTypeOf<number>();
 });
+
+test("match: annotated standalone cases infer channels and each return", () => {
+	const these: These<number, string> = constTruthyBool() ? These.make.first(1) : These.make.second("warn");
+
+	const tagged = These.match({
+		first: (first: number) => ({ kind: "first", first }),
+		second: (second: string) => ({ kind: "second", second }),
+		both: (first: number, second: string) => ({ kind: "both", first, second }),
+	})(these);
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		{ readonly kind: "first"; readonly first: number; } | { readonly kind: "second"; readonly second: string; } | {
+			readonly kind: "both";
+			readonly first: number;
+			readonly second: string;
+		}
+	>();
+
+	const label = These.match({
+		first: (first: number) => `${first}`,
+		second: (second: string) => second,
+		both: (first: number, second: string) => `${first}-${second}`,
+	})(these);
+
+	expectTypeOf(label).toEqualTypeOf<string>();
+
+	const standalone = These.match({ first: () => "first", second: () => "second", both: () => "both" });
+
+	expectTypeOf(standalone(these)).toEqualTypeOf<string>();
+
+	const piped = pipe(
+		these,
+		These.match({
+			first: (first: number) => `${first}`,
+			second: (second: string) => second,
+			both: (first: number, second: string) => `${first}-${second}`,
+		}),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<string>();
+
+	const explicit = These.match<number, string, string>({
+		first: (first) => `${first}`,
+		second: (second) => second,
+		both: (first, second) => `${first}-${second}`,
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(these: These<number, string>) => string>();
+});
+
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = These.match<number, string, "first" | "second" | "both">({
+		first: () => "first",
+		second: () => "second",
+		both: () => "both",
+	});
+
+	expectTypeOf(literal).toEqualTypeOf<(these: These<number, string>) => string>();
+
+	const tagged = These.match<
+		number,
+		string,
+		{ kind: "first"; first: number; } | { kind: "second"; second: string; } | {
+			kind: "both";
+			first: number;
+			second: string;
+		}
+	>({
+		first: (first) => ({ kind: "first", first }),
+		second: (second) => ({ kind: "second", second }),
+		both: (first, second) => ({ kind: "both", first, second }),
+	});
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		(
+			these: These<number, string>,
+		) => { kind: "first"; first: number; } | { kind: "second"; second: string; } | {
+			kind: "both";
+			first: number;
+			second: string;
+		}
+	>();
+
+	const explicit = These.match<number, string, string>({
+		first: (first) => `${first}`,
+		second: (second) => second,
+		both: (first, second) => `${first}-${second}`,
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(these: These<number, string>) => string>();
+});

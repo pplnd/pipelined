@@ -1,4 +1,3 @@
-import type { WithKind } from "../internal/InternalTypes";
 import { toOptionalTimerMs, toPositiveInteger } from "../internal/Numbers";
 import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
@@ -8,8 +7,6 @@ import { Result } from "./Result.ts";
 import type { Task } from "./Task.ts";
 
 declare const _poolBrand: unique symbol;
-
-type PoolError<E> = E | Pool.Timeout | Pool.Closed | Aborted;
 
 /**
  * A pool that creates expensive items once and hands them out for exclusive use, instead of
@@ -38,7 +35,7 @@ type PoolError<E> = E | Pool.Timeout | Pool.Closed | Aborted;
  * }
  * ```
  */
-export type Pool<E, A> = WithKind<"Pool"> & {
+export type Pool<E, A> = { readonly kind: "Pool"; } & {
 	readonly [_poolBrand]: { readonly _error: () => E; readonly _value: () => A; };
 
 	/**
@@ -51,7 +48,9 @@ export type Pool<E, A> = WithKind<"Pool"> & {
 	 *
 	 * @see {@link Pool.Lease.release} to return or discard the item.
 	 */
-	readonly acquire: (options?: { readonly signal?: AbortSignal; }) => Deferred<Result<PoolError<E>, Pool.Lease<A>>>;
+	readonly acquire: (
+		options?: { readonly signal?: AbortSignal; },
+	) => Deferred<Result<E | Pool.Timeout | Pool.Closed | Aborted, Pool.Lease<A>>>;
 
 	/**
 	 * Stops granting leases, waits for in-flight leases to return, destroys every remaining
@@ -64,14 +63,14 @@ export type Pool<E, A> = WithKind<"Pool"> & {
 	/**
 	 * Returns the current lifecycle state.
 	 *
-	 * @see {@link Pool.subscribe} to react to changes instead of reading them.
+	 * @see {@link Pool | Pool.subscribe} to react to changes instead of reading them.
 	 */
 	readonly state: () => Pool.State;
 
 	/**
 	 * Observes state transitions. Listeners must not throw.
 	 *
-	 * @see {@link Pool.state} to read the current state without subscribing.
+	 * @see {@link Pool | Pool.state} to read the current state without subscribing.
 	 *
 	 * @param listener - The callback invoked with each new state.
 	 */
@@ -109,13 +108,13 @@ export namespace Pool {
 	};
 
 	/** The caller waited longer than `acquireTimeout` for a lease. */
-	export type Timeout = WithKind<"PoolTimeout">;
+	export type Timeout = { readonly kind: "PoolTimeout"; };
 
 	/**
 	 * The pool was closed: settled to queued waiters as an error, and reported by `state()` as
 	 * the terminal state.
 	 */
-	export type Closed = WithKind<"PoolClosed">;
+	export type Closed = { readonly kind: "PoolClosed"; };
 
 	/**
 	 * An exclusive checkout of one pool item. The lease is opaque outside `item` and `release`.
@@ -126,7 +125,8 @@ export namespace Pool {
 		 * Returns the item to the idle set for reuse, or destroys it when `broken` is set — a
 		 * connection that errored mid-use is never handed to the next caller. An item returned
 		 * after `maxLifetime` is destroyed too, even when healthy. Settles once the item is back
-		 * in the pool or its destroy task has settled.
+		 * in the pool or its destroy task has settled. Releasing a lease more than once is a
+		 * no-op: later calls settle immediately without touching pool state.
 		 */
 		readonly release: (options?: { readonly broken?: boolean; }) => Deferred<void>;
 	};
@@ -134,12 +134,12 @@ export namespace Pool {
 	/**
 	 * The pool has no items and no waiters.
 	 */
-	export type Idle = WithKind<"PoolIdle">;
+	export type Idle = { readonly kind: "PoolIdle"; };
 
 	/**
 	 * The pool is operating: items exist or callers are waiting.
 	 */
-	export type Active = WithKind<"PoolActive"> & {
+	export type Active = { readonly kind: "PoolActive"; } & {
 		readonly available: number;
 		readonly inUse: number;
 		readonly waiting: number;
@@ -152,7 +152,7 @@ export namespace Pool {
 type ItemHandle<A> = { readonly item: A; readonly createdAt: number; idleTimer: (() => void) | undefined; };
 
 type Waiter<E, A> = {
-	readonly resolve: (result: Result<PoolError<E>, Pool.Lease<A>>) => void;
+	readonly resolve: (result: Result<E | Pool.Timeout | Pool.Closed | Aborted, Pool.Lease<A>>) => void;
 	readonly signal: AbortSignal | undefined;
 	abortListener: (() => void) | undefined;
 	timeoutTimer: (() => void) | undefined;
@@ -275,7 +275,10 @@ const makePool = <E = never, A = never>(options: Pool.Options<E, A>): Pool<E, A>
 		}
 	};
 
-	const settleWaiter = (waiter: Waiter<E, A>, result: Result<PoolError<E>, Pool.Lease<A>>): void => {
+	const settleWaiter = (
+		waiter: Waiter<E, A>,
+		result: Result<E | Pool.Timeout | Pool.Closed | Aborted, Pool.Lease<A>>,
+	): void => {
 		waiter.settled = true;
 		removeWaiter(waiter);
 		const creatingIdx = creatingWaiters.indexOf(waiter);
@@ -291,12 +294,17 @@ const makePool = <E = never, A = never>(options: Pool.Options<E, A>): Pool<E, A>
 	function grantLease(handle: ItemHandle<A>, waiter: Waiter<E, A>): void {
 		clearIdleTimer(handle);
 		inUse++;
+		let released = false;
 		settleWaiter(
 			waiter,
 			Result.make.ok({
 				item: handle.item,
-				release: (releaseOptions) =>
-					Deferred.from.Promise((() => {
+				release: (releaseOptions) => {
+					if (released) {
+						return Deferred.from.Promise(Promise.resolve());
+					}
+					released = true;
+					return Deferred.from.Promise((() => {
 						inUse--;
 						const broken = releaseOptions?.broken === true;
 						const expired = maxLifetimeMs !== undefined && Date.now() - handle.createdAt >= maxLifetimeMs;
@@ -318,7 +326,8 @@ const makePool = <E = never, A = never>(options: Pool.Options<E, A>): Pool<E, A>
 						// oxlint-disable-next-line no-use-before-define -- mutual recursion with grantLease
 						fill();
 						return Promise.resolve();
-					})()),
+					})());
+				},
 			}),
 		);
 	}
@@ -433,8 +442,10 @@ const makePool = <E = never, A = never>(options: Pool.Options<E, A>): Pool<E, A>
 		notify();
 	};
 
-	const acquire = (callerOptions?: { readonly signal?: AbortSignal; }): Deferred<Result<PoolError<E>, Pool.Lease<A>>> =>
-		Deferred.from.Promise(new Promise<Result<PoolError<E>, Pool.Lease<A>>>((resolve) => {
+	const acquire = (
+		callerOptions?: { readonly signal?: AbortSignal; },
+	): Deferred<Result<E | Pool.Timeout | Pool.Closed | Aborted, Pool.Lease<A>>> =>
+		Deferred.from.Promise(new Promise<Result<E | Pool.Timeout | Pool.Closed | Aborted, Pool.Lease<A>>>((resolve) => {
 			const signal = callerOptions?.signal;
 			if (isClosed) {
 				resolve(Result.make.err(poolClosed()));
@@ -546,7 +557,7 @@ export const Pool = {
 	/**
 	 * Creates a pool around an item factory and an infallible destroy task.
 	 *
-	 * @see {@link Pool.acquire} to check an item out.
+	 * @see {@link Pool | Pool.acquire} to check an item out.
 	 * @see {@link Resource} for a single acquisition bracket with guaranteed LIFO release, when
 	 *     the item's lifetime is one operation instead of many checkouts.
 	 *

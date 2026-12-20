@@ -1,6 +1,7 @@
 import { assert, expect, test, vi } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Duration } from "../../Types/Duration.ts";
+import { Aborted } from "../Aborted.ts";
 import { CircuitBreaker } from "../CircuitBreaker.ts";
 import { Deferred } from "../Deferred.ts";
 import { Result } from "../Result.ts";
@@ -793,15 +794,23 @@ test("pipe: composes in realistic multi-step pipeline with fallback error recove
 // Adversarial boundary and signal handling
 // -----------------------------------------------------------------------------
 
-test("run: in Open state, pre-aborted signal fast-fails with CircuitOpenError without invoking downstream task", async () => {
-	const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.milliseconds(50) });
+test("run: in Open state, pre-aborted signal settles with Aborted without invoking task or touching breaker", async () => {
+	const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.milliseconds(500) });
 
 	await breaker.run(makeErrTask("upstream_failure"));
 
 	expect(CircuitBreaker.is.open(breaker.state())).toBe(true);
 
+	const openedBefore = breaker.state();
+
+	assert(openedBefore.kind === "Open");
+
+	const transitions: CircuitBreaker.State<string>[] = [];
+	breaker.subscribe((state) => transitions.push(state));
+
 	const controller = new AbortController();
-	controller.abort();
+	const reason = new Error("cancelled while open");
+	controller.abort(reason);
 
 	let called = false;
 	const downstreamTask: Task.Result<string, number> = () => {
@@ -812,26 +821,38 @@ test("run: in Open state, pre-aborted signal fast-fails with CircuitOpenError wi
 	const res = await breaker.run(downstreamTask, { signal: controller.signal });
 
 	expect(called).toBe(false);
+	expect(res).toStrictEqual(Result.make.err(Aborted.make(reason)));
+	expect(transitions).toStrictEqual([]);
 
-	assert(res.kind === "Err");
-	assert(CircuitBreaker.is.openError(res.error));
+	const stateAfter = breaker.state();
 
-	expect(res.error.kind).toBe("CircuitOpenError");
-	expect(res.error.lastError).toBe("upstream_failure");
+	assert(stateAfter.kind === "Open");
+
+	expect(stateAfter.openedAt).toBe(openedBefore.openedAt);
+	expect(stateAfter.lastError).toBe("upstream_failure");
+
+	const later = await breaker.run(downstreamTask);
+
+	expect(called).toBe(false);
+
+	assert(later.kind === "Err");
+	assert(CircuitBreaker.is.openError(later.error));
+
+	expect(later.error.lastError).toBe("upstream_failure");
 });
 
-test("run: in HalfOpen state with probe in flight, pre-aborted signal fast-fails without invoking task", async () => {
+test("run: in HalfOpen state with probe in flight, pre-aborted signal settles with Aborted and leaves probe unaffected", async () => {
 	const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.milliseconds(20) });
 
 	await breaker.run(makeErrTask("trip_err"));
 	await sleep(30);
 
-	// Start probe that runs for 40ms
-	const probePromise = breaker.run(makeOkTask("probe_val", 40));
-	await sleep(5);
+	const probe = makeControlledTask<string, number>();
+	const probePromise = breaker.run(probe.task);
 
 	const controller = new AbortController();
-	controller.abort();
+	const reason = "cancelled during probe";
+	controller.abort(reason);
 
 	let concurrentCalled = false;
 	const concurrentTask: Task.Result<string, string> = () => {
@@ -842,13 +863,32 @@ test("run: in HalfOpen state with probe in flight, pre-aborted signal fast-fails
 	const concurrentRes = await breaker.run(concurrentTask, { signal: controller.signal });
 
 	expect(concurrentCalled).toBe(false);
+	expect(concurrentRes).toStrictEqual(Result.make.err(Aborted.make(reason)));
+	expect(breaker.state()).toStrictEqual({ kind: "HalfOpen", probeInFlight: true, consecutiveSuccesses: 0 });
 
-	assert(concurrentRes.kind === "Err");
-	assert(CircuitBreaker.is.openError(concurrentRes.error));
+	probe.complete(Result.make.ok(7));
 
-	expect(concurrentRes.error.retryAfter).toBe(0);
+	await expect(probePromise).resolves.toStrictEqual(Result.make.ok(7));
+	expect(breaker.state()).toStrictEqual({ kind: "Closed", failures: 0 });
+});
 
-	await probePromise;
+test("run: in Closed state, pre-aborted signal is passed to the task", async () => {
+	const breaker = CircuitBreaker.make<string>({ failureThreshold: 1, resetTimeout: Duration.milliseconds(50) });
+
+	const controller = new AbortController();
+	controller.abort("closed_reason");
+
+	let receivedSignal: AbortSignal | undefined;
+	const task: Task.Result<string, number> = (signal) => {
+		receivedSignal = signal;
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(1)));
+	};
+
+	const res = await breaker.run(task, { signal: controller.signal });
+
+	expect(receivedSignal).toBe(controller.signal);
+	expect(res).toStrictEqual(Result.make.ok(1));
+	expect(breaker.state()).toStrictEqual({ kind: "Closed", failures: 0 });
 });
 
 test("run: in HalfOpen state without probe in flight, pre-aborted signal does not consume probe slot", async () => {
@@ -1050,7 +1090,7 @@ test("subscribe: a probe started inside a notification never delivers a stale sn
 	const second = makeControlledTask<string, number>();
 	const secondStates: CircuitBreaker.State<string>[] = [];
 	let nestedStarted = false;
-	let secondCall: Deferred<Result<string | CircuitBreaker.OpenError<string>, number>> | undefined;
+	let secondCall: Deferred<Result<string | CircuitBreaker.OpenError<string> | Aborted, number>> | undefined;
 	breaker.subscribe((state) => {
 		if (!nestedStarted && state.kind === "HalfOpen" && !state.probeInFlight) {
 			nestedStarted = true;

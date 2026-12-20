@@ -759,6 +759,40 @@ test("match: explicit type arguments resolve on the shared-return overload", () 
 	expectTypeOf(mapper).toEqualTypeOf<(outcome: Op.Outcome<string, number>) => string>();
 });
 
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = Op.Outcome.match<string, number, "ok" | "err" | "nil">({
+		ok: () => "ok",
+		err: () => "err",
+		nil: () => "nil",
+	});
+
+	expectTypeOf(literal).toEqualTypeOf<(outcome: Op.Outcome<string, number>) => string>();
+
+	const tagged = Op.Outcome.match<
+		string,
+		number,
+		{ kind: "ok"; value: number; } | { kind: "err"; error: string; } | { kind: "nil"; reason: Op.NilReason; }
+	>({
+		ok: (value) => ({ kind: "ok", value }),
+		err: (error) => ({ kind: "err", error }),
+		nil: (reason) => ({ kind: "nil", reason }),
+	});
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		(
+			outcome: Op.Outcome<string, number>,
+		) => { kind: "ok"; value: number; } | { kind: "err"; error: string; } | { kind: "nil"; reason: Op.NilReason; }
+	>();
+
+	const explicit = Op.Outcome.match<string, number, string>({
+		ok: (value) => `ok:${value}`,
+		err: (error) => `err:${error}`,
+		nil: (reason) => `nil:${reason}`,
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(outcome: Op.Outcome<string, number>) => string>();
+});
+
 test("match: a standalone annotated mapper keeps its precise input type", () => {
 	const mapper = Op.Outcome.match({
 		ok: (value: number) => `ok:${value}`,

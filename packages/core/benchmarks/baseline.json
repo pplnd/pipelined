@@ -53,7 +53,7 @@
 			"ratio": 1.015,
 			"maxRatio": 1.55
 		},
-		"rec.groupBy/10k": {
+		"arr.groupBy/10k": {
 			"ratio": 1.014,
 			"maxRatio": 1.4
 		},

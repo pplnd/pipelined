@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { Thenable } from "../internal/InternalTypes";
+import type { Deferred } from "../Core/Deferred.ts";
 import { Duration } from "../Types/Duration.ts";
 
 // =============================================================================
@@ -168,15 +168,16 @@ export const tapInspect = (options?: tapInspect.Options) => <A>(a: A): A => {
  * );
  * ```
  */
-export const tapAsync = <A>(fn: (a: A) => Thenable<unknown>, options?: tapAsync.Options) => (a: A): A => {
-	const onError = options?.onError ?? console.error;
-	try {
-		Promise.resolve(fn(a)).catch(onError);
-	} catch (error) {
-		onError(error);
-	}
-	return a;
-};
+export const tapAsync =
+	<A>(fn: (a: A) => PromiseLike<unknown> | Deferred<unknown>, options?: tapAsync.Options) => (a: A): A => {
+		const onError = options?.onError ?? console.error;
+		try {
+			Promise.resolve(fn(a)).catch(onError);
+		} catch (error) {
+			onError(error);
+		}
+		return a;
+	};
 
 /**
  * Runs a function and measures its execution duration, returning the value unchanged.

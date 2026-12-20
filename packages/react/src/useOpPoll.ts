@@ -35,8 +35,11 @@ export function useOpPoll<Args extends readonly unknown[], K, E, PerKeyS>(
 	options: useOpPoll.Options,
 	...args: Args
 ): void;
+// Overload-dispatch seam: the public overloads keep each call site's manager typing exact.
 export function useOpPoll<Args extends readonly unknown[]>(
-	manager: Op.Manager<Args, any, any, any> | Op.KeyedManager<Args, any, any, any>,
+	manager:
+		| Op.Manager<Args, unknown, unknown, Op.State<unknown, unknown>>
+		| Op.KeyedManager<Args, unknown, unknown, unknown>,
 	options: useOpPoll.Options,
 	...args: Args
 ): void {

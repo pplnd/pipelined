@@ -31,9 +31,6 @@ export type Predicate<A> = (value: A) => boolean;
 
 const fromRefinement = <A, B extends A>(refinement: Refinement<A, B>): Predicate<A> => refinement;
 
-type MatchInput<P, A> = P extends Refinement<any, infer B> ? B : A;
-type MatchBranch<A, P extends Predicate<A>, R> = readonly [P & Predicate<A>, (value: MatchInput<P, A>) => R];
-
 /**
  * Performs declarative conditional branching over `[predicate, handler]` pairs,
  * returning the handler result of the first matching predicate or evaluating the fallback.
@@ -55,11 +52,17 @@ type MatchBranch<A, P extends Predicate<A>, R> = readonly [P & Predicate<A>, (va
  * ```
  */
 function match<A, const P1 extends Predicate<A>, R1, R2>(
-	branches: readonly [MatchBranch<A, P1, R1>],
+	branches: readonly [readonly [P1 & Predicate<A>, (value: P1 extends Refinement<any, infer B> ? B : A) => R1]],
 	fallback: (value: A) => R2,
 ): (value: A) => WidenedReturn<R1, R2>;
 function match<A, const P1 extends Predicate<A>, R1, const P2 extends Predicate<A>, R2, R3>(
-	branches: readonly [MatchBranch<A, P1, R1>, MatchBranch<A, P2, R2>],
+	branches: readonly [
+		readonly [
+			P1 & Predicate<A>,
+			(value: P1 extends Refinement<any, infer B> ? B : A) => R1,
+		],
+		readonly [P2 & Predicate<A>, (value: P2 extends Refinement<any, infer B> ? B : A) => R2],
+	],
 	fallback: (value: A) => R3,
 ): (value: A) => WidenedReturn<R1, WidenedReturn<R2, R3>>;
 function match<
@@ -72,7 +75,14 @@ function match<
 	R3,
 	R4,
 >(
-	branches: readonly [MatchBranch<A, P1, R1>, MatchBranch<A, P2, R2>, MatchBranch<A, P3, R3>],
+	branches: readonly [
+		readonly [
+			P1 & Predicate<A>,
+			(value: P1 extends Refinement<any, infer B> ? B : A) => R1,
+		],
+		readonly [P2 & Predicate<A>, (value: P2 extends Refinement<any, infer B> ? B : A) => R2],
+		readonly [P3 & Predicate<A>, (value: P3 extends Refinement<any, infer B> ? B : A) => R3],
+	],
 	fallback: (value: A) => R4,
 ): (value: A) => WidenedReturn<R1, WidenedReturn<R2, WidenedReturn<R3, R4>>>;
 function match<
@@ -87,7 +97,15 @@ function match<
 	R4,
 	R5,
 >(
-	branches: readonly [MatchBranch<A, P1, R1>, MatchBranch<A, P2, R2>, MatchBranch<A, P3, R3>, MatchBranch<A, P4, R4>],
+	branches: readonly [
+		readonly [
+			P1 & Predicate<A>,
+			(value: P1 extends Refinement<any, infer B> ? B : A) => R1,
+		],
+		readonly [P2 & Predicate<A>, (value: P2 extends Refinement<any, infer B> ? B : A) => R2],
+		readonly [P3 & Predicate<A>, (value: P3 extends Refinement<any, infer B> ? B : A) => R3],
+		readonly [P4 & Predicate<A>, (value: P4 extends Refinement<any, infer B> ? B : A) => R4],
+	],
 	fallback: (value: A) => R5,
 ): (value: A) => WidenedReturn<R1, WidenedReturn<R2, WidenedReturn<R3, WidenedReturn<R4, R5>>>>;
 function match<A, B>(
@@ -255,7 +273,7 @@ export const Predicate = {
 		 *
 		 * This is a zero-cost runtime type cast.
 		 *
-		 * @see {@link Refinement.to.Predicate} for the inverse converter under the Refinement namespace.
+		 * @see {@link Refinement | Refinement.to.Predicate} for the inverse converter under the Refinement namespace.
 		 *
 		 * @example
 		 * ```ts

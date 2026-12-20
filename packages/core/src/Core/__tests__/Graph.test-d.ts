@@ -361,6 +361,46 @@ test("run: disjoint dependency maps retain both possible failures", () => {
 	>();
 });
 
+test("OutputOf and ErrorOf: read the node phantom channels", () => {
+	type ReportInput = { readonly customerId: string; };
+
+	const plain = Graph.node(
+		"plain",
+		() => constTruthyBool() ? Task.Result.make.ok({ id: "u1" }) : Task.Result.make.err("e_plain" as const),
+	);
+
+	expectTypeOf<Graph.OutputOf<typeof plain>>().toEqualTypeOf<{ id: string; }>();
+	expectTypeOf<Graph.ErrorOf<typeof plain>>().toEqualTypeOf<"e_plain">();
+
+	const voidNode = Graph.nodeFactory<void>()("void", () => Task.Result.make.ok(1));
+
+	expectTypeOf<Graph.OutputOf<typeof voidNode>>().toEqualTypeOf<number>();
+	expectTypeOf<Graph.ErrorOf<typeof voidNode>>().toEqualTypeOf<never>();
+
+	const dependent = Graph.node("dependent", { plain }, ({ deps }) => Task.Result.make.ok(deps.plain.id));
+
+	expectTypeOf<Graph.OutputOf<typeof dependent>>().toEqualTypeOf<string>();
+	expectTypeOf<Graph.ErrorOf<typeof dependent>>().toEqualTypeOf<"e_plain">();
+
+	const factoryNode = Graph.nodeFactory<ReportInput>()(
+		"customer",
+		({ ctx: { input } }) =>
+			constTruthyBool() ? Task.Result.make.ok(input.customerId) : Task.Result.make.err("e_customer" as const),
+	);
+
+	expectTypeOf<Graph.OutputOf<typeof factoryNode>>().toEqualTypeOf<string>();
+	expectTypeOf<Graph.ErrorOf<typeof factoryNode>>().toEqualTypeOf<"e_customer">();
+
+	const dynamic: Record<string, Graph.AnyNode<ReportInput>> = { factoryNode };
+	type DynamicEntry = (typeof dynamic)[string];
+
+	expectTypeOf<Graph.OutputOf<DynamicEntry>>().toEqualTypeOf<unknown>();
+	expectTypeOf<Graph.ErrorOf<DynamicEntry>>().toEqualTypeOf<unknown>();
+
+	expectTypeOf<Graph.OutputOf<{ id: string; }>>().toEqualTypeOf<never>();
+	expectTypeOf<Graph.ErrorOf<{ id: string; }>>().toEqualTypeOf<never>();
+});
+
 test("node: an open dependency dictionary does not promise aliases", () => {
 	const source = Graph.node("source", () => Task.Result.make.ok(1));
 	const parents: Record<string, typeof source> = { x: source };

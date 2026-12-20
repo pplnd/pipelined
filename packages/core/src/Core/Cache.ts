@@ -39,7 +39,9 @@ export type Cache<K, E, V> = {
 	 * The lookup starts when `load` is called and takes no cancellation input: the load is shared
 	 * and its value is retained, so cancelling one caller would either cancel work other callers
 	 * need or report an error that is not an application error. A load must not throw and its
-	 * deferred must not reject; encode expected failures in the returned `Result`.
+	 * deferred must not reject; encode expected failures in the returned `Result`. A synchronous
+	 * throw is a contract violation and propagates to the caller; the reservation is released so
+	 * the key is not left with a pending flight.
 	 *
 	 * @see {@link Cache.peek} to read a stored value without starting a load.
 	 *
@@ -115,12 +117,13 @@ export namespace Cache {
 		 * Starts loading a key. Called once per flight, and never for a fresh or stale hit.
 		 *
 		 * Return the deferred of a task (`loadUser(id)()`). The cache starts the returned work
-		 * immediately, so the contract takes a `Deferred` rather than a lazy `Task`. Expected
-		 * failures belong in the `Result`; a synchronous throw is a contract violation and
-		 * propagates to the caller.
+		 * immediately, so the contract takes a `Deferred` rather than a lazy `Task`. A load must not
+		 * throw and its deferred must not reject; encode expected failures in the returned `Result`.
+		 * A synchronous throw is a contract violation and propagates to the caller; the reservation
+		 * is released so the key is not left with a pending flight.
 		 *
 		 * A batcher lookup cannot be returned directly: `Batcher.Outcome` and `Result` carry
-		 * different discriminants. Convert it with {@link Batcher.Outcome.to.Result}, which is
+		 * different discriminants. Convert it with {@link Batcher | Batcher.Outcome.to.Result}, which is
 		 * also where a missing batch entry becomes an application error.
 		 *
 		 * @example

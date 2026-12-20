@@ -8,7 +8,7 @@ const coreRoot = path.resolve(__dirname, "../..");
 const distEntry = path.join(coreRoot, "dist/index.d.ts");
 
 const consumerSource = `
-import { Maybe, Rec, RemoteData, Result, Task, Validation } from "@pplnd/core";
+import { Aborted, Maybe, Rec, RemoteData, Result, Task, Validation } from "@pplnd/core";
 
 interface RF { readonly a: Result<string, number>; readonly b?: Result<string, number>; }
 interface MF { readonly a: Maybe<number>; readonly b?: Maybe<number>; }
@@ -30,7 +30,7 @@ const r: Result<string, { readonly a: number; readonly b?: number }> = Result.st
 const m: Maybe<{ readonly a: number; readonly b?: number }> = Maybe.struct(mf);
 const v: Validation<string, { readonly a: number; readonly b?: number }> = Validation.struct(vf);
 const d: RemoteData<string, { readonly a: number; readonly b?: number }> = RemoteData.struct(df);
-const tr: Task.Result<string, { readonly a: number; readonly b?: number }> = Task.Result.struct(trf);
+const tr: Task.Result<string | Aborted, { readonly a: number; readonly b?: number }> = Task.Result.struct(trf);
 const tm: Task.Maybe<{ readonly a: number; readonly b?: number }> = Task.Maybe.struct(tmf);
 const tv: Task.Validation<string, { readonly a: number; readonly b?: number }> = Task.Validation.struct(tvf);
 const rec: Result<never, { readonly a: number; readonly b?: number }> = Rec.sequence.Result({

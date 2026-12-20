@@ -1,7 +1,6 @@
 import { constTruthyBool } from "#test-utils";
 import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
-import type { NonEmptyArr } from "../../internal/InternalTypes";
 import { Maybe } from "../Maybe.ts";
 import { Result } from "../Result.ts";
 import { Validation } from "../Validation.ts";
@@ -15,12 +14,12 @@ test("make: infers precise variant types for Passed and Failed", () => {
 	const failedVal = Validation.make.failed("failed");
 
 	expectTypeOf(failedVal).toEqualTypeOf<Validation.Failed<"failed">>();
-	expectTypeOf(failedVal.errors).toEqualTypeOf<NonEmptyArr<"failed">>();
+	expectTypeOf(failedVal.errors).toEqualTypeOf<readonly ["failed", ..."failed"[]]>();
 
 	const failedAllVal = Validation.make.failedAll(["err1", "err2"]);
 
 	expectTypeOf(failedAllVal).toEqualTypeOf<Validation.Failed<string>>();
-	expectTypeOf(failedAllVal.errors).toEqualTypeOf<NonEmptyArr<string>>();
+	expectTypeOf(failedAllVal.errors).toEqualTypeOf<readonly [string, ...string[]]>();
 });
 
 test("is guards: narrows Validation to Passed and Failed variant subtypes", () => {
@@ -33,12 +32,12 @@ test("is guards: narrows Validation to Passed and Failed variant subtypes", () =
 		expectTypeOf(naturalUnion.value).toEqualTypeOf<number>();
 	} else {
 		expectTypeOf(naturalUnion).toEqualTypeOf<Validation.Failed<string>>();
-		expectTypeOf(naturalUnion.errors).toEqualTypeOf<NonEmptyArr<string>>();
+		expectTypeOf(naturalUnion.errors).toEqualTypeOf<readonly [string, ...string[]]>();
 	}
 
 	if (Validation.is.failed(naturalUnion)) {
 		expectTypeOf(naturalUnion).toEqualTypeOf<Validation.Failed<string>>();
-		expectTypeOf(naturalUnion.errors).toEqualTypeOf<NonEmptyArr<string>>();
+		expectTypeOf(naturalUnion.errors).toEqualTypeOf<readonly [string, ...string[]]>();
 	} else {
 		expectTypeOf(naturalUnion).toEqualTypeOf<Validation.Passed<number>>();
 		expectTypeOf(naturalUnion.value).toEqualTypeOf<number>();
@@ -195,7 +194,7 @@ test("to converters: converts Validation to Result and Maybe", () => {
 	// to.Result uncurried
 	const toResultDirect = Validation.to.Result(naturalUnion);
 
-	expectTypeOf(toResultDirect).toEqualTypeOf<Result<NonEmptyArr<string>, number>>();
+	expectTypeOf(toResultDirect).toEqualTypeOf<Result<readonly [string, ...string[]], number>>();
 
 	// to.Result curried
 	const toResultCurried = pipe(naturalUnion, Validation.to.Result((errors) => errors.join("; ")));
@@ -295,7 +294,7 @@ test("negative: flags missing match handlers, invalid transforms, and variant in
 	expectTypeOf(Validation.match({ passed: (n: number) => n })).toBeFunction();
 
 	// @ts-expect-error Missing 'passed' handler in match cases
-	expectTypeOf(Validation.match({ failed: (errors: NonEmptyArr<string>) => errors.length })).toBeFunction();
+	expectTypeOf(Validation.match({ failed: (errors: readonly [string, ...string[]]) => errors.length })).toBeFunction();
 
 	// @ts-expect-error Map transform must be a function
 	expectTypeOf(Validation.map(123)(naturalUnion)).toBeObject();
@@ -326,7 +325,7 @@ test("negative: flags missing match handlers, invalid transforms, and variant in
 });
 
 test("to.Result: curried converter preserves the value channel", () => {
-	const convert = Validation.to.Result((errors: NonEmptyArr<string>) => errors.join(","));
+	const convert = Validation.to.Result((errors: readonly [string, ...string[]]) => errors.join(","));
 	const result = convert(Validation.make.passed(1));
 
 	expectTypeOf(result).toEqualTypeOf<Result<string, number>>();
@@ -367,7 +366,7 @@ test("matchValue: keeps handler payload channels typed", () => {
 			return value.email;
 		},
 		failed: (errors) => {
-			expectTypeOf(errors).toEqualTypeOf<NonEmptyArr<string>>();
+			expectTypeOf(errors).toEqualTypeOf<readonly [string, ...string[]]>();
 
 			return errors.join("; ");
 		},
@@ -395,10 +394,10 @@ test("match: pipe form unifies disjoint handler returns when one return is annot
 
 	const out = pipe(
 		validation,
-		Validation.match({ passed: (value): Profile | NonEmptyArr<string> => value, failed: (errors) => errors }),
+		Validation.match({ passed: (value): Profile | readonly [string, ...string[]] => value, failed: (errors) => errors }),
 	);
 
-	expectTypeOf(out).toEqualTypeOf<Profile | NonEmptyArr<string>>();
+	expectTypeOf(out).toEqualTypeOf<Profile | readonly [string, ...string[]]>();
 });
 
 test("matchValue: widens unrelated handler returns to their union", () => {
@@ -408,7 +407,7 @@ test("matchValue: widens unrelated handler returns to their union", () => {
 
 	const out = Validation.matchValue(validation, { passed: (value) => value, failed: (errors) => errors });
 
-	expectTypeOf(out).toEqualTypeOf<Profile | NonEmptyArr<string>>();
+	expectTypeOf(out).toEqualTypeOf<Profile | readonly [string, ...string[]]>();
 });
 
 test("matchValue: unifies array results as a mutable array", () => {
@@ -439,7 +438,7 @@ test("matchValue: widens nested handler arrays while preserving discriminants", 
 	expectTypeOf(view).toEqualTypeOf<
 		{ readonly kind: "valid"; readonly tags: [string]; readonly meta: { readonly state: "ready"; }; } | {
 			readonly kind: "invalid";
-			readonly errors: NonEmptyArr<string>;
+			readonly errors: readonly [string, ...string[]];
 		}
 	>();
 
@@ -563,7 +562,7 @@ test("matchValue & match: preserve handler object-literal discriminants", () => 
 	expectTypeOf(direct).toEqualTypeOf<
 		{ readonly kind: "passed"; readonly value: number; } | {
 			readonly kind: "failed";
-			readonly errors: NonEmptyArr<string>;
+			readonly errors: readonly [string, ...string[]];
 		}
 	>();
 
@@ -578,7 +577,7 @@ test("matchValue & match: preserve handler object-literal discriminants", () => 
 	expectTypeOf(piped).toEqualTypeOf<
 		{ readonly kind: "passed"; readonly value: number; } | {
 			readonly kind: "failed";
-			readonly errors: NonEmptyArr<string>;
+			readonly errors: readonly [string, ...string[]];
 		}
 	>();
 });
@@ -587,7 +586,7 @@ test("matchValue: a single-variant input types the absent handler channel as nev
 	const out = Validation.matchValue(Validation.make.passed(1), {
 		passed: (value) => value + 1,
 		failed: (errors) => {
-			expectTypeOf(errors).toEqualTypeOf<NonEmptyArr<never>>();
+			expectTypeOf(errors).toEqualTypeOf<readonly [never, ...never[]]>();
 
 			return 0;
 		},
@@ -603,9 +602,83 @@ test("to.Result: bare pipe keeps validation channels and direct call keeps the e
 
 	const bare = pipe(validation, Validation.to.Result);
 
-	expectTypeOf(bare).toEqualTypeOf<Result<NonEmptyArr<string>, number>>();
+	expectTypeOf(bare).toEqualTypeOf<Result<readonly [string, ...string[]], number>>();
 
 	const direct = Validation.to.Result(validation);
 
-	expectTypeOf(direct).toEqualTypeOf<Result<NonEmptyArr<string>, number>>();
+	expectTypeOf(direct).toEqualTypeOf<Result<readonly [string, ...string[]], number>>();
+});
+
+test("match: annotated standalone cases infer channels and each return", () => {
+	const validation: Validation<string, number> = constTruthyBool()
+		? Validation.make.passed(1)
+		: Validation.make.failed("err");
+
+	const tagged = Validation.match({
+		passed: (value: number) => ({ kind: "passed", value }),
+		failed: (errors: readonly [string, ...string[]]) => ({ kind: "failed", errors }),
+	})(validation);
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		{ readonly kind: "passed"; readonly value: number; } | {
+			readonly kind: "failed";
+			readonly errors: readonly [string, ...string[]];
+		}
+	>();
+
+	const label = Validation.match({
+		passed: (value: number) => `id: ${value}`,
+		failed: (errors: readonly [string, ...string[]]) => errors.join("; "),
+	})(validation);
+
+	expectTypeOf(label).toEqualTypeOf<string>();
+
+	const standalone = Validation.match({ passed: () => "ok", failed: () => "bad" });
+
+	expectTypeOf(standalone(validation)).toEqualTypeOf<string>();
+
+	const piped = pipe(
+		validation,
+		Validation.match({
+			passed: (value: number) => `id: ${value}`,
+			failed: (errors: readonly [string, ...string[]]) => errors.join("; "),
+		}),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<string>();
+
+	const explicit = Validation.match<string, number, string>({
+		passed: (value) => `id: ${value}`,
+		failed: (errors) => errors.join("; "),
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(validation: Validation<string, number>) => string>();
+});
+
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = Validation.match<string, number, "passed" | "failed">({
+		passed: () => "passed",
+		failed: () => "failed",
+	});
+
+	expectTypeOf(literal).toEqualTypeOf<(validation: Validation<string, number>) => string>();
+
+	const tagged = Validation.match<
+		string,
+		number,
+		{ kind: "passed"; value: number; } | { kind: "failed"; errors: readonly [string, ...string[]]; }
+	>({ passed: (value) => ({ kind: "passed", value }), failed: (errors) => ({ kind: "failed", errors }) });
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		(
+			validation: Validation<string, number>,
+		) => { kind: "passed"; value: number; } | { kind: "failed"; errors: readonly [string, ...string[]]; }
+	>();
+
+	const explicit = Validation.match<string, number, string>({
+		passed: (value) => `id: ${value}`,
+		failed: (errors) => errors.join("; "),
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(validation: Validation<string, number>) => string>();
 });

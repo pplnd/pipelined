@@ -1,14 +1,4 @@
-import {
-	type Awaitable,
-	isNonEmptyArr,
-	type KindErrorsOf,
-	type KindValueOf,
-	type MatchReturn,
-	type NonEmptyArr,
-	type SourceParam,
-	type SourceValue,
-	type TaskValue,
-} from "../internal/InternalTypes";
+import { isNonEmptyArr, type MatchReturn } from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import type { Predicate } from "./Predicate.ts";
@@ -20,56 +10,12 @@ const makePassed = <A>(value: A): Task.Validation<never, A> => Task.make(CoreVal
 
 const makeFailed = <const E>(error: E): Task.Validation<E, never> => Task.make(CoreValidation.make.failed(error));
 
-const makeFailedAll = <E>(errors: NonEmptyArr<E>): Task.Validation<E, never> =>
+const makeFailedAll = <E>(errors: readonly [E, ...E[]]): Task.Validation<E, never> =>
 	Task.make(CoreValidation.make.failedAll(errors));
 
-type FieldKeys<T> = T extends unknown ? keyof T : never;
-type TaskValidationErrOf<T> = KindErrorsOf<TaskValue<T>, "Failed">;
-type TaskValidationValueOf<T> = KindValueOf<TaskValue<T>, "Passed">;
-type TaskValidationValueFor<S extends Task.Validation<unknown, unknown>, A> = SourceValue<
-	S,
-	Task.Validation<unknown, unknown>,
-	TaskValidationValueOf<S>,
-	A
->;
-type TaskValidationValueParam<S extends Task.Validation<unknown, unknown>, A> = SourceParam<
-	S,
-	Task.Validation<unknown, unknown>,
-	TaskValidationValueOf<S>,
-	A
->;
-type TaskValidationErrFor<S extends Task.Validation<unknown, unknown>, Fallback> = SourceValue<
-	S,
-	Task.Validation<unknown, unknown>,
-	TaskValidationErrOf<S>,
-	Fallback
->;
-type TaskValidationErrParam<S extends Task.Validation<unknown, unknown>, E, Fallback> = SourceParam<
-	S,
-	Task.Validation<unknown, unknown>,
-	E & TaskValidationErrOf<S>,
-	Fallback
->;
-type TaskValidationFieldsOf<T> = T extends object ? T[keyof T] : never;
-export type TaskValidationStructOutput<T> = T extends unknown
-	? StructSimplify<
-		& {
-			[
-				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
-			]: TaskValidationValueOf<T[K]>;
-		}
-		& {
-			[
-				K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
-			]?: TaskValidationValueOf<NonNullable<T[K]>>;
-		}
-	>
-	: never;
-type StructSimplify<T> = { [K in keyof T]: T[K]; };
-
 const matchTaskValidationCases =
-	<E, A, B>(cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; }) =>
-	(task: Task.Validation<E, A>): Task<Awaited<B>> => Task.map(CoreValidation.match<E, A, B>(cases))(task);
+	<E, A, const B>(cases: { passed: (value: A) => B; failed: (errors: readonly [E, ...E[]]) => B; }) =>
+	(task: Task.Validation<E, A>): Task<Awaited<MatchReturn<[B]>>> => Task.map(CoreValidation.match<E, A, B>(cases))(task);
 
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between a passed-only and a failed-only task — infer each handler on its own
@@ -79,18 +25,44 @@ const matchTaskValidationCases =
 // constraint and resolves on the shared-return overload below.
 function matchTaskValidation<S extends Task.Validation<unknown, unknown>, const B1, const B2>(
 	cases: {
-		passed: (value: TaskValidationValueOf<S>) => B1;
-		failed: (errors: NonEmptyArr<TaskValidationErrOf<S>>) => B2;
+		passed: (
+			value: S extends infer InferredItem
+				? (InferredItem extends Task<infer PassedTaskPayload>
+					? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+						: never)
+					: never)
+				: never,
+		) => B1;
+		failed: (
+			errors: readonly [
+				(S extends infer InferredItem
+					? (InferredItem extends Task<infer FailedTaskPayload>
+						? (FailedTaskPayload extends
+							{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+							? FailedFirst | FailedRest[number]
+							: never)
+						: never)
+					: never),
+				...(S extends infer InferredItem
+					? (InferredItem extends Task<infer FailedTaskPayload>
+						? (FailedTaskPayload extends
+							{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+							? FailedFirst | FailedRest[number]
+							: never)
+						: never)
+					: never)[],
+			],
+		) => B2;
 	},
 ): (task: S) => Task<Awaited<MatchReturn<[B1, B2]>>>;
 // Standalone mappers carry their channel types on annotated handler parameters, so infer each
 // channel and each return from the cases object instead of trying to reverse-infer the source.
 function matchTaskValidation<E, A, const B1, const B2>(
-	cases: { passed: (value: A) => B1; failed: (errors: NonEmptyArr<E>) => B2; },
+	cases: { passed: (value: A) => B1; failed: (errors: readonly [E, ...E[]]) => B2; },
 ): (task: Task.Validation<E, A>) => Task<Awaited<MatchReturn<[B1, B2]>>>;
-function matchTaskValidation<E, A, B>(
-	cases: { passed: (value: A) => B; failed: (errors: NonEmptyArr<E>) => B; },
-): (task: Task.Validation<E, A>) => Task<Awaited<B>>;
+function matchTaskValidation<E, A, const B>(
+	cases: { passed: (value: A) => B; failed: (errors: readonly [E, ...E[]]) => B; },
+): (task: Task.Validation<E, A>) => Task<Awaited<MatchReturn<[B]>>>;
 function matchTaskValidation(cases: any): any {
 	return matchTaskValidationCases(cases);
 }
@@ -98,8 +70,34 @@ function matchTaskValidation(cases: any): any {
 function matchValueTaskValidation<S extends Task.Validation<unknown, unknown>, const B1, const B2>(
 	task: S,
 	cases: {
-		passed: (value: TaskValidationValueOf<S>) => B1;
-		failed: (errors: NonEmptyArr<TaskValidationErrOf<S>>) => B2;
+		passed: (
+			value: S extends infer InferredItem
+				? (InferredItem extends Task<infer PassedTaskPayload>
+					? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+						: never)
+					: never)
+				: never,
+		) => B1;
+		failed: (
+			errors: readonly [
+				(S extends infer InferredItem
+					? (InferredItem extends Task<infer FailedTaskPayload>
+						? (FailedTaskPayload extends
+							{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+							? FailedFirst | FailedRest[number]
+							: never)
+						: never)
+					: never),
+				...(S extends infer InferredItem
+					? (InferredItem extends Task<infer FailedTaskPayload>
+						? (FailedTaskPayload extends
+							{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+							? FailedFirst | FailedRest[number]
+							: never)
+						: never)
+					: never)[],
+			],
+		) => B2;
 	},
 ): Task<Awaited<MatchReturn<[B1, B2]>>>;
 function matchValueTaskValidation(task: Task.Validation<any, any>, cases: any): any {
@@ -133,10 +131,10 @@ export const TaskValidation = {
 		/**
 		 * Creates a failed Task.Validation from a non-empty array of errors.
 		 *
-		 * The parameter is `NonEmptyArr<E>`: narrow a plain error array with `Arr.is.nonEmpty`
+		 * The parameter is `readonly [E, ...E[]]`: narrow a plain error array with `Arr.is.nonEmpty`
 		 * before calling.
 		 *
-		 * @see {@link Task.Validation.make.failed} to fail with a single error.
+		 * @see {@link Task | Task.Validation.make.failed} to fail with a single error.
 		 *
 		 * @example
 		 * ```ts
@@ -222,7 +220,7 @@ export const TaskValidation = {
 		 * ```
 		 */
 		Result:
-			<E1, E2>(combineErrors: (errors: NonEmptyArr<E1>) => E2) =>
+			<E1, E2>(combineErrors: (errors: readonly [E1, ...E1[]]) => E2) =>
 			<A = unknown>(task: Task.Validation<E1, A>): Task.Result<E2, A> =>
 				Task.map(CoreValidation.to.Result<E1, E2>(combineErrors))(task),
 
@@ -256,7 +254,7 @@ export const TaskValidation = {
 	 */
 	tryCatch:
 		<const E, A>(
-			fn: (signal?: AbortSignal) => Awaitable<A>,
+			fn: (signal?: AbortSignal) => A | PromiseLike<A> | Deferred<A>,
 			options: { onError: (error: unknown) => E; },
 		): Task.Validation<E, Awaited<A>> =>
 		(signal) =>
@@ -271,8 +269,8 @@ export const TaskValidation = {
 	/**
 	 * Transforms the success value inside a Task.Validation.
 	 *
-	 * @see {@link Task.Validation.mapError} to transform accumulated errors.
-	 * @see {@link Task.Validation.apply} to combine multiple validations in parallel.
+	 * @see {@link Task | Task.Validation.mapError} to transform accumulated errors.
+	 * @see {@link Task | Task.Validation.apply} to combine multiple validations in parallel.
 	 *
 	 * @example
 	 * ```ts
@@ -284,11 +282,55 @@ export const TaskValidation = {
 	 */
 	map:
 		<A, B, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
-			transform: (value: A & TaskValidationValueOf<S>) => B,
+			transform: (
+				value:
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer PassedTaskPayload>
+							? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+								: never)
+							: never)
+						: never),
+			) => B,
 		) =>
-		<E = never>(task: S & Task.Validation<E, NoInfer<A & TaskValidationValueOf<S>>>): Task.Validation<E, B> =>
-			Task.map(CoreValidation.map<A & TaskValidationValueOf<S>, B>(transform))(
-				task as unknown as Task.Validation<E, A & TaskValidationValueOf<S>>,
+		<E = never>(
+			task:
+				& S
+				& Task.Validation<
+					E,
+					NoInfer<
+						& A
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer PassedTaskPayload>
+								? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+									: never)
+								: never)
+							: never)
+					>
+				>,
+		): Task.Validation<E, B> =>
+			Task.map(
+				CoreValidation.map<
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer PassedTaskPayload>
+							? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+								: never)
+							: never)
+						: never),
+					B
+				>(transform),
+			)(
+				task as unknown as Task.Validation<
+					E,
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer PassedTaskPayload>
+							? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+								: never)
+							: never)
+						: never)
+				>,
 			),
 
 	/**
@@ -296,7 +338,7 @@ export const TaskValidation = {
 	 * Task.Validation. Both Tasks run in parallel and errors from both sides
 	 * are accumulated.
 	 *
-	 * @see {@link Task.Validation.struct} to combine multiple validations into a record.
+	 * @see {@link Task | Task.Validation.struct} to combine multiple validations into a record.
 	 *
 	 * @example
 	 * ```ts
@@ -324,7 +366,7 @@ export const TaskValidation = {
 	 * annotated handler parameters. Handlers that return unrelated types widen to the union of
 	 * their returns, so a sync branch beside an async one needs no annotation.
 	 *
-	 * @see {@link Task.Validation.matchValue} to dispatch on a Task directly and return the union
+	 * @see {@link Task | Task.Validation.matchValue} to dispatch on a Task directly and return the union
 	 * of handler returns.
 	 *
 	 * @example
@@ -346,7 +388,7 @@ export const TaskValidation = {
 	 * Promise-returning handlers yield their resolved values.
 	 *
 	 * Dispatches on the value itself, which suits direct elimination outside pipelines
-	 * (render bodies, one-off branches); use {@link Task.Validation.match} inside `pipe`. The
+	 * (render bodies, one-off branches); use {@link Task | Task.Validation.match} inside `pipe`. The
 	 * returned Task stays lazy.
 	 *
 	 * @example
@@ -375,19 +417,36 @@ export const TaskValidation = {
 		<B>(fallback: () => B) =>
 		<S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
 			task: S,
-		): Task<Awaited<TaskValidationValueOf<S> | B>> =>
+		): Task<
+			Awaited<
+				(S extends infer InferredItem
+					? (InferredItem extends Task<infer PassedTaskPayload>
+						? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+							: never)
+						: never)
+					: never) | B
+			>
+		> =>
 		(signal) =>
 			Deferred.from.Promise(
-				Deferred.to.Promise((task as unknown as Task.Validation<unknown, TaskValidationValueOf<S>>)(signal)).then(
-					CoreValidation.getOrElse<B>(fallback),
-				),
+				Deferred.to.Promise(
+					(task as unknown as Task.Validation<
+						unknown,
+						(S extends infer InferredItem
+							? (InferredItem extends Task<infer PassedTaskPayload>
+								? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+									: never)
+								: never)
+							: never)
+					>)(signal),
+				).then(CoreValidation.getOrElse<B>(fallback)),
 			),
 
 	/**
 	 * Executes a side effect on the success value without changing the Task.Validation.
 	 * Useful for logging or debugging.
 	 *
-	 * @see {@link Task.Validation.tapError} to perform a side effect on accumulated errors.
+	 * @see {@link Task | Task.Validation.tapError} to perform a side effect on accumulated errors.
 	 *
 	 * @example
 	 * ```ts
@@ -399,13 +458,63 @@ export const TaskValidation = {
 	 */
 	tap:
 		<A, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
-			sideEffect: (value: A & TaskValidationValueOf<S>) => void,
+			sideEffect: (
+				value:
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer PassedTaskPayload>
+							? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+								: never)
+							: never)
+						: never),
+			) => void,
 		) =>
 		<E = never>(
-			task: S & Task.Validation<E, NoInfer<A & TaskValidationValueOf<S>>>,
-		): Task.Validation<E, A & TaskValidationValueOf<S>> =>
-			Task.map(CoreValidation.tap<A & TaskValidationValueOf<S>>(sideEffect))(
-				task as unknown as Task.Validation<E, A & TaskValidationValueOf<S>>,
+			task:
+				& S
+				& Task.Validation<
+					E,
+					NoInfer<
+						& A
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer PassedTaskPayload>
+								? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+									: never)
+								: never)
+							: never)
+					>
+				>,
+		): Task.Validation<
+			E,
+			& A
+			& (S extends infer InferredItem
+				? (InferredItem extends Task<infer PassedTaskPayload>
+					? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+						: never)
+					: never)
+				: never)
+		> =>
+			Task.map(
+				CoreValidation.tap<
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer PassedTaskPayload>
+							? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+								: never)
+							: never)
+						: never)
+				>(sideEffect),
+			)(
+				task as unknown as Task.Validation<
+					E,
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer PassedTaskPayload>
+							? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+								: never)
+							: never)
+						: never)
+				>,
 			),
 
 	/**
@@ -413,7 +522,7 @@ export const TaskValidation = {
 	 * The fallback receives the accumulated error list so callers can inspect which errors occurred.
 	 * The fallback can produce a different success type or resolve with a different error type.
 	 *
-	 * @see {@link Task.Validation.recoverUnless} to conditionally recover based on accumulated errors.
+	 * @see {@link Task | Task.Validation.recoverUnless} to conditionally recover based on accumulated errors.
 	 *
 	 * @example
 	 * ```ts
@@ -424,7 +533,7 @@ export const TaskValidation = {
 	 * ```
 	 */
 	recover:
-		<E1, B, E2 = never>(fallback: (errors: NonEmptyArr<E1>) => Task.Validation<E2, B>) =>
+		<E1, B, E2 = never>(fallback: (errors: readonly [E1, ...E1[]]) => Task.Validation<E2, B>) =>
 		<A = never>(task: Task.Validation<E1, A>): Task.Validation<E2, A | B> =>
 			Task.chain((validation: Validation<E1, A>) =>
 				CoreValidation.is.passed(validation) ? Task.make(validation as Validation<E2, A | B>) : fallback(validation.errors)
@@ -436,7 +545,7 @@ export const TaskValidation = {
 	 * @see {@link Predicate} to build reusable error tests from combinators.
 	 * The fallback receives the accumulated errors and can produce a different success type, widening the result to `Task.Validation<E1 | E2, A | B>`.
 	 *
-	 * @see {@link Task.Validation.recover} for unconditional error recovery.
+	 * @see {@link Task | Task.Validation.recover} for unconditional error recovery.
 	 *
 	 * @example
 	 * ```ts
@@ -451,29 +560,235 @@ export const TaskValidation = {
 	 */
 	recoverUnless:
 		<E1, B, E2 = never, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
-			isBlocked: Predicate<E1 & TaskValidationErrOf<S>>,
-			fallback: (errors: NonEmptyArr<E1 & TaskValidationErrOf<S>>) => Task.Validation<E2, B>,
+			isBlocked: Predicate<
+				& E1
+				& (S extends infer InferredItem
+					? (InferredItem extends Task<infer FailedTaskPayload>
+						? (FailedTaskPayload extends
+							{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+							? FailedFirst | FailedRest[number]
+							: never)
+						: never)
+					: never)
+			>,
+			fallback: (
+				errors: readonly [
+					& E1
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer FailedTaskPayload>
+							? (FailedTaskPayload extends
+								{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+								? FailedFirst | FailedRest[number]
+								: never)
+							: never)
+						: never),
+					...(
+						& E1
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer FailedTaskPayload>
+								? (FailedTaskPayload extends
+									{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+									? FailedFirst | FailedRest[number]
+									: never)
+								: never)
+							: never)
+					)[],
+				],
+			) => Task.Validation<E2, B>,
 		) =>
 		<Ex extends E1 = E1, A = never>(
-			task: S & Task.Validation<TaskValidationErrParam<S, E1, Ex>, TaskValidationValueParam<S, A>>,
-		): Task.Validation<TaskValidationErrFor<S, Ex> | E2, TaskValidationValueFor<S, A> | B> =>
-			Task.chain((validation: Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>) =>
+			task:
+				& S
+				& Task.Validation<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: NoInfer<
+							& E1
+							& (S extends infer InferredItem
+								? (InferredItem extends Task<infer FailedTaskPayload>
+									? (FailedTaskPayload extends
+										{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+										? FailedFirst | FailedRest[number]
+										: never)
+									: never)
+								: never)
+						>),
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: NoInfer<
+							(S extends infer InferredItem
+								? (InferredItem extends Task<infer PassedTaskPayload>
+									? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+										? PassedValue
+										: never)
+									: never)
+								: never)
+						>)
+				>,
+		): Task.Validation<
+			(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer FailedTaskPayload>
+						? (FailedTaskPayload extends
+							{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+							? FailedFirst | FailedRest[number]
+							: never)
+						: never)
+					: never)) | E2,
+			(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer PassedTaskPayload>
+						? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+							: never)
+						: never)
+					: never)) | B
+		> =>
+			Task.chain((
+				validation: Validation<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer FailedTaskPayload>
+								? (FailedTaskPayload extends
+									{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+									? FailedFirst | FailedRest[number]
+									: never)
+								: never)
+							: never)),
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer PassedTaskPayload>
+								? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+									: never)
+								: never)
+							: never))
+				>,
+			) =>
 				CoreValidation.is.passed(validation)
-					? Task.make(validation as Validation<TaskValidationErrFor<S, Ex> | E2, TaskValidationValueFor<S, A> | B>)
+					? Task.make(
+						validation as Validation<
+							(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer FailedTaskPayload>
+										? (FailedTaskPayload extends
+											{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+											? FailedFirst | FailedRest[number]
+											: never)
+										: never)
+									: never)) | E2,
+							(([Task.Validation<unknown, unknown>] extends [S] ? true
+								: false) extends true ? A
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer PassedTaskPayload>
+										? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+											? PassedValue
+											: never)
+										: never)
+									: never)) | B
+						>,
+					)
 					: CoreValidation.is.failed(validation)
-							&& !validation.errors.some(isBlocked as (error: TaskValidationErrFor<S, Ex>) => boolean)
-					? fallback(validation.errors as unknown as NonEmptyArr<E1 & TaskValidationErrOf<S>>)
+							&& !validation.errors.some(
+								isBlocked as (
+									error: ([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+										: (S extends infer InferredItem
+											? (InferredItem extends Task<infer FailedTaskPayload>
+												? (FailedTaskPayload extends
+													{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+													? FailedFirst | FailedRest[number]
+													: never)
+												: never)
+											: never),
+								) => boolean,
+							)
+					? fallback(
+						validation.errors as unknown as readonly [
+							& E1
+							& (S extends infer InferredItem
+								? (InferredItem extends Task<infer FailedTaskPayload>
+									? (FailedTaskPayload extends
+										{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+										? FailedFirst | FailedRest[number]
+										: never)
+									: never)
+								: never),
+							...(
+								& E1
+								& (S extends infer InferredItem
+									? (InferredItem extends Task<infer FailedTaskPayload>
+										? (FailedTaskPayload extends
+											{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+											? FailedFirst | FailedRest[number]
+											: never)
+										: never)
+									: never)
+							)[],
+						],
+					)
 					: Task.make(
-						validation as unknown as Validation<TaskValidationErrFor<S, Ex> | E2, TaskValidationValueFor<S, A> | B>,
+						validation as unknown as Validation<
+							(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer FailedTaskPayload>
+										? (FailedTaskPayload extends
+											{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+											? FailedFirst | FailedRest[number]
+											: never)
+										: never)
+									: never)) | E2,
+							(([Task.Validation<unknown, unknown>] extends [S] ? true
+								: false) extends true ? A
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer PassedTaskPayload>
+										? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+											? PassedValue
+											: never)
+										: never)
+									: never)) | B
+						>,
 					)
 			)(
-				task as unknown as Task<Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>>,
-			) as unknown as Task.Validation<TaskValidationErrFor<S, Ex> | E2, TaskValidationValueFor<S, A> | B>,
+				task as unknown as Task<
+					Validation<
+						(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer FailedTaskPayload>
+									? (FailedTaskPayload extends
+										{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+										? FailedFirst | FailedRest[number]
+										: never)
+									: never)
+								: never)),
+						(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer PassedTaskPayload>
+									? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+										? PassedValue
+										: never)
+									: never)
+								: never))
+					>
+				>,
+			) as unknown as Task.Validation<
+				(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+					: (S extends infer InferredItem
+						? (InferredItem extends Task<infer FailedTaskPayload>
+							? (FailedTaskPayload extends
+								{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+								? FailedFirst | FailedRest[number]
+								: never)
+							: never)
+						: never)) | E2,
+				(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+					: (S extends infer InferredItem
+						? (InferredItem extends Task<infer PassedTaskPayload>
+							? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+								: never)
+							: never)
+						: never)) | B
+			>,
 
 	/**
 	 * Transforms all accumulated errors inside a Task.Validation.
 	 *
-	 * @see {@link Task.Validation.map} to transform the success value.
+	 * @see {@link Task | Task.Validation.map} to transform the success value.
 	 *
 	 * @example
 	 * ```ts
@@ -485,22 +800,135 @@ export const TaskValidation = {
 	 */
 	mapError:
 		<E, F, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
-			transform: (error: E & TaskValidationErrOf<S>) => F,
+			transform: (
+				error:
+					& E
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer FailedTaskPayload>
+							? (FailedTaskPayload extends
+								{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+								? FailedFirst | FailedRest[number]
+								: never)
+							: never)
+						: never),
+			) => F,
 		) =>
 		<Ex extends E = E, A = never>(
-			task: S & Task.Validation<TaskValidationErrParam<S, E, Ex>, TaskValidationValueParam<S, A>>,
-		): Task.Validation<F, TaskValidationValueFor<S, A>> =>
+			task:
+				& S
+				& Task.Validation<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: NoInfer<
+							& E
+							& (S extends infer InferredItem
+								? (InferredItem extends Task<infer FailedTaskPayload>
+									? (FailedTaskPayload extends
+										{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+										? FailedFirst | FailedRest[number]
+										: never)
+									: never)
+								: never)
+						>),
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: NoInfer<
+							(S extends infer InferredItem
+								? (InferredItem extends Task<infer PassedTaskPayload>
+									? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+										? PassedValue
+										: never)
+									: never)
+								: never)
+						>)
+				>,
+		): Task.Validation<
+			F,
+			(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer PassedTaskPayload>
+						? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+							: never)
+						: never)
+					: never))
+		> =>
 			Task.map<
-				Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>,
-				Validation<F, TaskValidationValueFor<S, A>>
-			>(CoreValidation.mapError<TaskValidationErrFor<S, Ex>, F>(transform as (error: TaskValidationErrFor<S, Ex>) => F))(
-				task as unknown as Task.Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>,
+				Validation<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer FailedTaskPayload>
+								? (FailedTaskPayload extends
+									{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+									? FailedFirst | FailedRest[number]
+									: never)
+								: never)
+							: never)),
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer PassedTaskPayload>
+								? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+									: never)
+								: never)
+							: never))
+				>,
+				Validation<
+					F,
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer PassedTaskPayload>
+								? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+									: never)
+								: never)
+							: never))
+				>
+			>(
+				CoreValidation.mapError<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer FailedTaskPayload>
+								? (FailedTaskPayload extends
+									{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+									? FailedFirst | FailedRest[number]
+									: never)
+								: never)
+							: never)),
+					F
+				>(
+					transform as (
+						error: ([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer FailedTaskPayload>
+									? (FailedTaskPayload extends
+										{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+										? FailedFirst | FailedRest[number]
+										: never)
+									: never)
+								: never),
+					) => F,
+				),
+			)(
+				task as unknown as Task.Validation<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer FailedTaskPayload>
+								? (FailedTaskPayload extends
+									{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+									? FailedFirst | FailedRest[number]
+									: never)
+								: never)
+							: never)),
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer PassedTaskPayload>
+								? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+									: never)
+								: never)
+							: never))
+				>,
 			),
 
 	/**
 	 * Executes a side effect on the accumulated errors without changing the Task.Validation.
 	 *
-	 * @see {@link Task.Validation.tap} to perform a side effect on the success value.
+	 * @see {@link Task | Task.Validation.tap} to perform a side effect on the success value.
 	 *
 	 * @example
 	 * ```ts
@@ -512,16 +940,131 @@ export const TaskValidation = {
 	 */
 	tapError:
 		<E, S extends Task.Validation<unknown, unknown> = Task.Validation<unknown, unknown>>(
-			sideEffect: (errors: NonEmptyArr<E & TaskValidationErrOf<S>>) => void,
+			sideEffect: (
+				errors: readonly [
+					& E
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer FailedTaskPayload>
+							? (FailedTaskPayload extends
+								{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+								? FailedFirst | FailedRest[number]
+								: never)
+							: never)
+						: never),
+					...(
+						& E
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer FailedTaskPayload>
+								? (FailedTaskPayload extends
+									{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+									? FailedFirst | FailedRest[number]
+									: never)
+								: never)
+							: never)
+					)[],
+				],
+			) => void,
 		) =>
 		<Ex extends E = E, A = never>(
-			task: S & Task.Validation<TaskValidationErrParam<S, E, Ex>, TaskValidationValueParam<S, A>>,
-		): Task.Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>> =>
+			task:
+				& S
+				& Task.Validation<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: NoInfer<
+							& E
+							& (S extends infer InferredItem
+								? (InferredItem extends Task<infer FailedTaskPayload>
+									? (FailedTaskPayload extends
+										{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+										? FailedFirst | FailedRest[number]
+										: never)
+									: never)
+								: never)
+						>),
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: NoInfer<
+							(S extends infer InferredItem
+								? (InferredItem extends Task<infer PassedTaskPayload>
+									? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+										? PassedValue
+										: never)
+									: never)
+								: never)
+						>)
+				>,
+		): Task.Validation<
+			(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer FailedTaskPayload>
+						? (FailedTaskPayload extends
+							{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+							? FailedFirst | FailedRest[number]
+							: never)
+						: never)
+					: never)),
+			(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer PassedTaskPayload>
+						? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+							: never)
+						: never)
+					: never))
+		> =>
 			Task.map(
-				CoreValidation.tapError<TaskValidationErrFor<S, Ex>>(
-					sideEffect as (errors: NonEmptyArr<TaskValidationErrFor<S, Ex>>) => void,
+				CoreValidation.tapError<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer FailedTaskPayload>
+								? (FailedTaskPayload extends
+									{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+									? FailedFirst | FailedRest[number]
+									: never)
+								: never)
+							: never))
+				>(
+					sideEffect as (
+						errors: readonly [
+							(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer FailedTaskPayload>
+										? (FailedTaskPayload extends
+											{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+											? FailedFirst | FailedRest[number]
+											: never)
+										: never)
+									: never)),
+							...(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer FailedTaskPayload>
+										? (FailedTaskPayload extends
+											{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+											? FailedFirst | FailedRest[number]
+											: never)
+										: never)
+									: never))[],
+						],
+					) => void,
 				),
-			)(task as unknown as Task.Validation<TaskValidationErrFor<S, Ex>, TaskValidationValueFor<S, A>>),
+			)(
+				task as unknown as Task.Validation<
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer FailedTaskPayload>
+								? (FailedTaskPayload extends
+									{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+									? FailedFirst | FailedRest[number]
+									: never)
+								: never)
+							: never)),
+					(([Task.Validation<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer PassedTaskPayload>
+								? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; } ? PassedValue
+									: never)
+								: never)
+							: never))
+				>,
+			),
 
 	/**
 	 * Combines a record of Task.Validations into a single Task.Validation of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
@@ -537,14 +1080,88 @@ export const TaskValidation = {
 	 * }); // Task.Validation({ name: "Alice", age: 30 })
 	 * ```
 	 */
-	struct:
-		<T extends object = {}>(
-			fields: T & { readonly [K in FieldKeys<T>]?: Task.Validation<unknown, unknown> | undefined; },
-		): Task.Validation<TaskValidationErrOf<TaskValidationFieldsOf<T>>, TaskValidationStructOutput<T>> =>
-		(signal) =>
+	struct: <T extends object = {}>(
+		fields:
+			& T
+			& { readonly [K in (T extends unknown ? keyof T : never)]?: Task.Validation<unknown, unknown> | undefined; },
+	): Task.Validation<
+		((T extends object ? T[keyof T] : never) extends infer InferredItem
+			? (InferredItem extends Task<infer FailedTaskPayload>
+				? (FailedTaskPayload extends
+					{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+					? FailedFirst | FailedRest[number]
+					: never)
+				: never)
+			: never),
+		(T extends unknown ? {
+				[
+					StructKey in keyof (
+						& {
+							[K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K]:
+								(T[K] extends infer InferredItem
+									? (InferredItem extends Task<infer PassedTaskPayload>
+										? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+											? PassedValue
+											: never)
+										: never)
+									: never);
+						}
+						& {
+							[
+								K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K
+								: never
+							]?:
+								(NonNullable<T[K]> extends infer InferredItem
+									? (InferredItem extends Task<infer PassedTaskPayload>
+										? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+											? PassedValue
+											: never)
+										: never)
+									: never);
+						}
+					)
+				]: (
+					& {
+						[
+							K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+						]:
+							(T[K] extends infer InferredItem
+								? (InferredItem extends Task<infer PassedTaskPayload>
+									? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+										? PassedValue
+										: never)
+									: never)
+								: never);
+					}
+					& {
+						[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?:
+							(NonNullable<T[K]> extends infer InferredItem
+								? (InferredItem extends Task<infer PassedTaskPayload>
+									? (PassedTaskPayload extends { readonly kind: "Passed"; } & { readonly value: infer PassedValue; }
+										? PassedValue : never)
+									: never)
+								: never);
+					}
+				)[StructKey];
+			}
+			: never)
+	> => {
+		type StructReturn = ReturnType<typeof TaskValidation.struct<T>>;
+		type StructResult = StructReturn extends Task<infer Resolved> ? Resolved : never;
+		type Out = StructResult extends infer U
+			? U extends { readonly kind: "Passed"; readonly value: infer ValuePayload; } ? ValuePayload : never
+			: never;
+		return (signal) =>
 			Deferred.from.Promise((() => {
-				type E = TaskValidationErrOf<TaskValidationFieldsOf<T>>;
-				type R = TaskValidationStructOutput<T>;
+				type E = (T extends object ? T[keyof T] : never) extends infer InferredItem
+					? (InferredItem extends Task<infer FailedTaskPayload>
+						? (FailedTaskPayload extends
+							{ readonly kind: "Failed"; } & { readonly errors: readonly [infer FailedFirst, ...infer FailedRest]; }
+							? FailedFirst | FailedRest[number]
+							: never)
+						: never)
+					: never;
+				type R = Out;
 				const keys = Reflect.ownKeys(fields).filter((key) => (fields as Record<PropertyKey, unknown>)[key] !== undefined);
 				const len = keys.length;
 				const promises = new Array<Promise<Validation<unknown, unknown>>>(len);
@@ -568,7 +1185,8 @@ export const TaskValidation = {
 						? CoreValidation.make.failedAll(errors)
 						: CoreValidation.make.passed(record)) as Validation<E, R>;
 				});
-			})()),
+			})());
+	},
 
 	/**
 	 * Executes a `Task.Validation` with an optional signal, returning `Deferred<Validation<E, A>>`.

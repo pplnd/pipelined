@@ -20,6 +20,7 @@ const hookSources = [
 	"useMachine.ts",
 	"useActor.ts",
 	"useResource.ts",
+	"useDepsRevision.ts",
 ];
 
 test("compiler-compat: every hook compiles under the Babel React Compiler without bail-outs", () => {

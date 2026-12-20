@@ -1,4 +1,3 @@
-import type { WithKind } from "../internal/InternalTypes";
 import { Deferred } from "./Deferred.ts";
 import { Result } from "./Result.ts";
 import { type Task } from "./Task.ts";
@@ -31,7 +30,7 @@ declare const _resourceBrand: unique symbol;
  * // conn.close() runs after queryUser succeeds or returns an error
  * ```
  */
-export type Resource<E, A> = WithKind<"Resource"> & {
+export type Resource<E, A> = { readonly kind: "Resource"; } & {
 	readonly [_resourceBrand]: { readonly _error: () => E; readonly _value: () => A; };
 };
 
@@ -55,33 +54,6 @@ const toInternal = <E, A>(resource: Resource<E, A>): InternalResource<E, A> =>
 const makeInternalResource = <E, A>(
 	allocate: (scope: AllocationScope, signal?: AbortSignal) => Promise<Result<E, A>>,
 ): Resource<E, A> => ({ kind: "Resource", [_allocate]: allocate }) as unknown as Resource<E, A>;
-
-type ResourceErrorOf<X> = X extends Resource<infer E, unknown> ? E : never;
-type ResourceValueOf<X> = X extends Resource<unknown, infer A> ? A : never;
-type InferError<R> = R extends readonly unknown[] ? ResourceErrorOf<R[number]>
-	: R extends object ? ResourceErrorOf<R[keyof R & (string | number)]>
-	: never;
-type InferValue<R> = R extends readonly unknown[] ? { readonly [K in keyof R]: ResourceValueOf<R[K]>; }
-	: { readonly [K in keyof R as K extends symbol ? never : K]: ResourceValueOf<R[K]>; };
-
-// Optionality is what separates an absent key from an explicitly supplied `undefined`. A
-// conditional group normalizes its unselected keys to *optional* `undefined` properties, which
-// never exist at runtime; `{ key: undefined }` declares a *required* property that does, and
-// `Object.keys` would hand it to the allocator.
-type IsAny<T> = 0 extends 1 & T ? true : false;
-type IsOptionalKey<R, K extends keyof R> = {} extends Pick<R, K> ? true : false;
-type ValidMember<R, K extends keyof R> = IsAny<R[K]> extends true ? true : IsOptionalKey<R, K> extends true
-	// An optional member must be an absent marker only — a resource that may also be `undefined`
-	// could be present as `undefined` and would be executed as an allocator.
-	? ([Exclude<R[K], undefined>] extends [never] ? true : false)
-// A required member must be a resource, never an explicitly supplied `undefined`.
-: (R[K] extends Resource<unknown, unknown> ? true : false);
-type ValidResources<R> = IsAny<R> extends true ? R
-	: R extends unknown
-		? R extends readonly unknown[] ? (R[number] extends Resource<unknown, unknown> ? R : never)
-		: R extends object ? ({ [K in keyof R]-?: ValidMember<R, K>; }[keyof R] extends true ? R : never)
-		: never
-	: never;
 
 const makeResource = <E = never, A = never>(
 	acquire: Task.Result<E, A>,
@@ -119,6 +91,14 @@ const toInternalScope = (scope: Resource.Scope): InternalScope => scope as unkno
 const disposeScope = (state: ScopeState, options?: { readonly signal?: AbortSignal; }): Deferred<void> =>
 	Deferred.from.Promise(state.close(options?.signal));
 
+// A release callback that throws must not stall the scope: the remaining finalizers still run
+// and the thrown value surfaces as an uncaught exception from a microtask.
+const rethrowAsync = (error: unknown): void => {
+	queueMicrotask(() => {
+		throw error;
+	});
+};
+
 const makeScope = (): Resource.Scope => {
 	const finalizers: Finalizer[] = [];
 	let closed = false;
@@ -146,12 +126,18 @@ const makeScope = (): Resource.Scope => {
 		}
 		processing = true;
 		const next = queue.shift() as (typeof queue)[number];
-		const running = next.run();
-		void running.then(() => {
+		const settle = (): void => {
 			processing = false;
 			next.resolve();
 			next.markDone();
 			startNext();
+		};
+		// Every step `run` is an async function, so a synchronous throw from a release callback
+		// arrives here as a rejection. Settle the step and keep the queue draining, then surface
+		// the failure as an uncaught exception from a microtask.
+		void next.run().then(() => settle(), (error: unknown) => {
+			settle();
+			rethrowAsync(error);
 		});
 	};
 
@@ -195,7 +181,13 @@ const makeScope = (): Resource.Scope => {
 				void enqueue(async () => {
 					while (finalizers.length > 0) {
 						const finalizer = finalizers.pop() as Finalizer;
-						await Deferred.to.Promise(finalizer(signal));
+						try {
+							await Deferred.to.Promise(finalizer(signal));
+						} catch (error) {
+							// Every remaining finalizer still runs; the throw is surfaced from a
+							// microtask so it never stalls the drain or rejects `dispose`.
+							rethrowAsync(error);
+						}
 					}
 				});
 				await waitTail();
@@ -254,7 +246,8 @@ const acquireResource = <E, A>(
 ): Deferred<Result<E, A>> => {
 	const state = toInternalScope(scope)[_scopeState];
 	// Acquisitions into one scope serialize FIFO: concurrent allocations would make "reverse
-	// acquisition order" ill-defined, so LIFO is a guarantee rather than a convention.
+	// acquisition order" ill-defined, so LIFO is a guarantee rather than a convention. The
+	// queued body never rejects, so a failing acquisition never blocks later ones.
 	const run: Promise<Result<E, A>> = state.queue.then(async () => {
 		const checkpoint = state.mark();
 		const acquired = await toInternal(resource)[_allocate](state, options?.signal);
@@ -309,16 +302,56 @@ const combine = <E1, A, E2, B>(
 		return Result.make.ok([acquiredA.value, acquiredB.value] as const);
 	});
 
-const all = <const R>(resources: R & ValidResources<R>): Resource<InferError<R>, InferValue<R>> =>
-	makeInternalResource<InferError<R>, InferValue<R>>(async (scope, signal) => {
+const all = <const R>(
+	resources:
+		& R
+		& ((0 extends 1 & R ? true : false) extends true ? R
+			: R extends unknown ? R extends readonly unknown[] ? (R[number] extends Resource<unknown, unknown> ? R : never)
+				: R extends object ? ({
+						[MemberKey in keyof R]-?: (0 extends 1 & R[MemberKey] ? true : false) extends true ? true
+							: ({} extends Pick<R, MemberKey> ? true
+								: false) extends true ? ([Exclude<R[MemberKey], undefined>] extends [never] ? true
+									: false)
+							: (R[MemberKey] extends Resource<unknown, unknown> ? true : false);
+					}[keyof R] extends true ? R : never)
+				: never
+			: never),
+): Resource<
+	(R extends readonly unknown[]
+		? (R[number] extends infer ResourceItem
+			? ResourceItem extends Resource<infer ResourceErrorPayload, unknown> ? ResourceErrorPayload : never
+			: never)
+		: R extends object
+			? (R[keyof R & (string | number)] extends infer ResourceItem
+				? ResourceItem extends Resource<infer ResourceErrorPayload, unknown> ? ResourceErrorPayload : never
+				: never)
+		: never),
+	(R extends readonly unknown[]
+		? {
+			readonly [ValueKey in keyof R]:
+				(R[ValueKey] extends infer ResourceItem
+					? ResourceItem extends Resource<unknown, infer ResourceValuePayload> ? ResourceValuePayload : never
+					: never);
+		}
+		: {
+			readonly [ValueKey in keyof R as ValueKey extends symbol ? never : ValueKey]:
+				(R[ValueKey] extends infer ResourceItem
+					? ResourceItem extends Resource<unknown, infer ResourceValuePayload> ? ResourceValuePayload : never
+					: never);
+		})
+> => {
+	type AllResource = ReturnType<typeof all<R>>;
+	type AllError = AllResource extends Resource<infer Err, unknown> ? Err : never;
+	type AllValue = AllResource extends Resource<unknown, infer Val> ? Val : never;
+	return makeInternalResource<AllError, AllValue>(async (scope, signal) => {
 		if (Array.isArray(resources)) {
 			const results = new Array<unknown>(resources.length);
 			for (let i = 0; i < resources.length; i++) {
 				const acquired = await toInternal(resources[i] as Resource<unknown, unknown>)[_allocate](scope, signal);
-				if (Result.is.err(acquired)) { return acquired as Result<InferError<R>, InferValue<R>>; }
+				if (Result.is.err(acquired)) { return acquired as Result<AllError, AllValue>; }
 				results[i] = acquired.value;
 			}
-			return Result.make.ok(results) as unknown as Result<InferError<R>, InferValue<R>>;
+			return Result.make.ok(results) as unknown as Result<AllError, AllValue>;
 		}
 
 		const record = resources as Readonly<Record<string, Resource<unknown, unknown>>>;
@@ -327,11 +360,12 @@ const all = <const R>(resources: R & ValidResources<R>): Resource<InferError<R>,
 		for (let i = 0; i < keys.length; i++) {
 			const key = keys[i];
 			const acquired = await toInternal(record[key])[_allocate](scope, signal);
-			if (Result.is.err(acquired)) { return acquired as Result<InferError<R>, InferValue<R>>; }
+			if (Result.is.err(acquired)) { return acquired as Result<AllError, AllValue>; }
 			results[key] = acquired.value;
 		}
-		return Result.make.ok(results) as Result<InferError<R>, InferValue<R>>;
+		return Result.make.ok(results) as Result<AllError, AllValue>;
 	});
+};
 
 export namespace Resource {
 	/**
@@ -360,7 +394,7 @@ export namespace Resource {
 	 * // everything acquired into the scope is released LIFO at block exit
 	 * ```
 	 */
-	export type Scope = WithKind<"ResourceScope"> & {
+	export type Scope = { readonly kind: "ResourceScope"; } & {
 		/**
 		 * Releases all acquired resources in reverse (LIFO) acquisition order. Idempotent —
 		 * each finalizer runs exactly once, like `Deferred` settles once. Concurrent calls share
@@ -369,6 +403,12 @@ export namespace Resource {
 		 * Disposal waits for every acquisition already admitted to the scope, including its
 		 * rollback, so a parent outlives the children that depend on it. An acquisition that never
 		 * settles delays disposal indefinitely — there is no timeout and no forced release.
+		 *
+		 * Release callbacks must not throw. A release callback that throws synchronously does not
+		 * stall the scope: every remaining finalizer still runs in LIFO order, the scope ends
+		 * closed and drained, and the thrown value is rethrown from a microtask so it surfaces as
+		 * an uncaught exception. `dispose` still resolves void. A release deferred that rejects
+		 * cannot be observed and leaves the returned deferred pending.
 		 */
 		readonly dispose: (options?: { readonly signal?: AbortSignal; }) => Deferred<void>;
 		/**
@@ -383,6 +423,11 @@ export namespace Resource {
 export const Resource = {
 	/**
 	 * Creates a Resource from an acquire operation that may fail and a release finalizer.
+	 *
+	 * Release callbacks must not throw. A release callback that throws synchronously does not
+	 * stall the scope: every remaining finalizer still runs in LIFO order and the thrown value is
+	 * rethrown from a microtask, surfacing as an uncaught exception. A release deferred that
+	 * rejects cannot be observed and leaves the caller pending.
 	 *
 	 * Convert an infallible acquisition with `Task.Result.from.Task` before passing it here.
 	 * @example
@@ -400,7 +445,12 @@ export const Resource = {
 	 *
 	 * Successfully acquired resources are released in reverse order when acquisition or work
 	 * returns an error. If acquisition returns an error, work and its release are skipped.
-	 * Release tasks and callbacks must not throw or reject.
+	 * `run` must not throw: a synchronous throw skips release and leaves the caller unsettled.
+	 * Release tasks and callbacks must not throw or reject. A release callback that throws
+	 * synchronously does not stall the scope: the remaining finalizers still run in LIFO order
+	 * and the thrown value is rethrown from a microtask, surfacing as an uncaught exception. A
+	 * work or release task whose deferred rejects cannot be observed and leaves the caller
+	 * pending.
 	 *
 	 * The `run` callback's parameter is inferred from the resource's acquired value type.
 	 *
@@ -417,7 +467,12 @@ export const Resource = {
 	/**
 	 * Transforms the value of an acquired resource while retaining guaranteed cleanup of the original asset.
 	 *
-	 * The transform must not throw.
+	 * `transform` must not throw. A synchronous throw from `transform` rejects the containing
+	 * promise, so the scope never reaches its releases. Release callbacks must not throw: a
+	 * release callback that throws synchronously does not stall the scope — every remaining
+	 * finalizer still runs in LIFO order and the thrown value is rethrown from a microtask,
+	 * surfacing as an uncaught exception. A release deferred that rejects cannot be observed and
+	 * leaves the caller pending.
 	 *
 	 * @see {@link Resource.chain} for sequencing dependent resource acquisitions.
 	 * @example
@@ -525,6 +580,14 @@ export const Resource = {
 	 * Acquires the resource into the scope. Settles with the resource's own acquisition
 	 * result — the same error channel, no new variants. The release finalizer is registered
 	 * on success and runs at scope disposal in reverse (LIFO) acquisition order.
+	 *
+	 * Release callbacks must not throw. A release callback that throws synchronously does not
+	 * stall the scope or its queue: every remaining finalizer still runs in LIFO order — during
+	 * disposal, composite rollback, or a late registration after disposal began — and the thrown
+	 * value is rethrown from a microtask so it surfaces as an uncaught exception. The
+	 * acquisition settles with its own result, including when a composite acquisition fails and
+	 * its rollback hits a throwing release. A release deferred that rejects cannot be observed
+	 * and leaves the caller pending.
 	 *
 	 * Acquisitions into one scope serialize FIFO, so LIFO order is a guarantee. If the scope is
 	 * disposed while an acquisition is still in flight, disposal waits for that acquisition to

@@ -7,7 +7,8 @@ import { useCallback, useRef, useSyncExternalStore } from "react";
  *
  * Subscription only: the hook never aborts the actor, and cleanup is the unsubscribe alone.
  * `send` is a stable pass-through to `actor.send` — the same `{ kind, value }` message shape
- * as {@link useMachine}.
+ * as {@link useMachine}. A callback that throws propagates its exception to the caller of
+ * `send` while the actor stays running and consistent for later events.
  *
  * Without a selector, the component re-renders on every transition. With a selector, the
  * component re-renders only when the projected value changes (reference by default, custom
@@ -95,7 +96,8 @@ export namespace useActor {
 		readonly state: S;
 		/**
 		 * Stable pass-through to `actor.send` — dispatching to a shared actor is a message, not
-		 * ownership. The actor outlives the component and is never aborted here.
+		 * ownership. The actor outlives the component and is never aborted here. A callback that
+		 * throws propagates its exception to the caller.
 		 */
 		readonly send: (event: MachineType.EventMessage<Events>) => States;
 	};

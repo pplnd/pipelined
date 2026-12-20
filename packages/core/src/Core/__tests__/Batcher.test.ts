@@ -861,3 +861,79 @@ test("AbortSignal: handles abort with undefined reason", async () => {
 
 	expect(res).toStrictEqual(Batcher.Outcome.make.err({ kind: "Aborted", reason: undefined }));
 });
+
+test("flush: a synchronous loadBatch throw propagates out of flush and leaves the batcher usable", async () => {
+	let shouldThrow = true;
+	let batchSignal: AbortSignal | undefined;
+	const thrown = new Error("loader threw");
+	const batcher = Batcher.make((keys: readonly string[]) => (signal?: AbortSignal) => {
+		batchSignal = signal;
+		if (shouldThrow) {
+			throw thrown;
+		}
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(new Map(keys.map((k) => [k, `v_${k}`])))));
+	});
+	void batcher.load("a");
+
+	expect(() => batcher.flush()).toThrow(thrown);
+	expect(batchSignal?.aborted).toBe(true);
+
+	shouldThrow = false;
+	const next = batcher.load("b");
+
+	await expect(Deferred.to.Promise(batcher.flush())).resolves.toBeUndefined();
+	await expect(next).resolves.toStrictEqual(Batcher.Outcome.make.ok("v_b"));
+
+	const factoryThrown = new Error("factory threw");
+	const factoryBatcher = Batcher.make((_keys: readonly string[]): Task.Result<never, ReadonlyMap<string, string>> => {
+		throw factoryThrown;
+	});
+	void factoryBatcher.load("a");
+
+	expect(() => factoryBatcher.flush()).toThrow(factoryThrown);
+});
+
+test("flush: callers queued in a synchronously throwing chunk stay unsettled", async () => {
+	const thrown = new Error("loader threw");
+	const batcher = Batcher.make((_keys: readonly string[]) => () => {
+		throw thrown;
+	});
+	const first = batcher.load("a");
+	const second = batcher.load("b");
+	let settled = 0;
+	void Deferred.to.Promise(first).then(() => {
+		settled++;
+	});
+	void Deferred.to.Promise(second).then(() => {
+		settled++;
+	});
+
+	expect(() => batcher.flush()).toThrow(thrown);
+
+	await new Promise((resolve) => setTimeout(resolve, 10));
+
+	expect(settled).toBe(0);
+});
+
+test("flush: a synchronous loadBatch throw emits no unhandled rejection", async () => {
+	const thrown = new Error("loader threw");
+	const batcher = Batcher.make((_keys: readonly string[]) => () => {
+		throw thrown;
+	});
+	const ignored: unknown[] = [];
+	const onUnhandled = (reason: unknown) => {
+		ignored.push(reason);
+	};
+	process.on("unhandledRejection", onUnhandled);
+	try {
+		void batcher.load("a");
+
+		expect(() => batcher.flush()).toThrow(thrown);
+
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	} finally {
+		process.off("unhandledRejection", onUnhandled);
+	}
+
+	expect(ignored).toStrictEqual([]);
+});

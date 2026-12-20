@@ -1,5 +1,3 @@
-import { type WithKind } from "../internal/InternalTypes.ts";
-
 /**
  * Describes an operation that stopped because its caller cancelled it.
  *
@@ -21,7 +19,7 @@ import { type WithKind } from "../internal/InternalTypes.ts";
  * }
  * ```
  */
-export type Aborted = WithKind<"Aborted"> & {
+export type Aborted = { readonly kind: "Aborted"; } & {
 	/** The value passed to `AbortSignal.abort(reason)`, or `undefined` when no reason was supplied. */
 	readonly reason: unknown;
 };

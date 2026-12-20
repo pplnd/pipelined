@@ -48,7 +48,7 @@ export function startup(argv: readonly string[]): Startup {
 		return { kind: "help" };
 	}
 	if (values.http !== undefined && values.workspace !== undefined) {
-		throw new CliError("Use --workspace for the local stdio server.");
+		throw new CliError("--http and --workspace are mutually exclusive; the HTTP transport serves the catalog only.");
 	}
 	if (values["http-hostname"] !== undefined && values.http === undefined) {
 		throw new CliError("Use --http-hostname with --http.");

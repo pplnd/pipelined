@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { KindErrorOf, KindValueOf, MatchReturn, WithError, WithKind, WithValue } from "../internal/InternalTypes";
+import type { MatchReturn } from "../internal/InternalTypes";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import type { Op } from "./Op.ts";
 import type { Predicate } from "./Predicate.ts";
@@ -35,13 +35,13 @@ export type RemoteData<E, A> = RemoteData.NotAsked | RemoteData.Loading | Remote
 
 export namespace RemoteData {
 	/** No load has been started. */
-	export type NotAsked = WithKind<"NotAsked">;
+	export type NotAsked = { readonly kind: "NotAsked"; };
 	/** A load is in flight. */
-	export type Loading = WithKind<"Loading">;
+	export type Loading = { readonly kind: "Loading"; };
 	/** The last load failed with this error. */
-	export type Failure<E> = WithKind<"Failure"> & WithError<E>;
+	export type Failure<E> = { readonly kind: "Failure"; } & { readonly error: E; };
 	/** The last load succeeded with this value. */
-	export type Success<A> = WithKind<"Success"> & WithValue<A>;
+	export type Success<A> = { readonly kind: "Success"; } & { readonly value: A; };
 }
 
 // =============================================================================
@@ -73,26 +73,6 @@ const isFailure = <E, A>(remoteData: RemoteData<E, A>): remoteData is RemoteData
 	remoteData.kind === "Failure";
 const isSuccess = <E, A>(remoteData: RemoteData<E, A>): remoteData is RemoteData.Success<A> =>
 	remoteData.kind === "Success";
-
-type FieldKeys<T> = T extends unknown ? keyof T : never;
-type StructErrorOf<T> = KindErrorOf<T, "Failure">;
-type StructValueOf<T> = KindValueOf<T, "Success">;
-type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
-type StructOutput<T> = T extends unknown
-	? StructSimplify<
-		& {
-			[
-				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
-			]: StructValueOf<T[K]>;
-		}
-		& {
-			[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?: StructValueOf<
-				NonNullable<T[K]>
-			>;
-		}
-	>
-	: never;
-type StructSimplify<T> = { [K in keyof T]: T[K]; };
 
 // =============================================================================
 // Public Export
@@ -127,10 +107,19 @@ function matchRemoteData<S extends RemoteData<unknown, unknown>, const B1, const
 	cases: {
 		notAsked: () => B1;
 		loading: () => B2;
-		failure: (error: StructErrorOf<S>) => B3;
-		success: (value: StructValueOf<S>) => B4;
+		failure: (
+			error: S extends { readonly kind: "Failure"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never,
+		) => B3;
+		success: (
+			value: S extends { readonly kind: "Success"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+		) => B4;
 	},
 ): (remoteData: S) => MatchReturn<[B1, B2, B3, B4]>;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchRemoteData<E, A, const B1, const B2, const B3, const B4>(
+	cases: { notAsked: () => B1; loading: () => B2; failure: (error: E) => B3; success: (value: A) => B4; },
+): (remoteData: RemoteData<E, A>) => MatchReturn<[B1, B2, B3, B4]>;
 function matchRemoteData<E, A, const B>(
 	cases: { notAsked: () => B; loading: () => B; failure: (error: E) => B; success: (value: A) => B; },
 ): (remoteData: RemoteData<E, A>) => MatchReturn<[B]>;
@@ -143,8 +132,12 @@ function matchValueRemoteData<S extends RemoteData<unknown, unknown>, const B1, 
 	cases: {
 		notAsked: () => B1;
 		loading: () => B2;
-		failure: (error: StructErrorOf<S>) => B3;
-		success: (value: StructValueOf<S>) => B4;
+		failure: (
+			error: S extends { readonly kind: "Failure"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never,
+		) => B3;
+		success: (
+			value: S extends { readonly kind: "Success"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+		) => B4;
 	},
 ): MatchReturn<[B1, B2, B3, B4]>;
 function matchValueRemoteData(remoteData: RemoteData<any, any>, cases: any): any {
@@ -224,7 +217,7 @@ export const RemoteData = {
 		/**
 		 * Type guard that checks if a RemoteData is Failure.
 		 *
-		 * @see {@link RemoteData.is.success} to check if data loaded successfully.
+		 * @see {@link RemoteData | RemoteData.is.success} to check if data loaded successfully.
 		 *
 		 * @example
 		 * ```ts
@@ -239,7 +232,7 @@ export const RemoteData = {
 		/**
 		 * Type guard that checks if a RemoteData is Success.
 		 *
-		 * @see {@link RemoteData.is.failure} to check if data loading failed.
+		 * @see {@link RemoteData | RemoteData.is.failure} to check if data loading failed.
 		 *
 		 * @example
 		 * ```ts
@@ -345,12 +338,66 @@ export const RemoteData = {
 	 * ```
 	 */
 	struct: <T extends object = {}>(
-		fields: T & { readonly [K in FieldKeys<T>]?: RemoteData<unknown, unknown> | undefined; },
-	): RemoteData<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
-		type Out = StructOutput<T>;
+		fields: T & { readonly [K in (T extends unknown ? keyof T : never)]?: RemoteData<unknown, unknown> | undefined; },
+	): RemoteData<
+		((T extends object ? T[keyof T] : never) extends infer FieldValue
+			? FieldValue extends { readonly kind: "Failure"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never
+			: never),
+		T extends unknown ? {
+				[
+					SimplifiedKey in keyof (
+						& {
+							[
+								FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? never
+									: undefined extends T[FieldKey] ? never : FieldKey
+							]: T[FieldKey] extends infer FieldValue
+								? FieldValue extends { readonly kind: "Success"; } & { readonly value: infer ValuePayload; } ? ValuePayload
+								: never
+								: never;
+						}
+						& {
+							[
+								FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? FieldKey
+									: undefined extends T[FieldKey] ? FieldKey : never
+							]?: NonNullable<T[FieldKey]> extends infer FieldValue
+								? FieldValue extends { readonly kind: "Success"; } & { readonly value: infer ValuePayload; } ? ValuePayload
+								: never
+								: never;
+						}
+					)
+				]: (
+					& {
+						[
+							FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? never
+								: undefined extends T[FieldKey] ? never : FieldKey
+						]: T[FieldKey] extends infer FieldValue
+							? FieldValue extends { readonly kind: "Success"; } & { readonly value: infer ValuePayload; } ? ValuePayload
+							: never
+							: never;
+					}
+					& {
+						[
+							FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? FieldKey
+								: undefined extends T[FieldKey] ? FieldKey : never
+						]?: NonNullable<T[FieldKey]> extends infer FieldValue
+							? FieldValue extends { readonly kind: "Success"; } & { readonly value: infer ValuePayload; } ? ValuePayload
+							: never
+							: never;
+					}
+				)[SimplifiedKey];
+			}
+			: never
+	> => {
+		type StructReturn = ReturnType<typeof RemoteData.struct<T>>;
+		type ErrUnion = StructReturn extends infer U
+			? U extends { readonly kind: "Failure"; readonly error: infer ErrorPayload; } ? ErrorPayload : never
+			: never;
+		type Out = StructReturn extends infer U
+			? U extends { readonly kind: "Success"; readonly value: infer ValuePayload; } ? ValuePayload : never
+			: never;
 		const result = {} as Out;
 		const keys = Reflect.ownKeys(fields);
-		let failure: RemoteData.Failure<StructErrorOf<StructFieldsOf<T>>> | undefined;
+		let failure: RemoteData.Failure<ErrUnion> | undefined;
 		let loading = false;
 		let notAsked = false;
 		for (let i = 0; i < keys.length; i++) {
@@ -360,7 +407,7 @@ export const RemoteData = {
 				continue;
 			}
 			if (isFailure(field)) {
-				failure = field as RemoteData.Failure<StructErrorOf<StructFieldsOf<T>>>;
+				failure = field as RemoteData.Failure<ErrUnion>;
 				break;
 			}
 			if (isSuccess(field)) {
@@ -511,8 +558,8 @@ export const RemoteData = {
 		 * Converts a RemoteData to a Maybe.
 		 * Success becomes Some, all other states become None.
 		 *
-		 * @see {@link RemoteData.to.Result} to convert to a Result with an error fallback.
-		 * @see {@link RemoteData.from.Maybe} to convert a Maybe into a RemoteData.
+		 * @see {@link RemoteData | RemoteData.to.Result} to convert to a Result with an error fallback.
+		 * @see {@link RemoteData | RemoteData.from.Maybe} to convert a Maybe into a RemoteData.
 		 *
 		 * @example
 		 * ```ts
@@ -580,7 +627,7 @@ export const RemoteData = {
 		 * (aborted, dropped, replaced, or evicted run) has no value or error to show, so it becomes
 		 * `NotAsked`; subscribe to the manager and read `state` again when the next run settles.
 		 *
-		 * @see {@link RemoteData.from.Result} to convert an already settled `Result`.
+		 * @see {@link RemoteData | RemoteData.from.Result} to convert an already settled `Result`.
 		 *
 		 * @example
 		 * ```ts

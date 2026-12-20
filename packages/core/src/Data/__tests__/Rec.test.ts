@@ -2,6 +2,7 @@ import { expect, expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Maybe } from "../../Core/Maybe.ts";
 import { Result } from "../../Core/Result.ts";
+import { Arr } from "../Arr.ts";
 import { Rec } from "../Rec.ts";
 
 // =============================================================================
@@ -507,7 +508,7 @@ test("prototype: safely handles proto keys without prototype pollution", () => {
 
 	expect(Object.keys(filterMapped)).toStrictEqual(["__proto__"]);
 
-	const grouped = Rec.groupBy(() => "__proto__")(["item1"]);
+	const grouped = Arr.groupBy(() => "__proto__")(["item1"]);
 
 	expect(Object.keys(grouped)).toStrictEqual(["__proto__"]);
 
@@ -658,42 +659,6 @@ test("pipe: composes pick then merge", () => {
 	const result = pipe({ a: 1, b: 2, c: 3 }, Rec.pick("a", "b"), Rec.merge({ d: 4 }));
 
 	expect(result).toStrictEqual({ a: 1, b: 2, d: 4 });
-});
-
-// =============================================================================
-// groupBy
-// =============================================================================
-
-test("groupBy: groups items by key function", () => {
-	const result = pipe([1, 2, 3, 4, 5], Rec.groupBy((n) => n % 2 === 0 ? "even" : "odd"));
-
-	expect(result["odd"]).toStrictEqual([1, 3, 5]);
-	expect(result["even"]).toStrictEqual([2, 4]);
-});
-
-test("groupBy: returns empty record for empty array", () => {
-	expect(Object.keys(pipe([], Rec.groupBy((n: number) => String(n % 2))))).toHaveLength(0);
-});
-
-test("groupBy: groups all elements when mapped to same key", () => {
-	const result = pipe([1, 2, 3], Rec.groupBy(() => "all"));
-
-	expect(result["all"]).toStrictEqual([1, 2, 3]);
-});
-
-test("groupBy: creates individual groups when elements map to unique keys", () => {
-	const result = pipe([1, 2, 3], Rec.groupBy((n) => String(n)));
-
-	expect(Object.keys(result)).toHaveLength(3);
-	expect(result["1"]).toStrictEqual([1]);
-});
-
-test("groupBy: preserves insertion order within each group", () => {
-	const items = ["banana", "avocado", "blueberry", "apricot"];
-	const result = pipe(items, Rec.groupBy((s) => s[0]));
-
-	expect(result["b"]).toStrictEqual(["banana", "blueberry"]);
-	expect(result["a"]).toStrictEqual(["avocado", "apricot"]);
 });
 
 // =============================================================================
@@ -963,7 +928,7 @@ test("selection: only the chosen keys exist", () => {
 });
 
 test("pick: preserve only the selected own string keys", () => {
-	expect(Rec.pick("failed")(Rec.groupBy(String)(["ok"]))).toStrictEqual({});
+	expect(Rec.pick("failed")(Arr.groupBy(String)(["ok"]))).toStrictEqual({});
 	expect(Rec.omit("42")({ 42: 1, keep: true, [Symbol("secret")]: 1 })).toStrictEqual({ keep: true });
 });
 

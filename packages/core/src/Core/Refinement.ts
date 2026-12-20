@@ -29,8 +29,6 @@ export type Refinement<A, B extends A> = (value: A) => value is B;
 const fromPredicate = <A, B extends A>(predicate: (value: A) => boolean): Refinement<A, B> =>
 	predicate as Refinement<A, B>;
 
-type NarrowTo<A, B> = B extends A ? B : B & A;
-
 export const Refinement = {
 	// --- from ---
 	from: {
@@ -77,8 +75,11 @@ export const Refinement = {
 	 */
 	compose:
 		<B, C extends B>(bc: Refinement<B, C>) =>
-		<A>(ab: (value: A) => value is B & A): Refinement<A, NarrowTo<A, C>> =>
-		(value): value is NarrowTo<A, C> => ab(value) && bc(value),
+		<A>(ab: (value: A) => value is B & A): Refinement<
+			A,
+			C extends A ? C : C & A
+		> =>
+		(value): value is C extends A ? C : C & A => ab(value) && bc(value),
 
 	/**
 	 * Intersects two refinements: the result narrows `A` to `B & C`, passing only
@@ -173,7 +174,7 @@ export const Refinement = {
 		 *
 		 * This is a zero-cost runtime conversion.
 		 *
-		 * @see {@link Predicate.from.Refinement} for the inverse converter under the Predicate namespace.
+		 * @see {@link Predicate | Predicate.from.Refinement} for the inverse converter under the Predicate namespace.
 		 *
 		 * @example
 		 * ```ts

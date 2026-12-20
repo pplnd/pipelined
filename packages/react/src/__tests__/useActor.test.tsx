@@ -139,11 +139,14 @@ test("useActor: send is a stable pass-through to the actor", () => {
 
 	expect(result.current.send).toBe(actor.send);
 
+	let outcome: ReturnType<typeof result.current.send> | undefined;
 	act(() => {
-		result.current.send({ kind: "SUBMIT", value: undefined });
+		outcome = result.current.send({ kind: "SUBMIT", value: undefined });
 	});
 
 	expect(actor.getState().kind).toBe("ready");
+	expect(outcome?.kind).toBe("ready");
+	expect(outcome).toBe(actor.getState());
 });
 
 test("useActor: StrictMode double mount keeps the shared actor untouched and delivers updates", () => {

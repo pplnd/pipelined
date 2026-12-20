@@ -1,6 +1,5 @@
 import { describe, expectTypeOf, it, test } from "vitest";
 import { Deferred } from "../../Core/Deferred.ts";
-import type { Awaitable } from "../../internal/InternalTypes";
 import { flow } from "../flow.ts";
 import { flowAsync } from "../flowAsync.ts";
 import { unless } from "../unless.ts";
@@ -34,29 +33,35 @@ describe("flow and flowAsync type-level tests", () => {
 		const deferredStr = (n: number) => Deferred.from.Promise(Promise.resolve(n.toString()));
 		const syncLen = (s: string) => s.length;
 
-		expectTypeOf(flowAsync(asyncInc)).toEqualTypeOf<(a: Awaitable<number>) => Promise<number>>();
-		expectTypeOf(flowAsync(asyncInc, deferredStr)).toEqualTypeOf<(a: Awaitable<number>) => Promise<string>>();
-		expectTypeOf(flowAsync(asyncInc, deferredStr, syncLen)).toEqualTypeOf<(a: Awaitable<number>) => Promise<number>>();
+		expectTypeOf(flowAsync(asyncInc)).toEqualTypeOf<
+			(a: number | PromiseLike<number> | Deferred<number>) => Promise<number>
+		>();
+		expectTypeOf(flowAsync(asyncInc, deferredStr)).toEqualTypeOf<
+			(a: number | PromiseLike<number> | Deferred<number>) => Promise<string>
+		>();
+		expectTypeOf(flowAsync(asyncInc, deferredStr, syncLen)).toEqualTypeOf<
+			(a: number | PromiseLike<number> | Deferred<number>) => Promise<number>
+		>();
 		expectTypeOf(flowAsync(asyncInc, deferredStr, syncLen, asyncInc)).toEqualTypeOf<
-			(a: Awaitable<number>) => Promise<number>
+			(a: number | PromiseLike<number> | Deferred<number>) => Promise<number>
 		>();
 		expectTypeOf(flowAsync(asyncInc, deferredStr, syncLen, asyncInc, deferredStr)).toEqualTypeOf<
-			(a: Awaitable<number>) => Promise<string>
+			(a: number | PromiseLike<number> | Deferred<number>) => Promise<string>
 		>();
 		expectTypeOf(flowAsync(asyncInc, deferredStr, syncLen, asyncInc, deferredStr, syncLen)).toEqualTypeOf<
-			(a: Awaitable<number>) => Promise<number>
+			(a: number | PromiseLike<number> | Deferred<number>) => Promise<number>
 		>();
 		expectTypeOf(flowAsync(asyncInc, deferredStr, syncLen, asyncInc, deferredStr, syncLen, asyncInc)).toEqualTypeOf<
-			(a: Awaitable<number>) => Promise<number>
+			(a: number | PromiseLike<number> | Deferred<number>) => Promise<number>
 		>();
 		expectTypeOf(flowAsync(asyncInc, deferredStr, syncLen, asyncInc, deferredStr, syncLen, asyncInc, deferredStr))
-			.toEqualTypeOf<(a: Awaitable<number>) => Promise<string>>();
+			.toEqualTypeOf<(a: number | PromiseLike<number> | Deferred<number>) => Promise<string>>();
 		expectTypeOf(
 			flowAsync(asyncInc, deferredStr, syncLen, asyncInc, deferredStr, syncLen, asyncInc, deferredStr, syncLen),
-		).toEqualTypeOf<(a: Awaitable<number>) => Promise<number>>();
+		).toEqualTypeOf<(a: number | PromiseLike<number> | Deferred<number>) => Promise<number>>();
 		expectTypeOf(
 			flowAsync(asyncInc, deferredStr, syncLen, asyncInc, deferredStr, syncLen, asyncInc, deferredStr, syncLen, asyncInc),
-		).toEqualTypeOf<(a: Awaitable<number>) => Promise<number>>();
+		).toEqualTypeOf<(a: number | PromiseLike<number> | Deferred<number>) => Promise<number>>();
 	});
 
 	it("rejects invalid input and mismatched function types in pipeline", () => {

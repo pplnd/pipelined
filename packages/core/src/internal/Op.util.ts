@@ -9,7 +9,7 @@ import { Result } from "../Core/Result.ts";
 import { Duration } from "../Types/Duration.ts";
 import type { RetryPolicy } from "../Types/RetryPolicy.ts";
 import type { TimeoutPolicy } from "../Types/TimeoutPolicy.ts";
-import { toPositiveInteger } from "./Numbers.ts";
+import { toOptionalTimerMs, toPositiveInteger } from "./Numbers.ts";
 import { normalizeBudgetMs, shouldStopRetrying } from "./RetryBudget.ts";
 import { MAX_TIMER_MS, scheduleTimer } from "./timers.ts";
 import { waitForDelay } from "./waitForDelay.ts";
@@ -215,6 +215,8 @@ export const execute = <Args extends readonly unknown[], E, A>(
 	const outcomeDeferred = mapOutcome(source);
 
 	if (timeoutOptions === undefined || signal.aborted) { return outcomeDeferred; }
+	const timeoutMs = toOptionalTimerMs(getMs(timeoutOptions.duration));
+	if (timeoutMs === undefined) { return outcomeDeferred; }
 
 	// Only the deadline path needs a promise to race the timer against.
 	const runPromise: Promise<Op.Outcome<E, A>> = Deferred.to.Promise(outcomeDeferred);
@@ -234,7 +236,7 @@ export const execute = <Args extends readonly unknown[], E, A>(
 			return outcome;
 		}),
 		new Promise<Op.Outcome<E, A>>((resolve) => {
-			cancelTimer = scheduleTimer(getMs(timeoutOptions.duration), () => {
+			cancelTimer = scheduleTimer(timeoutMs, () => {
 				signal.removeEventListener("abort", onAbort);
 				cancelTimer = undefined;
 				controller.abort();

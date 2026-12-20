@@ -3,6 +3,7 @@ import { expectTypeOf, test } from "vitest";
 import { pipe } from "../../Composition/pipe.ts";
 import { Maybe } from "../../Core/Maybe.ts";
 import { Result } from "../../Core/Result.ts";
+import { Arr } from "../Arr.ts";
 import { Rec } from "../Rec.ts";
 
 test("is: guards empty and non-empty records", () => {
@@ -97,13 +98,6 @@ test("compact: removes None values from Maybe record", () => {
 	const compacted = Rec.compact(r);
 
 	expectTypeOf(compacted).toEqualTypeOf<Rec.Sparse<number>>();
-});
-
-test("groupBy: creates grouped record of arrays", () => {
-	const items = ["apple", "banana", "avocado"];
-	const grouped = pipe(items, Rec.groupBy((s) => s[0]));
-
-	expectTypeOf(grouped).toEqualTypeOf<Rec.Sparse<readonly string[]>>();
 });
 
 test("traverse & sequence: maps or transposes effects over records", () => {
@@ -441,9 +435,9 @@ test("updateIn: hoisted operations and zero-argument callbacks work through pipe
 });
 
 test("pick: open records cannot guarantee requested fields", () => {
-	const groups = pipe(["ok"], Rec.groupBy((status) => status));
+	const groups = pipe(["ok"], Arr.groupBy((status) => status));
 
-	expectTypeOf(Rec.pick("failed")(groups).failed).toEqualTypeOf<readonly string[] | undefined>();
+	expectTypeOf(Rec.pick("failed")(groups).failed).toEqualTypeOf<Arr.NonEmpty<string> | undefined>();
 
 	const stats: Record<string, number> & { total: number; } = { total: 2 };
 	const counts = Rec.pick("failed", "total")(stats);
@@ -500,7 +494,7 @@ test("lookup: a literal key absent from a closed record is rejected while a dyna
 test("filter: grouped records visit only present entries", () => {
 	const totals = pipe(
 		[1, 2],
-		Rec.groupBy((value) => String(value)),
+		Arr.groupBy((value) => String(value)),
 		Rec.filter((group) => group.length > 0),
 		Rec.mapWithKey((key, group) => key + group.length),
 	);

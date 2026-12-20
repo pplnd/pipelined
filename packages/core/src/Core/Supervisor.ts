@@ -1,4 +1,3 @@
-import type { WithKind } from "../internal/InternalTypes";
 import { toPositiveInteger } from "../internal/Numbers";
 import { normalizeBudgetMs, shouldStopRetrying } from "../internal/RetryBudget.ts";
 import { scheduleTimer } from "../internal/timers.ts";
@@ -75,7 +74,7 @@ export namespace Supervisor {
 	/**
 	 * The lifetime has not started.
 	 */
-	export type Idle = WithKind<"SupervisorIdle">;
+	export type Idle = { readonly kind: "SupervisorIdle"; };
 
 	/**
 	 * An attempt is running. `restarts` counts the attempts that already failed since the last
@@ -86,12 +85,15 @@ export namespace Supervisor {
 	 * the same `restarts: 0` payload twice — once after success and once when the next attempt
 	 * starts — so subscribers key on the `completed` transition, not on arrival alone.
 	 */
-	export type Running = WithKind<"SupervisorRunning"> & { readonly restarts: number; readonly completed: number; };
+	export type Running = { readonly kind: "SupervisorRunning"; } & {
+		readonly restarts: number;
+		readonly completed: number;
+	};
 
 	/**
 	 * An attempt failed and the next one is scheduled. `delay` is the time until it starts.
 	 */
-	export type BackingOff<E> = WithKind<"SupervisorBackingOff"> & {
+	export type BackingOff<E> = { readonly kind: "SupervisorBackingOff"; } & {
 		readonly attempt: number;
 		readonly delay: Duration;
 		readonly error: E;
@@ -102,12 +104,12 @@ export namespace Supervisor {
 	 * successful attempt completed without a repeat policy scheduling another one (no repeat
 	 * policy, or a policy that returned `None`).
 	 */
-	export type Stopped = WithKind<"SupervisorStopped"> & { readonly reason: "aborted" | "completed"; };
+	export type Stopped = { readonly kind: "SupervisorStopped"; } & { readonly reason: "aborted" | "completed"; };
 
 	/**
 	 * The lifetime ended with an error that was not restarted. `attempts` counts every run.
 	 */
-	export type Failed<E> = WithKind<"SupervisorFailed"> & { readonly attempts: number; readonly error: E; };
+	export type Failed<E> = { readonly kind: "SupervisorFailed"; } & { readonly attempts: number; readonly error: E; };
 
 	/** Supervisor lifecycle: `Idle`, `Running`, `BackingOff`, `Stopped`, or `Failed`. */
 	export type State<E> = Idle | Running | BackingOff<E> | Stopped | Failed<E>;

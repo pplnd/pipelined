@@ -1124,3 +1124,84 @@ test("acquire: an expiry destroy that aborts the caller settles it without a che
 	// The aborted caller consumed neither the destroyed item nor a new allocation.
 	expect(created).toBe(1);
 });
+
+test("release: a second release is a no-op and leaves a single idle item", async () => {
+	const { pool, created } = makePool({ maxSize: 2 });
+	const lease = await pool.acquire();
+	if (Result.is.err(lease)) { throw new Error("expected lease"); }
+	await lease.value.release();
+	await lease.value.release();
+
+	expect(pool.state()).toStrictEqual({ kind: "PoolActive", available: 1, inUse: 0, waiting: 0 });
+
+	const first = await pool.acquire();
+	const second = await pool.acquire();
+
+	expect(itemOf(first)).toBe("db-1");
+	expect(itemOf(second)).toBe("db-2");
+	expect(created).toStrictEqual(["db-1", "db-2"]);
+
+	if (Result.is.ok(first)) { await first.value.release(); }
+	if (Result.is.ok(second)) { await second.value.release(); }
+});
+
+test("close: resolves after a double release", async () => {
+	const { pool, destroyed } = makePool({ maxSize: 1 });
+	const lease = await pool.acquire();
+	if (Result.is.err(lease)) { throw new Error("expected lease"); }
+	await lease.value.release();
+	await lease.value.release();
+
+	await expect(Deferred.to.Promise(pool.close())).resolves.toBeUndefined();
+	expect(destroyed).toStrictEqual(["db-1"]);
+});
+
+test("release: a double broken release destroys the item once", async () => {
+	const { pool, destroyed } = makePool({ maxSize: 1 });
+	const lease = await pool.acquire();
+	if (Result.is.err(lease)) { throw new Error("expected lease"); }
+	await lease.value.release({ broken: true });
+	await lease.value.release({ broken: true });
+
+	expect(destroyed).toStrictEqual(["db-1"]);
+	expect(pool.state()).toStrictEqual({ kind: "PoolIdle" });
+});
+
+test("release: a double release after close destroys the item once", async () => {
+	const { pool, destroyed } = makePool({ maxSize: 1 });
+	const lease = await pool.acquire();
+	if (Result.is.err(lease)) { throw new Error("expected lease"); }
+	const closing = pool.close();
+	await lease.value.release();
+	await lease.value.release();
+
+	await expect(Deferred.to.Promise(closing)).resolves.toBeUndefined();
+	expect(destroyed).toStrictEqual(["db-1"]);
+});
+
+test("idleTimeout: a double-released item is evicted once without evicting an unrelated idle item", async () => {
+	vi.useFakeTimers();
+	try {
+		const { pool, destroyed } = makePool({ maxSize: 2, idleTimeout: Duration.milliseconds(30) });
+		const firstPromise = pool.acquire();
+		const secondPromise = pool.acquire();
+		await vi.advanceTimersByTimeAsync(5);
+		const first = await firstPromise;
+		const second = await secondPromise;
+		if (Result.is.err(first) || Result.is.err(second)) { throw new Error("expected leases"); }
+
+		await first.value.release();
+		await first.value.release();
+		await vi.advanceTimersByTimeAsync(10);
+		await second.value.release();
+		await vi.advanceTimersByTimeAsync(20);
+
+		expect(destroyed).toStrictEqual(["db-1"]);
+
+		await vi.advanceTimersByTimeAsync(10);
+
+		expect(destroyed).toStrictEqual(["db-1", "db-2"]);
+	} finally {
+		vi.useRealTimers();
+	}
+});

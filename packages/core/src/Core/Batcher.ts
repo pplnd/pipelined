@@ -1,12 +1,4 @@
-import type {
-	KindErrorOf,
-	KindFieldOf,
-	KindValueOf,
-	MatchReturn,
-	WithError,
-	WithKind,
-	WithValue,
-} from "../internal/InternalTypes";
+import type { MatchReturn } from "../internal/InternalTypes";
 import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
 import { Aborted } from "./Aborted.ts";
@@ -77,17 +69,17 @@ export namespace Batcher {
 	/**
 	 * Represents a successful batch resolution containing the found value.
 	 */
-	export type Ok<V> = WithKind<"BatcherOk"> & WithValue<V>;
+	export type Ok<V> = { readonly kind: "BatcherOk"; } & { readonly value: V; };
 
 	/**
 	 * Represents a query execution failure (e.g. database down, network timeout).
 	 */
-	export type Err<E> = WithKind<"BatcherErr"> & WithError<E>;
+	export type Err<E> = { readonly kind: "BatcherErr"; } & { readonly error: E; };
 
 	/**
 	 * Represents an absent key where the batch query succeeded but the key was not found.
 	 */
-	export type Missing<K> = WithKind<"BatcherMissing"> & {
+	export type Missing<K> = { readonly kind: "BatcherMissing"; } & {
 		/**
 		 * The key that was requested but absent from the resolved map.
 		 */
@@ -255,8 +247,9 @@ const makeBatcher = <K, E = never, V = never>(
 			chunk[i].batch = batch;
 		}
 
+		const taskDeferred = loadBatch(keys)(batch.controller.signal);
+
 		return new Promise<void>((resolveDispatch) => {
-			const taskDeferred = loadBatch(keys)(batch.controller.signal);
 			taskDeferred.then((batchResult) => {
 				if (Result.is.err(batchResult)) {
 					const errOutcome = makeErr(batchResult.error);
@@ -303,7 +296,13 @@ const makeBatcher = <K, E = never, V = never>(
 		while (inFlightBatches < concurrency && pendingChunks.length > 0) {
 			const nextChunk = pendingChunks.shift()!;
 			inFlightBatches++;
-			void dispatchChunk(nextChunk).then(onChunkSettled);
+			try {
+				void dispatchChunk(nextChunk).then(onChunkSettled);
+			} catch (error) {
+				inFlightBatches--;
+				nextChunk[0].batch!.controller.abort();
+				throw error;
+			}
 		}
 		notifyFlushWaitersIfDone();
 	};
@@ -446,10 +445,6 @@ const makeBatcher = <K, E = never, V = never>(
 	return { load, loadMany, flush };
 };
 
-type OutcomeErrorOf<S> = KindErrorOf<S, "BatcherErr">;
-type OutcomeValueOf<S> = KindValueOf<S, "BatcherOk">;
-type OutcomeKeyOf<S> = KindFieldOf<S, "BatcherMissing", "key">;
-
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between variant-only outcomes — infer each handler on its own and widen to the
 // union of their returns. The channels come from the whole input, not from one branch.
@@ -459,9 +454,15 @@ type OutcomeKeyOf<S> = KindFieldOf<S, "BatcherMissing", "key">;
 // overload's constraint and resolves on the shared-return overload below.
 function matchOutcome<S extends Batcher.Outcome<unknown, unknown, unknown>, const B1, const B2, const B3>(
 	cases: {
-		readonly ok: (value: OutcomeValueOf<S>) => B1;
-		readonly missing: (key: OutcomeKeyOf<S>) => B2;
-		readonly err: (error: OutcomeErrorOf<S>) => B3;
+		readonly ok: (
+			value: S extends { readonly kind: "BatcherOk"; } & { readonly value: infer InferredValue; } ? InferredValue : never,
+		) => B1;
+		readonly missing: (
+			key: S extends { readonly kind: "BatcherMissing"; } & Record<"key", infer InferredKey> ? InferredKey : never,
+		) => B2;
+		readonly err: (
+			error: S extends { readonly kind: "BatcherErr"; } & { readonly error: infer InferredError; } ? InferredError : never,
+		) => B3;
 	},
 ): (outcome: S) => MatchReturn<[B1, B2, B3]>;
 // Standalone mappers carry their channel types on annotated handler parameters, so infer each
@@ -469,9 +470,9 @@ function matchOutcome<S extends Batcher.Outcome<unknown, unknown, unknown>, cons
 function matchOutcome<E, V, K, const B1, const B2, const B3>(
 	cases: { readonly ok: (value: V) => B1; readonly missing: (key: K) => B2; readonly err: (error: E) => B3; },
 ): (outcome: Batcher.Outcome<E, V, K>) => MatchReturn<[B1, B2, B3]>;
-function matchOutcome<E, V, K, B>(
+function matchOutcome<E, V, K, const B>(
 	cases: { readonly ok: (value: V) => B; readonly missing: (key: K) => B; readonly err: (error: E) => B; },
-): (outcome: Batcher.Outcome<E, V, K>) => B;
+): (outcome: Batcher.Outcome<E, V, K>) => MatchReturn<[B]>;
 function matchOutcome(cases: any): any {
 	return matchOutcomeCases(cases);
 }
@@ -479,9 +480,15 @@ function matchOutcome(cases: any): any {
 function matchValueOutcome<S extends Batcher.Outcome<unknown, unknown, unknown>, const B1, const B2, const B3>(
 	outcome: S,
 	cases: {
-		readonly ok: (value: OutcomeValueOf<S>) => B1;
-		readonly missing: (key: OutcomeKeyOf<S>) => B2;
-		readonly err: (error: OutcomeErrorOf<S>) => B3;
+		readonly ok: (
+			value: S extends { readonly kind: "BatcherOk"; } & { readonly value: infer InferredValue; } ? InferredValue : never,
+		) => B1;
+		readonly missing: (
+			key: S extends { readonly kind: "BatcherMissing"; } & Record<"key", infer InferredKey> ? InferredKey : never,
+		) => B2;
+		readonly err: (
+			error: S extends { readonly kind: "BatcherErr"; } & { readonly error: infer InferredError; } ? InferredError : never,
+		) => B3;
 	},
 ): MatchReturn<[B1, B2, B3]>;
 function matchValueOutcome(outcome: Batcher.Outcome<any, any, any>, cases: any): any {
@@ -493,6 +500,10 @@ export const Batcher = {
 	 * Creates a batcher for a bulk load operation and optional batching settings.
 	 * The load operation receives unique keys and returns a task producing a map of found values.
 	 * The task's signal is aborted when every caller in its dispatched batch cancels.
+	 *
+	 * `loadBatch` must not throw synchronously: represent expected failures with `Task.Result`. A
+	 * synchronous throw propagates to the caller that triggered the dispatch, leaves that chunk's
+	 * callers unsettled, and leaves the batcher usable for later lookups.
 	 *
 	 * @example
 	 * ```ts
@@ -515,8 +526,8 @@ export const Batcher = {
 			/**
 			 * Creates a `BatcherOk` outcome.
 			 *
-			 * @see {@link Batcher.Outcome.make.err} to construct an error outcome.
-			 * @see {@link Batcher.Outcome.make.missing} to construct an absent key outcome.
+			 * @see {@link Batcher | Batcher.Outcome.make.err} to construct an error outcome.
+			 * @see {@link Batcher | Batcher.Outcome.make.missing} to construct an absent key outcome.
 			 *
 			 * @example
 			 * ```ts
@@ -528,8 +539,8 @@ export const Batcher = {
 			/**
 			 * Creates a `BatcherErr` outcome.
 			 *
-			 * @see {@link Batcher.Outcome.make.ok} to construct a successful outcome.
-			 * @see {@link Batcher.Outcome.make.missing} to construct an absent key outcome.
+			 * @see {@link Batcher | Batcher.Outcome.make.ok} to construct a successful outcome.
+			 * @see {@link Batcher | Batcher.Outcome.make.missing} to construct an absent key outcome.
 			 *
 			 * @example
 			 * ```ts
@@ -541,8 +552,8 @@ export const Batcher = {
 			/**
 			 * Creates a `BatcherMissing` outcome.
 			 *
-			 * @see {@link Batcher.Outcome.make.ok} to construct a successful outcome.
-			 * @see {@link Batcher.Outcome.make.err} to construct an error outcome.
+			 * @see {@link Batcher | Batcher.Outcome.make.ok} to construct a successful outcome.
+			 * @see {@link Batcher | Batcher.Outcome.make.err} to construct an error outcome.
 			 *
 			 * @example
 			 * ```ts
@@ -559,8 +570,8 @@ export const Batcher = {
 			/**
 			 * Checks whether an outcome is a `BatcherOk`.
 			 *
-			 * @see {@link Batcher.Outcome.is.err} to check for a query failure.
-			 * @see {@link Batcher.Outcome.is.missing} to check for an absent key.
+			 * @see {@link Batcher | Batcher.Outcome.is.err} to check for a query failure.
+			 * @see {@link Batcher | Batcher.Outcome.is.missing} to check for an absent key.
 			 *
 			 * @example
 			 * ```ts
@@ -574,8 +585,8 @@ export const Batcher = {
 			/**
 			 * Checks whether an outcome is a `BatcherErr`.
 			 *
-			 * @see {@link Batcher.Outcome.is.ok} to check for a resolved value.
-			 * @see {@link Batcher.Outcome.is.missing} to check for an absent key.
+			 * @see {@link Batcher | Batcher.Outcome.is.ok} to check for a resolved value.
+			 * @see {@link Batcher | Batcher.Outcome.is.missing} to check for an absent key.
 			 *
 			 * @example
 			 * ```ts
@@ -589,8 +600,8 @@ export const Batcher = {
 			/**
 			 * Checks whether an outcome is a `BatcherMissing`.
 			 *
-			 * @see {@link Batcher.Outcome.is.ok} to check for a resolved value.
-			 * @see {@link Batcher.Outcome.is.err} to check for a query failure.
+			 * @see {@link Batcher | Batcher.Outcome.is.ok} to check for a resolved value.
+			 * @see {@link Batcher | Batcher.Outcome.is.err} to check for a query failure.
 			 *
 			 * @example
 			 * ```ts
@@ -611,9 +622,9 @@ export const Batcher = {
 		 * standalone mapper still needs a shared return type, unless one handler declares the union
 		 * return.
 		 *
-		 * @see {@link Batcher.Outcome.matchValue} to dispatch on a value directly and return the
+		 * @see {@link Batcher | Batcher.Outcome.matchValue} to dispatch on a value directly and return the
 		 * union of handler returns.
-		 * @see {@link Batcher.Outcome.getOrElse} to extract the value with a fallback.
+		 * @see {@link Batcher | Batcher.Outcome.getOrElse} to extract the value with a fallback.
 		 *
 		 * @example
 		 * ```ts
@@ -633,7 +644,7 @@ export const Batcher = {
 		 * Dispatches on a Batcher outcome directly, returning the union of handler returns.
 		 *
 		 * The matching handler runs immediately, which suits direct elimination outside pipelines
-		 * (render bodies, one-off branches); use {@link Batcher.Outcome.match} inside `pipe`.
+		 * (render bodies, one-off branches); use {@link Batcher | Batcher.Outcome.match} inside `pipe`.
 		 *
 		 * @example
 		 * ```ts
@@ -649,7 +660,7 @@ export const Batcher = {
 		/**
 		 * Transforms the value inside a `BatcherOk` outcome. Leaves `Missing` and `Err` unchanged.
 		 *
-		 * @see {@link Batcher.Outcome.mapError} to transform the error channel instead.
+		 * @see {@link Batcher | Batcher.Outcome.mapError} to transform the error channel instead.
 		 *
 		 * @example
 		 * ```ts
@@ -661,7 +672,7 @@ export const Batcher = {
 		/**
 		 * Transforms the error inside a `BatcherErr` outcome. Leaves `Ok` and `Missing` unchanged.
 		 *
-		 * @see {@link Batcher.Outcome.map} to transform the value channel instead.
+		 * @see {@link Batcher | Batcher.Outcome.map} to transform the value channel instead.
 		 *
 		 * @example
 		 * ```ts
@@ -673,7 +684,7 @@ export const Batcher = {
 		/**
 		 * Returns the value if `BatcherOk`, otherwise returns the fallback value.
 		 *
-		 * @see {@link Batcher.Outcome.match} to handle all three cases explicitly.
+		 * @see {@link Batcher | Batcher.Outcome.match} to handle all three cases explicitly.
 		 *
 		 * @example
 		 * ```ts
@@ -689,7 +700,7 @@ export const Batcher = {
 			/**
 			 * Converts a `Batcher.Outcome` to a `Result`, using a callback to turn a missing key into an error.
 			 *
-			 * @see {@link Batcher.Outcome.to.Maybe} to convert to an optional value.
+			 * @see {@link Batcher | Batcher.Outcome.to.Maybe} to convert to an optional value.
 			 *
 			 * @example
 			 * ```ts
@@ -705,8 +716,8 @@ export const Batcher = {
 			 * Converts a `Batcher.Outcome` to a `Maybe`, mapping `BatcherOk` to `Some` and both
 			 * `BatcherMissing` and `BatcherErr` to `None`.
 			 *
-			 * @see {@link Batcher.Outcome.to.Result} to convert to a fallible Result.
-			 * @see {@link Batcher.Outcome.to.nullable} for a plain `V | null` without wrapping.
+			 * @see {@link Batcher | Batcher.Outcome.to.Result} to convert to a fallible Result.
+			 * @see {@link Batcher | Batcher.Outcome.to.nullable} for a plain `V | null` without wrapping.
 			 *
 			 * @example
 			 * ```ts
@@ -719,7 +730,7 @@ export const Batcher = {
 			 * Converts a `Batcher.Outcome` to a nullable value (`V | null`), mapping `BatcherOk`
 			 * to `V` and both `BatcherMissing` and `BatcherErr` to `null`.
 			 *
-			 * @see {@link Batcher.Outcome.to.Maybe} to convert to a type-safe Maybe.
+			 * @see {@link Batcher | Batcher.Outcome.to.Maybe} to convert to a type-safe Maybe.
 			 *
 			 * @example
 			 * ```ts

@@ -1,15 +1,4 @@
-import {
-	type AssignedField,
-	type Awaitable,
-	type FreshKey,
-	type KindErrorOf,
-	type KindValueOf,
-	type MatchReturn,
-	type SourceDefault,
-	type SourceParam,
-	type SourceValue,
-	type TaskValue,
-} from "../internal/InternalTypes";
+import type { MatchReturn } from "../internal/InternalTypes";
 import { toOptionalTimerMs, toPositiveInteger } from "../internal/Numbers.ts";
 import { normalizeBudgetMs, shouldStopRetrying } from "../internal/RetryBudget.ts";
 import { scheduleTimer } from "../internal/timers.ts";
@@ -28,76 +17,174 @@ import { Task } from "./Task.ts";
 const makeOk = <A>(value: A): Task.Result<never, A> => Task.make(CoreResult.make.ok(value));
 const makeErr = <const E>(error: E): Task.Result<E, never> => Task.make(CoreResult.make.err(error));
 
-type FieldKeys<T> = T extends unknown ? keyof T : never;
-type TaskErrOf<T> = KindErrorOf<TaskValue<T>, "Err">;
-type TaskValueOf<T> = KindValueOf<TaskValue<T>, "Ok">;
-type TaskValueFor<S extends Task.Result<unknown, unknown>, A> = SourceValue<
-	S,
-	Task.Result<unknown, unknown>,
-	TaskValueOf<S>,
-	A
->;
-type TaskValueParam<S extends Task.Result<unknown, unknown>, A> = SourceParam<
-	S,
-	Task.Result<unknown, unknown>,
-	TaskValueOf<S>,
-	A
->;
-type TaskErrFor<S extends Task.Result<unknown, unknown>, Fallback> = SourceValue<
-	S,
-	Task.Result<unknown, unknown>,
-	TaskErrOf<S>,
-	Fallback
->;
-type TaskErrParam<S extends Task.Result<unknown, unknown>, E, Fallback> = SourceParam<
-	S,
-	Task.Result<unknown, unknown>,
-	E & TaskErrOf<S>,
-	Fallback
->;
-type FunctionReturnOf<T> = T extends (value: never) => infer B ? B : never;
-type TaskFieldsOf<T> = T extends object ? T[keyof T] : never;
-export type TaskStructOutput<T> = T extends unknown
-	? StructSimplify<
-		& { [K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K]: TaskValueOf<T[K]>; }
-		& {
-			[
-				K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never
-			]?: TaskValueOf<NonNullable<T[K]>>;
-		}
-	>
-	: never;
-type StructSimplify<T> = { [K in keyof T]: T[K]; };
-
-type AnyErrorsOf<T extends readonly Task.Result<unknown, unknown>[]> = { readonly [K in keyof T]: TaskErrOf<T[K]>; };
-type AnyValuesOf<T extends readonly Task.Result<unknown, unknown>[]> = { [K in keyof T]: TaskValueOf<T[K]>; }[number];
-
 // Infer the callback channel from every possible upstream task, not from one branch. A conditional
 // between an Ok-only and an Err-only task carries both channels, and reading only one would make
 // the valid callback input disappear.
 const mapTaskResult =
 	<A, B, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-		transform: (value: A & TaskValueOf<S>) => B,
+		transform: (
+			value:
+				& A
+				& (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never),
+		) => B,
 	) =>
-	<E = never>(task: S & Task.Result<E, NoInfer<A & TaskValueOf<S>>>): Task.Result<E, B> =>
-		Task.map(CoreResult.map<A & TaskValueOf<S>, B>(transform))(task);
+	<E = never>(
+		task:
+			& S
+			& Task.Result<
+				E,
+				NoInfer<
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never)
+				>
+			>,
+	): Task.Result<E, B> =>
+		Task.map(
+			CoreResult.map<
+				& A
+				& (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never),
+				B
+			>(transform),
+		)(task);
 
 // Infer the callback from every possible upstream task in a pipeline. A separately
 // stored callback can still specify its own input before the task is available.
 const chainTaskResult =
 	<A, T extends Task.Result<unknown, unknown>, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-		transform: (value: A & TaskValueOf<S>) => T,
+		transform: (
+			value:
+				& A
+				& (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never),
+		) => T,
 	) =>
-	<E1 = never>(task: S & Task.Result<E1, NoInfer<A & TaskValueOf<S>>>): Task.Result<E1 | TaskErrOf<T>, TaskValueOf<T>> =>
-		Task.chain<Result<E1, A & TaskValueOf<S>>, Task.Result<E1 | TaskErrOf<T>, TaskValueOf<T>>>((result) =>
+	<E1 = never>(
+		task:
+			& S
+			& Task.Result<
+				E1,
+				NoInfer<
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never)
+				>
+			>,
+	): Task.Result<
+		| E1
+		| (T extends infer InferredItem
+			? (InferredItem extends Task<infer TaskResultPayload>
+				? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+					? TaskResultError
+					: never)
+				: never)
+			: never),
+		(T extends infer InferredItem
+			? (InferredItem extends Task<infer TaskResultPayload>
+				? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; } ? TaskResultValue
+					: never)
+				: never)
+			: never)
+	> =>
+		Task.chain<
+			Result<
+				E1,
+				& A
+				& (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never)
+			>,
+			Task.Result<
+				| E1
+				| (T extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+							? TaskResultError
+							: never)
+						: never)
+					: never),
+				(T extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never)
+			>
+		>((result) =>
 			CoreResult.is.ok(result)
-				? transform(result.value) as Task.Result<E1 | TaskErrOf<T>, TaskValueOf<T>>
-				: Task.make(CoreResult.make.err(result.error) as Result<E1 | TaskErrOf<T>, TaskValueOf<T>>)
+				? transform(result.value) as Task.Result<
+					| E1
+					| (T extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+					(T extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never)
+				>
+				: Task.make(
+					CoreResult.make.err(result.error) as Result<
+						| E1
+						| (T extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never),
+						(T extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never)
+					>,
+				)
 		)(task);
 
 const matchTaskResultCases =
-	<E, A, B>(cases: { err: (error: E) => B; ok: (value: A) => B; }) => (task: Task.Result<E, A>): Task<Awaited<B>> =>
-		Task.map(CoreResult.match<E, A, B>(cases))(task);
+	<E, A, const B>(cases: { err: (error: E) => B; ok: (value: A) => B; }) =>
+	(task: Task.Result<E, A>): Task<Awaited<MatchReturn<[B]>>> => Task.map(CoreResult.match<E, A, B>(cases))(task);
 
 // Handlers that cannot share one return type — an async branch beside a sync one, or a choice
 // between an Ok-only and an Err-only task — infer each handler on its own and widen to the union
@@ -105,23 +192,61 @@ const matchTaskResultCases =
 // every branch. The input type leads the parameter list, so an explicit `<E, A, B>` call fails
 // this overload's constraint and resolves on the shared-return overload below.
 function matchTaskResult<S extends Task.Result<unknown, unknown>, const B1, const B2>(
-	cases: { err: (error: TaskErrOf<S>) => B1; ok: (value: TaskValueOf<S>) => B2; },
+	cases: {
+		err: (
+			error: S extends infer InferredItem
+				? (InferredItem extends Task<infer TaskResultPayload>
+					? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+						? TaskResultError
+						: never)
+					: never)
+				: never,
+		) => B1;
+		ok: (
+			value: S extends infer InferredItem
+				? (InferredItem extends Task<infer TaskResultPayload>
+					? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+						? TaskResultValue
+						: never)
+					: never)
+				: never,
+		) => B2;
+	},
 ): (task: S) => Task<Awaited<MatchReturn<[B1, B2]>>>;
 // Standalone mappers carry their channel types on annotated handler parameters, so infer each
 // channel and each return from the cases object instead of trying to reverse-infer the source.
 function matchTaskResult<E, A, const B1, const B2>(
 	cases: { err: (error: E) => B1; ok: (value: A) => B2; },
 ): (task: Task.Result<E, A>) => Task<Awaited<MatchReturn<[B1, B2]>>>;
-function matchTaskResult<E, A, B>(
+function matchTaskResult<E, A, const B>(
 	cases: { err: (error: E) => B; ok: (value: A) => B; },
-): (task: Task.Result<E, A>) => Task<Awaited<B>>;
+): (task: Task.Result<E, A>) => Task<Awaited<MatchReturn<[B]>>>;
 function matchTaskResult(cases: any): any {
 	return matchTaskResultCases(cases);
 }
 
 function matchValueTaskResult<S extends Task.Result<unknown, unknown>, const B1, const B2>(
 	task: S,
-	cases: { err: (error: TaskErrOf<S>) => B1; ok: (value: TaskValueOf<S>) => B2; },
+	cases: {
+		err: (
+			error: S extends infer InferredItem
+				? (InferredItem extends Task<infer TaskResultPayload>
+					? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+						? TaskResultError
+						: never)
+					: never)
+				: never,
+		) => B1;
+		ok: (
+			value: S extends infer InferredItem
+				? (InferredItem extends Task<infer TaskResultPayload>
+					? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+						? TaskResultValue
+						: never)
+					: never)
+				: never,
+		) => B2;
+	},
 ): Task<Awaited<MatchReturn<[B1, B2]>>>;
 function matchValueTaskResult(task: Task.Result<any, any>, cases: any): any {
 	return matchTaskResultCases(cases)(task);
@@ -243,7 +368,7 @@ export const TaskResult = {
 	 */
 	tryCatch:
 		<const E, A>(
-			fn: (signal?: AbortSignal) => Awaitable<A>,
+			fn: (signal?: AbortSignal) => A | PromiseLike<A> | Deferred<A>,
 			options: { onError: (error: unknown) => E; },
 		): Task.Result<E, Awaited<A>> =>
 		(signal) =>
@@ -258,8 +383,8 @@ export const TaskResult = {
 	/**
 	 * Transforms the success value inside a Task.Result.
 	 *
-	 * @see {@link Task.Result.chain} to sequence operations that themselves return a Task.Result.
-	 * @see {@link Task.Result.mapError} to transform the error value instead of the success value.
+	 * @see {@link Task | Task.Result.chain} to sequence operations that themselves return a Task.Result.
+	 * @see {@link Task | Task.Result.mapError} to transform the error value instead of the success value.
 	 *
 	 * @example
 	 * ```ts
@@ -274,7 +399,7 @@ export const TaskResult = {
 	/**
 	 * Transforms the error value inside a Task.Result.
 	 *
-	 * @see {@link Task.Result.map} to transform the success value instead of the error value.
+	 * @see {@link Task | Task.Result.map} to transform the success value instead of the error value.
 	 *
 	 * @example
 	 * ```ts
@@ -286,20 +411,92 @@ export const TaskResult = {
 	 */
 	mapError:
 		<E, F, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-			transform: (error: E & TaskErrOf<S>) => F,
+			transform: (
+				error:
+					& E
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+			) => F,
 		) =>
 		<A = never>(
-			task: S & Task.Result<NoInfer<E & TaskErrOf<S>>, TaskValueParam<S, A>>,
-		): Task.Result<F, TaskValueFor<S, A>> =>
-			Task.map(CoreResult.mapError<E & TaskErrOf<S>, F>(transform))(
-				task as unknown as Task.Result<E & TaskErrOf<S>, TaskValueFor<S, A>>,
+			task:
+				& S
+				& Task.Result<
+					NoInfer<
+						& E
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never)
+					>,
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: NoInfer<
+							(S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never)
+						>)
+				>,
+		): Task.Result<
+			F,
+			(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never))
+		> =>
+			Task.map(
+				CoreResult.mapError<
+					& E
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+					F
+				>(transform),
+			)(
+				task as unknown as Task.Result<
+					& E
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never))
+				>,
 			),
 
 	/**
 	 * Chains Task.Result computations. If the first succeeds, passes the value to transform.
 	 * If the first fails, propagates the error.
 	 *
-	 * @see {@link Task.Result.map} to transform the inner value without returning a new Task.Result.
+	 * @see {@link Task | Task.Result.map} to transform the inner value without returning a new Task.Result.
 	 *
 	 * @example
 	 * ```ts
@@ -323,7 +520,7 @@ export const TaskResult = {
 	 * annotated handler parameters. Handlers that return unrelated types widen to the union of
 	 * their returns, so a sync branch beside an async one needs no annotation.
 	 *
-	 * @see {@link Task.Result.matchValue} to dispatch on a Task directly and return the union of
+	 * @see {@link Task | Task.Result.matchValue} to dispatch on a Task directly and return the union of
 	 * handler returns.
 	 *
 	 * @example
@@ -344,7 +541,7 @@ export const TaskResult = {
 	 * Promise-returning handlers yield their resolved values.
 	 *
 	 * Dispatches on the value itself, which suits direct elimination outside pipelines
-	 * (render bodies, one-off branches); use {@link Task.Result.match} inside `pipe`. The returned
+	 * (render bodies, one-off branches); use {@link Task | Task.Result.match} inside `pipe`. The returned
 	 * value stays lazy.
 	 *
 	 * @example
@@ -361,7 +558,7 @@ export const TaskResult = {
 	 * Recovers from an error by providing a fallback Task.Result.
 	 * The fallback can produce a different success type or resolve with a different error type.
 	 *
-	 * @see {@link Task.Result.recoverUnless} to conditionally recover based on the error value.
+	 * @see {@link Task | Task.Result.recoverUnless} to conditionally recover based on the error value.
 	 *
 	 * @example
 	 * ```ts
@@ -376,17 +573,183 @@ export const TaskResult = {
 			E1,
 			T extends Task.Result<unknown, unknown>,
 			S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>,
-		>(fallback: (error: E1 & TaskErrOf<S>) => T) =>
+		>(
+			fallback: (
+				error:
+					& E1
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+			) => T,
+		) =>
 		<A = never>(
-			task: S & Task.Result<NoInfer<E1 & TaskErrOf<S>>, TaskValueParam<S, A>>,
-		): Task.Result<TaskErrOf<T>, TaskValueFor<S, A> | TaskValueOf<T>> =>
-			Task.chain((result: Result<E1 & TaskErrOf<S>, TaskValueFor<S, A>>) =>
+			task:
+				& S
+				& Task.Result<
+					NoInfer<
+						& E1
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never)
+					>,
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: NoInfer<
+							(S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never)
+						>)
+				>,
+		): Task.Result<
+			(T extends infer InferredItem
+				? (InferredItem extends Task<infer TaskResultPayload>
+					? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+						? TaskResultError
+						: never)
+					: never)
+				: never),
+			| (([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never))
+			| (T extends infer InferredItem
+				? (InferredItem extends Task<infer TaskResultPayload>
+					? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+						? TaskResultValue
+						: never)
+					: never)
+				: never)
+		> =>
+			Task.chain((
+				result: Result<
+					& E1
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never))
+				>,
+			) =>
 				CoreResult.is.err(result)
-					? fallback(result.error) as Task.Result<TaskErrOf<T>, TaskValueFor<S, A> | TaskValueOf<T>>
-					: Task.make(result as unknown as Result<TaskErrOf<T>, TaskValueFor<S, A> | TaskValueOf<T>>)
-			)(task as unknown as Task<Result<E1 & TaskErrOf<S>, TaskValueFor<S, A>>>) as unknown as Task.Result<
-				TaskErrOf<T>,
-				TaskValueFor<S, A> | TaskValueOf<T>
+					? fallback(result.error) as Task.Result<
+						(T extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never),
+						| (([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never))
+						| (T extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never)
+					>
+					: Task.make(
+						result as unknown as Result<
+							(T extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+										? TaskResultError
+										: never)
+									: never)
+								: never),
+							| (([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+											? TaskResultValue
+											: never)
+										: never)
+									: never))
+							| (T extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never)
+						>,
+					)
+			)(
+				task as unknown as Task<
+					Result<
+						& E1
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never),
+						(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never))
+					>
+				>,
+			) as unknown as Task.Result<
+				(T extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+							? TaskResultError
+							: never)
+						: never)
+					: never),
+				| (([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+					: (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never))
+				| (T extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never)
 			>,
 
 	/**
@@ -395,7 +758,7 @@ export const TaskResult = {
 	 * @see {@link Predicate} to build reusable error tests from combinators.
 	 * The fallback can produce a different success type, widening the result to `Task.Result<E1 | E2, A | B>`.
 	 *
-	 * @see {@link Task.Result.recover} for unconditional error recovery.
+	 * @see {@link Task | Task.Result.recover} for unconditional error recovery.
 	 *
 	 * @example
 	 * ```ts
@@ -410,19 +773,174 @@ export const TaskResult = {
 	 */
 	recoverUnless:
 		<E1, E2 = never, B = never, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-			isBlocked: Predicate<E1 & TaskErrOf<S>>,
-			fallback: (error: E1 & TaskErrOf<S>) => Task.Result<E2, B>,
+			isBlocked: Predicate<
+				& E1
+				& (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+							? TaskResultError
+							: never)
+						: never)
+					: never)
+			>,
+			fallback: (
+				error:
+					& E1
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+			) => Task.Result<E2, B>,
 		) =>
 		<Ex extends E1 = E1, A = never>(
-			task: S & Task.Result<TaskErrParam<S, E1, Ex>, TaskValueParam<S, A>>,
-		): Task.Result<TaskErrFor<S, Ex> | E2, TaskValueFor<S, A> | B> =>
-			Task.chain((result: Result<TaskErrFor<S, Ex>, TaskValueFor<S, A>>) =>
-				CoreResult.is.err(result) && !isBlocked(result.error as unknown as E1 & TaskErrOf<S>)
-					? fallback(result.error as unknown as E1 & TaskErrOf<S>)
-					: Task.make(result as unknown as Result<TaskErrFor<S, Ex> | E2, TaskValueFor<S, A> | B>)
-			)(task as unknown as Task<Result<TaskErrFor<S, Ex>, TaskValueFor<S, A>>>) as unknown as Task.Result<
-				TaskErrFor<S, Ex> | E2,
-				TaskValueFor<S, A> | B
+			task:
+				& S
+				& Task.Result<
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: NoInfer<
+							& E1
+							& (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+										? TaskResultError
+										: never)
+									: never)
+								: never)
+						>),
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: NoInfer<
+							(S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never)
+						>)
+				>,
+		): Task.Result<
+			(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+							? TaskResultError
+							: never)
+						: never)
+					: never)) | E2,
+			(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never)) | B
+		> =>
+			Task.chain((
+				result: Result<
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never)),
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never))
+				>,
+			) =>
+				CoreResult.is.err(result)
+					&& !isBlocked(
+						result.error as unknown as
+							& E1
+							& (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+										? TaskResultError
+										: never)
+									: never)
+								: never),
+					)
+					? fallback(
+						result.error as unknown as
+							& E1
+							& (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+										? TaskResultError
+										: never)
+									: never)
+								: never),
+					)
+					: Task.make(
+						result as unknown as Result<
+							(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+											? TaskResultError
+											: never)
+										: never)
+									: never)) | E2,
+							(([Task.Result<unknown, unknown>] extends [S] ? true
+								: false) extends true ? A
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+											? TaskResultValue
+											: never)
+										: never)
+									: never)) | B
+						>,
+					)
+			)(
+				task as unknown as Task<
+					Result<
+						(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+										? TaskResultError
+										: never)
+									: never)
+								: never)),
+						(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never))
+					>
+				>,
+			) as unknown as Task.Result<
+				(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+					: (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never)) | E2,
+				(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+					: (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never)) | B
 			>,
 
 	/**
@@ -441,19 +959,38 @@ export const TaskResult = {
 		<B>(fallback: () => B) =>
 		<S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
 			task: S,
-		): Task<Awaited<TaskValueOf<S> | B>> =>
+		): Task<
+			Awaited<
+				(S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never) | B
+			>
+		> =>
 		(signal) =>
 			Deferred.from.Promise(
-				Deferred.to.Promise((task as unknown as Task.Result<unknown, TaskValueOf<S>>)(signal)).then(
-					CoreResult.getOrElse<B>(fallback),
-				),
+				Deferred.to.Promise(
+					(task as unknown as Task.Result<
+						unknown,
+						(S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never)
+					>)(signal),
+				).then(CoreResult.getOrElse<B>(fallback)),
 			),
 
 	/**
 	 * Executes a side effect on the success value without changing the Task.Result.
 	 * Useful for logging or debugging.
 	 *
-	 * @see {@link Task.Result.tapError} to perform a side effect on the error value.
+	 * @see {@link Task | Task.Result.tapError} to perform a side effect on the error value.
 	 *
 	 * @example
 	 * ```ts
@@ -465,16 +1002,63 @@ export const TaskResult = {
 	 */
 	tap:
 		<A, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-			sideEffect: (value: A & TaskValueOf<S>) => void,
+			sideEffect: (
+				value:
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never),
+			) => void,
 		) =>
-		<E = never>(task: S & Task.Result<E, NoInfer<A & TaskValueOf<S>>>): Task.Result<E, A & TaskValueOf<S>> =>
-			Task.map(CoreResult.tap<A & TaskValueOf<S>>(sideEffect))(task),
+		<E = never>(
+			task:
+				& S
+				& Task.Result<
+					E,
+					NoInfer<
+						& A
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never)
+					>
+				>,
+		): Task.Result<
+			E,
+			& A
+			& (S extends infer InferredItem
+				? (InferredItem extends Task<infer TaskResultPayload>
+					? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+						? TaskResultValue
+						: never)
+					: never)
+				: never)
+		> =>
+			Task.map(
+				CoreResult.tap<
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never)
+				>(sideEffect),
+			)(task),
 
 	/**
 	 * Executes a side effect on the error value without changing the Task.Result.
 	 * Useful for logging or reporting async errors.
 	 *
-	 * @see {@link Task.Result.tap} to perform a side effect on the success value.
+	 * @see {@link Task | Task.Result.tap} to perform a side effect on the success value.
 	 *
 	 * @example
 	 * ```ts
@@ -487,13 +1071,103 @@ export const TaskResult = {
 	 */
 	tapError:
 		<E, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-			sideEffect: (error: E & TaskErrOf<S>) => void,
+			sideEffect: (
+				error:
+					& E
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+			) => void,
 		) =>
 		<Ex extends E = E, A = never>(
-			task: S & Task.Result<TaskErrParam<S, E, Ex>, TaskValueParam<S, A>>,
-		): Task.Result<TaskErrFor<S, Ex>, TaskValueFor<S, A>> =>
-			Task.map(CoreResult.tapError<TaskErrFor<S, Ex>>(sideEffect as (error: TaskErrFor<S, Ex>) => void))(
-				task as unknown as Task.Result<TaskErrFor<S, Ex>, TaskValueFor<S, A>>,
+			task:
+				& S
+				& Task.Result<
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: NoInfer<
+							& E
+							& (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+										? TaskResultError
+										: never)
+									: never)
+								: never)
+						>),
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: NoInfer<
+							(S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never)
+						>)
+				>,
+		): Task.Result<
+			(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+							? TaskResultError
+							: never)
+						: never)
+					: never)),
+			(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never))
+		> =>
+			Task.map(
+				CoreResult.tapError<
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never))
+				>(
+					sideEffect as (
+						error: ([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+										? TaskResultError
+										: never)
+									: never)
+								: never),
+					) => void,
+				),
+			)(
+				task as unknown as Task.Result<
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? Ex
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never)),
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never))
+				>,
 			),
 
 	/**
@@ -516,21 +1190,68 @@ export const TaskResult = {
 			taskResultFunction:
 				& S
 				& Task.Result<
-					NoInfer<SourceValue<S, Task.Result<unknown, unknown>, TaskErrOf<S>, E1>>,
-					(value: A) => SourceDefault<S, Task.Result<unknown, unknown>> extends true ? B : FunctionReturnOf<TaskValueOf<S>>
+					NoInfer<
+						(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? E1
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+										? TaskResultError
+										: never)
+									: never)
+								: never))
+					>,
+					(
+						value: A,
+					) => ([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? B
+						: ((S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never) extends (value: never) => infer TaskResultFunctionReturn ? TaskResultFunctionReturn : never)
 				>,
 		): Task.Result<
-			SourceValue<S, Task.Result<unknown, unknown>, TaskErrOf<S>, E1> | E2,
-			SourceDefault<S, Task.Result<unknown, unknown>> extends true ? B
-				: FunctionReturnOf<TaskValueOf<S>>
+			(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? E1
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+							? TaskResultError
+							: never)
+						: never)
+					: never)) | E2,
+			([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? B
+				: ((S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never) extends (value: never) => infer TaskResultFunctionReturn ? TaskResultFunctionReturn
+					: never)
 		> =>
 		(signal) =>
 			Deferred.from.Promise(
 				Promise.all([
 					Deferred.to.Promise(
 						(taskResultFunction as unknown as Task.Result<
-							SourceValue<S, Task.Result<unknown, unknown>, TaskErrOf<S>, E1>,
-							(value: A) => SourceDefault<S, Task.Result<unknown, unknown>> extends true ? B : FunctionReturnOf<TaskValueOf<S>>
+							(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? E1
+								: (S extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+											? TaskResultError
+											: never)
+										: never)
+									: never)),
+							(value: A) => ([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? B
+								: ((S extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+											? TaskResultValue
+											: never)
+										: never)
+									: never) extends (value: never) => infer TaskResultFunctionReturn ? TaskResultFunctionReturn
+									: never)
 						>)(signal),
 					),
 					Deferred.to.Promise(taskResultValue(signal)),
@@ -568,8 +1289,20 @@ export const TaskResult = {
 	 */
 	assignTo:
 		<K extends string>(key: K) =>
-		<E = never, A = unknown>(task: Task.Result<E, A>): Task.Result<E, AssignedField<K, A>> =>
-			mapTaskResult<A, AssignedField<K, A>>((value) => ({ [key]: value } as AssignedField<K, A>))(task),
+		<E = never, A = unknown>(
+			task: Task.Result<E, A>,
+		): Task.Result<
+			E,
+			(K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>) : never)
+		> =>
+			mapTaskResult<
+				A,
+				(K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>) : never)
+			>((
+				value,
+			) => ({
+				[key]: value,
+			} as (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>) : never)))(task),
 
 	/**
 	 * Evaluates a new Task.Result using the current accumulator and attaches the output to a new key.
@@ -589,19 +1322,41 @@ export const TaskResult = {
 	 * ```
 	 */
 	assign:
-		<K extends string, E2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Task.Result<E2, B>) =>
-		<E1 = never>(task: Task.Result<E1, A>): Task.Result<E1 | E2, A & AssignedField<K, B>> =>
-			chainTaskResult<A, Task.Result<E2, A & AssignedField<K, B>>>((acc) =>
-				mapTaskResult<B, A & AssignedField<K, B>>((val) => {
-					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as A & AssignedField<K, B>;
+		<K extends string, E2, A extends object, B>(
+			key: K & ([K & `${(A extends unknown ? keyof A : never) & (string | number)}`] extends [never] ? unknown : never),
+			transform: (value: A) => Task.Result<E2, B>,
+		) =>
+		<E1 = never>(
+			task: Task.Result<E1, A>,
+		): Task.Result<
+			E1 | E2,
+			A & (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>) : never)
+		> =>
+			chainTaskResult<
+				A,
+				Task.Result<
+					E2,
+					A & (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>) : never)
+				>
+			>((acc) =>
+				mapTaskResult<
+					B,
+					A & (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>) : never)
+				>((val) => {
+					const accumulator = { ...(acc as unknown as Record<string, unknown>), [key]: val } as
+						& A
+						& (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>) : never);
 					return accumulator;
 				})(transform(acc))
-			)(task) as Task.Result<E1 | E2, A & AssignedField<K, B>>,
+			)(task) as Task.Result<
+				E1 | E2,
+				A & (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>) : never)
+			>,
 
 	/**
 	 * Combines a record of Task.Results into a single Task.Result of a record. Own string and symbol keys are processed in key order; inherited fields are not supported.
-	 * Evaluates all tasks in parallel, forwarding the AbortSignal down to each sub-task.
-	 * Returns the first Err encountered in key order. A field whose value is `undefined` is skipped and typed optional in the output record.
+	 * Evaluates all tasks in parallel on a signal linked to the caller's, forwarding it down to each field task.
+	 * Settles with the first Err in completion order and aborts the remaining fields; an already-aborted caller signal settles `Err(Aborted)` before any field task starts. A field whose value is `undefined` is skipped and typed optional in the output record.
 	 * An input typed with an index signature — `Record<string, Task.Result<...>>` — types every output
 	 * field optional, because the dictionary does not promise which keys are present.
 	 *
@@ -613,33 +1368,169 @@ export const TaskResult = {
 	 * }); // Task.Result({ name: "Alice", age: 30 })
 	 * ```
 	 */
-	struct:
-		<T extends object = {}>(
-			fields: T & { readonly [K in FieldKeys<T>]?: Task.Result<unknown, unknown> | undefined; },
-		): Task.Result<TaskErrOf<TaskFieldsOf<T>>, TaskStructOutput<T>> =>
-		(signal) =>
-			Deferred.from.Promise((() => {
-				type E = TaskErrOf<TaskFieldsOf<T>>;
-				type R = TaskStructOutput<T>;
-				type StructResult = Result<E, R>;
-				const keys = Reflect.ownKeys(fields).filter((key) => (fields as Record<PropertyKey, unknown>)[key] !== undefined);
-				const len = keys.length;
-				const promises = new Array<Promise<Result<unknown, unknown>>>(len);
-				for (let i = 0; i < len; i++) {
-					promises[i] = Deferred.to.Promise((fields[keys[i] as keyof T] as Task.Result<unknown, unknown>)(signal));
-				}
-				return Promise.all(promises).then((results) => {
-					const record = {} as R;
-					for (let i = 0; i < len; i++) {
-						const res = results[i];
-						if (CoreResult.is.err(res)) {
-							return res as unknown as StructResult;
+	struct: <T extends object = {}>(
+		fields: T & { readonly [K in (T extends unknown ? keyof T : never)]?: Task.Result<unknown, unknown> | undefined; },
+	): Task.Result<
+		((T extends object ? T[keyof T] : never) extends infer InferredItem
+			? (InferredItem extends Task<infer TaskResultPayload>
+				? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+					? TaskResultError
+					: never)
+				: never)
+			: never) | Aborted,
+		(T extends unknown ? {
+				[
+					StructKey in keyof (
+						& {
+							[K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K]:
+								(T[K] extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+											? TaskResultValue
+											: never)
+										: never)
+									: never);
 						}
-						record[keys[i] as keyof R] = res.value as R[keyof R];
+						& {
+							[
+								K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K
+								: never
+							]?:
+								(NonNullable<T[K]> extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+											? TaskResultValue
+											: never)
+										: never)
+									: never);
+						}
+					)
+				]: (
+					& {
+						[
+							K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
+						]:
+							(T[K] extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never);
 					}
-					return CoreResult.make.ok(record) as StructResult;
-				});
-			})()),
+					& {
+						[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?:
+							(NonNullable<T[K]> extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never);
+					}
+				)[StructKey];
+			}
+			: never)
+	> => {
+		type StructReturn = ReturnType<typeof TaskResult.struct<T>>;
+		type StructResult = StructReturn extends Task<infer Resolved> ? Resolved : never;
+		type Out = StructResult extends infer U
+			? U extends { readonly kind: "Ok"; readonly value: infer ValuePayload; } ? ValuePayload : never
+			: never;
+		return (callerSignal) =>
+			Deferred.from.Promise(
+				new Promise<
+					Result<
+						((T extends object ? T[keyof T] : never) extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never) | Aborted,
+						Out
+					>
+				>((resolve) => {
+					type StructE =
+						| ((T extends object ? T[keyof T] : never) extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never)
+						| Aborted;
+					type R = Out;
+
+					if (callerSignal?.aborted) {
+						resolve(CoreResult.make.err(Aborted.make(callerSignal.reason)));
+						return;
+					}
+
+					const keys = Reflect.ownKeys(fields).filter((key) => (fields as Record<PropertyKey, unknown>)[key] !== undefined);
+					const len = keys.length;
+					if (len === 0) {
+						resolve(CoreResult.make.ok({} as R));
+						return;
+					}
+
+					const internalController = new AbortController();
+					const activeSignal = internalController.signal;
+
+					let isSettled = false;
+
+					// oxlint-disable-next-line prefer-const
+					let onCallerAbort: () => void;
+
+					const settle = (result: Result<StructE, R>): void => {
+						isSettled = true;
+						if (callerSignal) {
+							callerSignal.removeEventListener("abort", onCallerAbort);
+						}
+						if (CoreResult.is.err(result)) {
+							internalController.abort();
+						}
+						resolve(result);
+					};
+
+					onCallerAbort = () => {
+						settle(CoreResult.make.err(Aborted.make(callerSignal!.reason)));
+					};
+
+					if (callerSignal) {
+						callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+					}
+
+					const values = new Array<unknown>(len);
+					let completedCount = 0;
+
+					const onFieldSettled = (index: number) => (fieldResult: Result<unknown, unknown>): void => {
+						if (isSettled) {
+							return;
+						}
+						if (CoreResult.is.err(fieldResult)) {
+							settle(fieldResult as unknown as Result<StructE, R>);
+							return;
+						}
+						values[index] = fieldResult.value;
+						completedCount++;
+						if (completedCount === len) {
+							const record = {} as R;
+							for (let j = 0; j < len; j++) {
+								record[keys[j] as keyof R] = values[j] as R[keyof R];
+							}
+							settle(CoreResult.make.ok(record));
+						}
+					};
+
+					for (let i = 0; i < len; i++) {
+						const key = keys[i];
+						const fieldTask = fields[key as keyof T] as Task.Result<unknown, unknown>;
+						void Deferred.to.Promise(fieldTask(activeSignal)).then(onFieldSettled(i));
+					}
+				}),
+			);
+	},
 
 	/**
 	 * Retries a fallible Task.Result according to a RetryPolicy.
@@ -708,8 +1599,8 @@ export const TaskResult = {
 	 * The loader receives the caller's signal, and the run settles with `Aborted` when the signal
 	 * aborts before the next page starts.
 	 *
-	 * @see {@link Task.Result.all} to run independent tasks instead of a cursor chain.
-	 * @see {@link Task.Result.poll} to repeat one task until its value is ready.
+	 * @see {@link Task | Task.Result.all} to run independent tasks instead of a cursor chain.
+	 * @see {@link Task | Task.Result.poll} to repeat one task until its value is ready.
 	 *
 	 * @example
 	 * ```ts
@@ -762,7 +1653,7 @@ export const TaskResult = {
 	 * `Task.Result.retry`.
 	 *
 	 * @see {@link Task.poll} for the infallible form.
-	 * @see {@link Task.Result.retry} to repeat a failed attempt rather than a successful one.
+	 * @see {@link Task | Task.Result.retry} to repeat a failed attempt rather than a successful one.
 	 *
 	 * @example
 	 * ```ts
@@ -866,7 +1757,7 @@ export const TaskResult = {
 	 * - If caller's `signal` is already aborted, returns `Aborted` immediately without starting work.
 	 * - If caller's `signal` aborts during execution, cancels active work and settles immediately with `Aborted`.
 	 *
-	 * @see {@link Task.Result.allSettled} to collect all outcomes without short-circuiting on failure.
+	 * @see {@link Task | Task.Result.allSettled} to collect all outcomes without short-circuiting on failure.
 	 *
 	 * @example
 	 * ```ts
@@ -880,12 +1771,67 @@ export const TaskResult = {
 		<T extends readonly Task.Result<unknown, unknown>[]>(
 			tasks: readonly [...T],
 			options?: { concurrency?: number; },
-		): Task.Result<TaskErrOf<T[number]> | Aborted, { [K in keyof T]: TaskValueOf<T[K]>; }> =>
+		): Task.Result<
+			(T[number] extends infer InferredItem
+				? (InferredItem extends Task<infer TaskResultPayload>
+					? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+						? TaskResultError
+						: never)
+					: never)
+				: never) | Aborted,
+			{
+				[K in keyof T]:
+					(T[K] extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never);
+			}
+		> =>
 		(callerSignal) =>
 			Deferred.from.Promise(
-				new Promise<Result<TaskErrOf<T[number]> | Aborted, { [K in keyof T]: TaskValueOf<T[K]>; }>>((resolve) => {
-					type AllE = TaskErrOf<T[number]> | Aborted;
-					type Results = { [K in keyof T]: TaskValueOf<T[K]>; };
+				new Promise<
+					Result<
+						(T[number] extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never) | Aborted,
+						{
+							[K in keyof T]:
+								(T[K] extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+											? TaskResultValue
+											: never)
+										: never)
+									: never);
+						}
+					>
+				>((resolve) => {
+					type AllE =
+						| (T[number] extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never)
+						| Aborted;
+					type Results = {
+						[K in keyof T]:
+							(T[K] extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never);
+					};
 
 					if (callerSignal?.aborted) {
 						resolve(CoreResult.make.err(Aborted.make(callerSignal.reason)));
@@ -981,8 +1927,8 @@ export const TaskResult = {
 	 *   work; an abort during execution cancels every task and settles with `Aborted`.
 	 * - An empty input settles `Err` with an empty tuple — there is no success to wait for.
 	 *
-	 * @see {@link Task.Result.all} to require every task to succeed instead of taking the first success.
-	 * @see {@link Task.Result.recover} for sequential fallback, which pays each provider's full
+	 * @see {@link Task | Task.Result.all} to require every task to succeed instead of taking the first success.
+	 * @see {@link Task | Task.Result.recover} for sequential fallback, which pays each provider's full
 	 *     latency before the next starts rather than racing them.
 	 *
 	 * @example
@@ -1005,79 +1951,201 @@ export const TaskResult = {
 	any:
 		<T extends readonly Task.Result<unknown, unknown>[]>(
 			tasks: readonly [...T],
-		): Task.Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>> =>
+		): Task.Result<
+			({
+				readonly [ErrKey in keyof T]:
+					(T[ErrKey] extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never);
+			}) | Aborted,
+			({
+				[ValueKey in keyof T]:
+					(T[ValueKey] extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never);
+			}[number])
+		> =>
 		(callerSignal) =>
-			Deferred.from.Promise(new Promise<Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>>((resolve) => {
-				if (callerSignal?.aborted) {
-					resolve(CoreResult.make.err(Aborted.make(callerSignal.reason)));
-					return;
-				}
-
-				const len = tasks.length;
-				if (len === 0) {
-					resolve(CoreResult.make.err(Object.freeze([]) as unknown as AnyErrorsOf<T>));
-					return;
-				}
-
-				const controllers = new Array<AbortController | undefined>(len);
-				const taskSettled = new Array<boolean>(len);
-				const errors = new Array(len);
-				let errCount = 0;
-				let isSettled = false;
-
-				// oxlint-disable-next-line prefer-const
-				let onCallerAbort: () => void;
-
-				const settle = (result: Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>): void => {
-					isSettled = true;
-					if (callerSignal) {
-						callerSignal.removeEventListener("abort", onCallerAbort);
-					}
-					// Only tasks that started and have not settled are aborted — the winner keeps its
-					// signal alive, and a task that never launched has no controller to abort.
-					for (let i = 0; i < len; i++) {
-						if (!taskSettled[i]) {
-							controllers[i]?.abort();
-						}
-					}
-					resolve(result);
-				};
-
-				onCallerAbort = () => {
-					settle(CoreResult.make.err(Aborted.make(callerSignal!.reason)));
-				};
-
-				if (callerSignal) {
-					callerSignal.addEventListener("abort", onCallerAbort, { once: true });
-				}
-
-				const onSettled = (index: number) => (res: Result<unknown, unknown>): void => {
-					taskSettled[index] = true;
-					if (isSettled) {
-						return; // a late settlement from an aborted loser is observed and ignored
-					}
-					if (CoreResult.is.ok(res)) {
-						settle(CoreResult.make.ok(res.value) as Result<AnyErrorsOf<T> | Aborted, AnyValuesOf<T>>);
+			Deferred.from.Promise(
+				new Promise<
+					Result<
+						({
+							readonly [ErrKey in keyof T]:
+								(T[ErrKey] extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+											? TaskResultError
+											: never)
+										: never)
+									: never);
+						}) | Aborted,
+						({
+							[ValueKey in keyof T]:
+								(T[ValueKey] extends infer InferredItem
+									? (InferredItem extends Task<infer TaskResultPayload>
+										? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+											? TaskResultValue
+											: never)
+										: never)
+									: never);
+						}[number])
+					>
+				>((resolve) => {
+					if (callerSignal?.aborted) {
+						resolve(CoreResult.make.err(Aborted.make(callerSignal.reason)));
 						return;
 					}
-					errors[index] = res.error;
-					errCount++;
-					if (errCount === len) {
-						settle(CoreResult.make.err(Object.freeze(errors) as unknown as AnyErrorsOf<T>));
-					}
-				};
 
-				for (let i = 0; i < len; i++) {
-					// A factory may cancel the caller synchronously; work after that point must never
-					// start, so the launch loop stops as soon as the run has settled.
-					if (isSettled) {
-						break;
+					const len = tasks.length;
+					if (len === 0) {
+						resolve(
+							CoreResult.make.err(
+								Object.freeze(
+									[],
+								) as unknown as ({
+									readonly [ErrKey in keyof T]:
+										(T[ErrKey] extends infer InferredItem
+											? (InferredItem extends Task<infer TaskResultPayload>
+												? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+													? TaskResultError
+													: never)
+												: never)
+											: never);
+								}),
+							),
+						);
+						return;
 					}
-					const controller = new AbortController();
-					controllers[i] = controller;
-					void Deferred.to.Promise(tasks[i](controller.signal)).then(onSettled(i));
-				}
-			})),
+
+					const controllers = new Array<AbortController | undefined>(len);
+					const taskSettled = new Array<boolean>(len);
+					const errors = new Array(len);
+					let errCount = 0;
+					let isSettled = false;
+
+					// oxlint-disable-next-line prefer-const
+					let onCallerAbort: () => void;
+
+					const settle = (
+						result: Result<
+							({
+								readonly [ErrKey in keyof T]:
+									(T[ErrKey] extends infer InferredItem
+										? (InferredItem extends Task<infer TaskResultPayload>
+											? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+												? TaskResultError
+												: never)
+											: never)
+										: never);
+							}) | Aborted,
+							({
+								[ValueKey in keyof T]:
+									(T[ValueKey] extends infer InferredItem
+										? (InferredItem extends Task<infer TaskResultPayload>
+											? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+												? TaskResultValue
+												: never)
+											: never)
+										: never);
+							}[number])
+						>,
+					): void => {
+						isSettled = true;
+						if (callerSignal) {
+							callerSignal.removeEventListener("abort", onCallerAbort);
+						}
+						// Only tasks that started and have not settled are aborted — the winner keeps its
+						// signal alive, and a task that never launched has no controller to abort.
+						for (let i = 0; i < len; i++) {
+							if (!taskSettled[i]) {
+								controllers[i]?.abort();
+							}
+						}
+						resolve(result);
+					};
+
+					onCallerAbort = () => {
+						settle(CoreResult.make.err(Aborted.make(callerSignal!.reason)));
+					};
+
+					if (callerSignal) {
+						callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+					}
+
+					const onSettled = (index: number) => (res: Result<unknown, unknown>): void => {
+						taskSettled[index] = true;
+						if (isSettled) {
+							return; // a late settlement from an aborted loser is observed and ignored
+						}
+						if (CoreResult.is.ok(res)) {
+							settle(
+								CoreResult.make.ok(res.value) as Result<
+									({
+										readonly [ErrKey in keyof T]:
+											(T[ErrKey] extends infer InferredItem
+												? (InferredItem extends Task<infer TaskResultPayload>
+													? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+														? TaskResultError
+														: never)
+													: never)
+												: never);
+									}) | Aborted,
+									({
+										[ValueKey in keyof T]:
+											(T[ValueKey] extends infer InferredItem
+												? (InferredItem extends Task<infer TaskResultPayload>
+													? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+														? TaskResultValue
+														: never)
+													: never)
+												: never);
+									}[number])
+								>,
+							);
+							return;
+						}
+						errors[index] = res.error;
+						errCount++;
+						if (errCount === len) {
+							settle(
+								CoreResult.make.err(
+									Object.freeze(
+										errors,
+									) as unknown as ({
+										readonly [ErrKey in keyof T]:
+											(T[ErrKey] extends infer InferredItem
+												? (InferredItem extends Task<infer TaskResultPayload>
+													? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+														? TaskResultError
+														: never)
+													: never)
+												: never);
+									}),
+								),
+							);
+						}
+					};
+
+					for (let i = 0; i < len; i++) {
+						// A factory may cancel the caller synchronously; work after that point must never
+						// start, so the launch loop stops as soon as the run has settled.
+						if (isSettled) {
+							break;
+						}
+						const controller = new AbortController();
+						controllers[i] = controller;
+						void Deferred.to.Promise(tasks[i](controller.signal)).then(onSettled(i));
+					}
+				}),
+			),
 
 	/**
 	 * Runs a list of fallible tasks in parallel and collects all outcomes (`Ok` and `Err`)
@@ -1089,9 +2157,15 @@ export const TaskResult = {
 	 * // [Ok(val1), Err(err2), Ok(val3)]
 	 * ```
 	 */
-	allSettled: <T extends readonly Task.Result<any, any>[]>(
+	allSettled: <T extends readonly Task.Result<unknown, unknown>[]>(
 		tasks: readonly [...T],
-	): Task<{ [K in keyof T]: TaskValue<T[K]>; }> => Task.all<T>(tasks),
+	): Task<
+		{
+			[K in keyof T]:
+				(T[K] extends infer InferredItem ? (InferredItem extends Task<infer TaskResultPayload> ? TaskResultPayload : never)
+					: never);
+		}
+	> => Task.all<T>(tasks),
 
 	/**
 	 * Narrows the Ok value with a predicate or type guard. If the predicate returns false,
@@ -1107,29 +2181,176 @@ export const TaskResult = {
 	 */
 	ensure:
 		(<A, const E2 = never, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-			predicate: Predicate<TaskValueFor<S, A>>,
-			onFail: (value: TaskValueFor<S, A>) => E2,
+			predicate: Predicate<
+				(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+					: (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never))
+			>,
+			onFail: (
+				value: ([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+					: (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never),
+			) => E2,
 		) =>
-		<E1 = never>(task: S & Task.Result<E1, TaskValueParam<S, A>>): Task.Result<E1 | E2, TaskValueFor<S, A>> =>
+		<E1 = never>(
+			task:
+				& S
+				& Task.Result<
+					E1,
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: NoInfer<
+							(S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue : never)
+									: never)
+								: never)
+						>)
+				>,
+		): Task.Result<
+			E1 | E2,
+			(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+				: (S extends infer InferredItem
+					? (InferredItem extends Task<infer TaskResultPayload>
+						? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+							? TaskResultValue
+							: never)
+						: never)
+					: never))
+		> =>
 		(signal) =>
 			Deferred.from.Promise(
-				Deferred.to.Promise((task as unknown as Task.Result<E1, TaskValueFor<S, A>>)(signal)).then(
-					CoreResult.ensure<TaskValueFor<S, A>, E2>(predicate, onFail),
-				),
+				Deferred.to.Promise((task as unknown as Task.Result<
+					E1,
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never))
+				>)(signal)).then(CoreResult.ensure<
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never)),
+					E2
+				>(predicate, onFail)),
 			)) as unknown as {
 				<
 					A,
-					B extends TaskValueFor<S, A>,
+					B
+						extends (([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue : never)
+									: never)
+								: never)),
 					const E2 = never,
 					S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>,
 				>(
-					refinement: Refinement<TaskValueFor<S, A>, B>,
-					onFail: (value: TaskValueFor<S, A>) => E2,
-				): <E1 = never>(task: S & Task.Result<E1, TaskValueParam<S, A>>) => Task.Result<E1 | E2, B>;
+					refinement: Refinement<
+						(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never)),
+						B
+					>,
+					onFail: (
+						value: ([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never),
+					) => E2,
+				): <E1 = never>(
+					task:
+						& S
+						& Task.Result<
+							E1,
+							(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+								: NoInfer<
+									(S extends infer InferredItem
+										? (InferredItem extends Task<infer TaskResultPayload>
+											? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+												? TaskResultValue
+												: never)
+											: never)
+										: never)
+								>)
+						>,
+				) => Task.Result<E1 | E2, B>;
 				<A, const E2 = never, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-					predicate: (value: TaskValueFor<S, A>) => boolean,
-					onFail: (value: TaskValueFor<S, A>) => E2,
-				): <E1 = never>(task: S & Task.Result<E1, TaskValueParam<S, A>>) => Task.Result<E1 | E2, TaskValueFor<S, A>>;
+					predicate: (
+						value: ([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never),
+					) => boolean,
+					onFail: (
+						value: ([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+							: (S extends infer InferredItem
+								? (InferredItem extends Task<infer TaskResultPayload>
+									? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+										? TaskResultValue
+										: never)
+									: never)
+								: never),
+					) => E2,
+				): <E1 = never>(
+					task:
+						& S
+						& Task.Result<
+							E1,
+							(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+								: NoInfer<
+									(S extends infer InferredItem
+										? (InferredItem extends Task<infer TaskResultPayload>
+											? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+												? TaskResultValue
+												: never)
+											: never)
+										: never)
+								>)
+						>,
+				) => Task.Result<
+					E1 | E2,
+					(([Task.Result<unknown, unknown>] extends [S] ? true : false) extends true ? A
+						: (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never))
+				>;
 			},
 
 	/**
@@ -1148,14 +2369,76 @@ export const TaskResult = {
 	 */
 	mapBoth:
 		<E1, E2, A, B, S extends Task.Result<unknown, unknown> = Task.Result<unknown, unknown>>(
-			onErr: (error: E1 & TaskErrOf<S>) => E2,
-			onOk: (value: A & TaskValueOf<S>) => B,
+			onErr: (
+				error:
+					& E1
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+								? TaskResultError
+								: never)
+							: never)
+						: never),
+			) => E2,
+			onOk: (
+				value:
+					& A
+					& (S extends infer InferredItem
+						? (InferredItem extends Task<infer TaskResultPayload>
+							? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+								? TaskResultValue
+								: never)
+							: never)
+						: never),
+			) => B,
 		) =>
-		(task: S & Task.Result<NoInfer<E1 & TaskErrOf<S>>, NoInfer<A & TaskValueOf<S>>>): Task.Result<E2, B> =>
+		(
+			task:
+				& S
+				& Task.Result<
+					NoInfer<
+						& E1
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never)
+					>,
+					NoInfer<
+						& A
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never)
+					>
+				>,
+		): Task.Result<E2, B> =>
 		(signal) =>
 			Deferred.from.Promise(
-				Deferred.to.Promise((task as unknown as Task.Result<E1 & TaskErrOf<S>, A & TaskValueOf<S>>)(signal)).then(
-					CoreResult.mapBoth(onErr, onOk),
-				),
+				Deferred.to.Promise(
+					(task as unknown as Task.Result<
+						& E1
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Err"; } & { readonly error: infer TaskResultError; }
+									? TaskResultError
+									: never)
+								: never)
+							: never),
+						& A
+						& (S extends infer InferredItem
+							? (InferredItem extends Task<infer TaskResultPayload>
+								? (TaskResultPayload extends { readonly kind: "Ok"; } & { readonly value: infer TaskResultValue; }
+									? TaskResultValue
+									: never)
+								: never)
+							: never)
+					>)(signal),
+				).then(CoreResult.mapBoth(onErr, onOk)),
 			),
 };

@@ -1,6 +1,6 @@
-import type { WithKind } from "../internal/InternalTypes";
 import { toNonNegativeMs, toOptionalWindowMs } from "../internal/Numbers.ts";
 import { Duration } from "../Types/Duration.ts";
+import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
 import type { Predicate } from "./Predicate.ts";
 import { Result } from "./Result.ts";
@@ -50,6 +50,11 @@ export type CircuitBreaker<E = unknown> = {
 	 * - While `Open`: fast-fails immediately in 0ms with `CircuitBreaker.OpenError<E>`.
 	 * - While `HalfOpen`: allows a single probe call while fast-failing concurrent requests.
 	 *
+	 * While the circuit is `Open` with cooldown remaining, or a `HalfOpen` probe is in flight, an
+	 * already-aborted `options.signal` settles with `Aborted` without touching the breaker. On the
+	 * paths that start a task (`Closed`, and `HalfOpen` with no probe in flight), the signal is
+	 * passed to the task, and an abort that arrives after the task started is observed by the task.
+	 *
 	 * @see {@link CircuitBreaker.reset} to manually force circuit recovery back to Closed state.
 	 *
 	 * @param task - The fallible async computation to run.
@@ -58,7 +63,7 @@ export type CircuitBreaker<E = unknown> = {
 	readonly run: <EIn extends E = never, A = never>(
 		task: Task.Result<EIn, A>,
 		options?: { readonly signal?: AbortSignal; },
-	) => Deferred<Result<EIn | CircuitBreaker.OpenError<E>, A>>;
+	) => Deferred<Result<EIn | CircuitBreaker.OpenError<E> | Aborted, A>>;
 
 	/**
 	 * Resets the breaker to `Closed` and clears recorded failures.
@@ -82,7 +87,7 @@ export namespace CircuitBreaker {
 	/**
 	 * An error returned when a protected task is fast-failed because the circuit breaker is open or probing.
 	 */
-	export type OpenError<E = unknown> = WithKind<"CircuitOpenError"> & {
+	export type OpenError<E = unknown> = { readonly kind: "CircuitOpenError"; } & {
 		/**
 		 * The error from the failed task that caused the circuit to trip open.
 		 */
@@ -98,7 +103,7 @@ export namespace CircuitBreaker {
 	/**
 	 * Normal operating state: calls are passed through to the downstream service.
 	 */
-	export type ClosedState = WithKind<"Closed"> & {
+	export type ClosedState = { readonly kind: "Closed"; } & {
 		/**
 		 * The number of recorded failures currently counted towards `failureThreshold`.
 		 */
@@ -108,7 +113,7 @@ export namespace CircuitBreaker {
 	/**
 	 * Tripped operating state: downstream calls are blocked and fast-failed in 0ms.
 	 */
-	export type OpenState<E = unknown> = WithKind<"Open"> & {
+	export type OpenState<E = unknown> = { readonly kind: "Open"; } & {
 		/**
 		 * Epoch timestamp (milliseconds) when the circuit tripped to Open.
 		 */
@@ -128,7 +133,7 @@ export namespace CircuitBreaker {
 	/**
 	 * Trial recovery state: allows single-probe trial requests to evaluate downstream recovery.
 	 */
-	export type HalfOpenState = WithKind<"HalfOpen"> & {
+	export type HalfOpenState = { readonly kind: "HalfOpen"; } & {
 		/**
 		 * Whether a trial probe is currently executing against the downstream service.
 		 */
@@ -448,9 +453,17 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 	const run = <EIn extends E = E, A = unknown>(
 		task: Task.Result<EIn, A>,
 		callerOptions?: { readonly signal?: AbortSignal; },
-	): Deferred<Result<EIn | CircuitBreaker.OpenError<E>, A>> => {
+	): Deferred<Result<EIn | CircuitBreaker.OpenError<E> | Aborted, A>> => {
 		const signal = callerOptions?.signal;
 		const now = Date.now();
+		const settleAborted = (
+			abortedSignal: AbortSignal,
+		): Deferred<Result<EIn | CircuitBreaker.OpenError<E> | Aborted, A>> =>
+			Deferred.from.Promise(
+				Promise.resolve<Result<EIn | CircuitBreaker.OpenError<E> | Aborted, A>>(
+					Result.make.err(Aborted.make(abortedSignal.reason)),
+				),
+			);
 
 		if (currentKind === "Closed") {
 			return executeClosed(task, signal);
@@ -459,6 +472,9 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 		if (currentKind === "Open") {
 			const elapsed = now - openedAt;
 			if (elapsed < resetTimeoutMs) {
+				if (signal !== undefined && signal.aborted) {
+					return settleAborted(signal);
+				}
 				const retryAfter = Duration.milliseconds(Math.max(0, resetTimeoutMs - elapsed));
 				const openErr: CircuitBreaker.OpenError<E> = { kind: "CircuitOpenError", lastError: lastError as E, retryAfter };
 				return Deferred.from.Promise(Promise.resolve(Result.make.err(openErr)));
@@ -475,6 +491,9 @@ const makeCircuitBreaker = <E = unknown>(options: CircuitBreaker.Options<E>): Ci
 
 		// currentKind === "HalfOpen"
 		if (activeProbe !== undefined) {
+			if (signal !== undefined && signal.aborted) {
+				return settleAborted(signal);
+			}
 			const openErr: CircuitBreaker.OpenError<E> = {
 				kind: "CircuitOpenError",
 				lastError: lastError as E,
@@ -554,8 +573,8 @@ export const CircuitBreaker = {
 		/**
 		 * Checks whether a circuit breaker state is Closed.
 		 *
-		 * @see {@link CircuitBreaker.is.open} for checking if the circuit is tripped Open.
-		 * @see {@link CircuitBreaker.is.halfOpen} for checking if the circuit is in trial recovery HalfOpen.
+		 * @see {@link CircuitBreaker | CircuitBreaker.is.open} for checking if the circuit is tripped Open.
+		 * @see {@link CircuitBreaker | CircuitBreaker.is.halfOpen} for checking if the circuit is in trial recovery HalfOpen.
 		 *
 		 * @example
 		 * ```ts
@@ -570,8 +589,8 @@ export const CircuitBreaker = {
 		/**
 		 * Checks whether a circuit breaker state is Open.
 		 *
-		 * @see {@link CircuitBreaker.is.closed} for checking if the circuit is healthy Closed.
-		 * @see {@link CircuitBreaker.is.halfOpen} for checking if the circuit is in trial recovery HalfOpen.
+		 * @see {@link CircuitBreaker | CircuitBreaker.is.closed} for checking if the circuit is healthy Closed.
+		 * @see {@link CircuitBreaker | CircuitBreaker.is.halfOpen} for checking if the circuit is in trial recovery HalfOpen.
 		 *
 		 * @example
 		 * ```ts
@@ -586,8 +605,8 @@ export const CircuitBreaker = {
 		/**
 		 * Checks whether a circuit breaker state is HalfOpen.
 		 *
-		 * @see {@link CircuitBreaker.is.closed} for checking if the circuit is healthy Closed.
-		 * @see {@link CircuitBreaker.is.open} for checking if the circuit is tripped Open.
+		 * @see {@link CircuitBreaker | CircuitBreaker.is.closed} for checking if the circuit is healthy Closed.
+		 * @see {@link CircuitBreaker | CircuitBreaker.is.open} for checking if the circuit is tripped Open.
 		 *
 		 * @example
 		 * ```ts

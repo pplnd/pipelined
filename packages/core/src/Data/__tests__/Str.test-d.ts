@@ -39,6 +39,15 @@ describe("Str type-level tests", () => {
 
 	it("inspects regex combinators", () => {
 		expectTypeOf(pipe("hello", Str.match(/l+/u))).toEqualTypeOf<Maybe<Str.Match>>();
+		expectTypeOf<Str.Match["indices"]>().toEqualTypeOf<
+			Maybe<
+				{
+					readonly full: Maybe<readonly [number, number]>;
+					readonly captures: readonly Maybe<readonly [number, number]>[];
+					readonly groups: ReadonlyMap<string, Maybe<readonly [number, number]>>;
+				}
+			>
+		>();
 		expectTypeOf(pipe("hello", Str.test(/l+/u))).toEqualTypeOf<boolean>();
 		expectTypeOf(Str.NonEmpty.from.string("hello")).toEqualTypeOf<Maybe<Str.NonEmpty>>();
 	});

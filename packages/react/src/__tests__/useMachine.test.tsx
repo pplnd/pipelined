@@ -58,7 +58,7 @@ test("useMachine: unhandled events return the current state unchanged", () => {
 	});
 
 	expect(result.current.state.kind).toBe("halted");
-	expect(afterUnhandled?.kind).toBe("halted");
+	expect(afterUnhandled).toStrictEqual({ kind: "halted" });
 });
 
 test("useMachine: queues events sent before the actor starts (child-effect ordering)", () => {
@@ -193,4 +193,96 @@ test("useMachine: StrictMode replays pre-mount events into the surviving actor",
 	);
 
 	expect(observed).toBe("2");
+});
+
+test("useMachine: a throwing initial entry propagates out of the mount effect", () => {
+	const boom = new Error("entry failed");
+	let handled = 0;
+	const throwingEntryMachine = Machine.make<Machine.State<"idle"> | Machine.State<"busy">, { readonly GO: void; }>({
+		idle: {
+			entry: () => {
+				throw boom;
+			},
+			on: {
+				GO: () => {
+					handled += 1;
+					return Machine.state("busy");
+				},
+			},
+		},
+		busy: { on: {} },
+	});
+	function Panel() {
+		const { send } = useMachine(throwingEntryMachine, { initial: Machine.state("idle") });
+		return <Child onMount={() => send({ kind: "GO", value: undefined })} />;
+	}
+
+	expect(() => render(<Panel />)).toThrow(boom);
+	expect(handled).toBe(0);
+});
+
+test("useMachine: a throwing transition handler propagates out of send and the component keeps rendering", () => {
+	const boom = new Error("handler failed");
+	const failingMachine = Machine.make<
+		Machine.State<"idle"> | Machine.State<"busy">,
+		{ readonly BOOM: void; readonly GO: void; }
+	>({
+		idle: {
+			on: {
+				BOOM: () => {
+					throw boom;
+				},
+				GO: () => Machine.state("busy"),
+			},
+		},
+		busy: { on: {} },
+	});
+	const { result } = renderHook(() => useMachine(failingMachine, { initial: Machine.state("idle") }));
+
+	expect(() => {
+		act(() => {
+			result.current.send({ kind: "BOOM", value: undefined });
+		});
+	}).toThrow(boom);
+	expect(result.current.state.kind).toBe("idle");
+
+	act(() => {
+		result.current.send({ kind: "GO", value: undefined });
+	});
+
+	expect(result.current.state.kind).toBe("busy");
+});
+
+test("useMachine: a throwing queued event propagates out of the mount effect and stops the drain", () => {
+	const boom = new Error("queued handler failed");
+	let observedState = "";
+	const machine = Machine.make<
+		Machine.State<"counting", { readonly n: number; }> | Machine.State<"halted">,
+		{ readonly FAIL: void; readonly BUMP: void; }
+	>({
+		counting: {
+			on: {
+				FAIL: () => {
+					throw boom;
+				},
+				BUMP: ({ value }) => Machine.state("counting", { n: value.n + 1 }),
+			},
+		},
+		halted: { on: {} },
+	});
+	function Panel() {
+		const { state, send } = useMachine(machine, { initial: Machine.state("counting", { n: 1 }) });
+		observedState = state.kind === "counting" ? String(state.value.n) : state.kind;
+		return (
+			<Child
+				onMount={() => {
+					send({ kind: "FAIL", value: undefined });
+					send({ kind: "BUMP", value: undefined });
+				}}
+			/>
+		);
+	}
+
+	expect(() => render(<Panel />)).toThrow(boom);
+	expect(observedState).toBe("1");
 });

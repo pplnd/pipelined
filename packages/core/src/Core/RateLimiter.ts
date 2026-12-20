@@ -1,4 +1,3 @@
-import type { WithKind } from "../internal/InternalTypes";
 import { toOptionalTimerMs, toPositiveInteger } from "../internal/Numbers";
 import { scheduleTimer } from "../internal/timers.ts";
 import { Duration } from "../Types/Duration.ts";
@@ -61,7 +60,7 @@ export namespace RateLimiter {
 	/**
 	 * A call settled without running because the quota had no permit for it.
 	 */
-	export type LimitError = WithKind<"RateLimitExceeded"> & {
+	export type LimitError = { readonly kind: "RateLimitExceeded"; } & {
 		/**
 		 * How long until the oldest admitted call expires, rounded up to whole milliseconds.
 		 */

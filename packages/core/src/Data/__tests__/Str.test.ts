@@ -519,11 +519,40 @@ test("match: captures and offsets distinguish an empty match from an absent grou
 	expect(match.value.groups.get("empty")).toStrictEqual(Maybe.make.some(""));
 	expect(match.value.indices).toStrictEqual(
 		Maybe.make.some({
-			ranges: [zero, zero, Maybe.make.none()],
+			full: zero,
+			captures: [zero, Maybe.make.none()],
 			groups: new Map<string, Maybe<number[]>>([["empty", zero], ["suffix", Maybe.make.none()]]),
 		}),
 	);
 	expect(match.value.index).toStrictEqual(Maybe.make.some(0));
+});
+
+test("match: indices.full and indices.captures align with captures", () => {
+	const match = Str.match(/(?<user>\w+)@(?<domain>\w+)/du)("user@example");
+	if (match.kind === "None") { throw new Error("expected a match"); }
+
+	expect(match.value.captures).toStrictEqual([Maybe.make.some("user"), Maybe.make.some("example")]);
+	expect(match.value.indices).toStrictEqual(
+		Maybe.make.some({
+			full: Maybe.make.some([0, 12]),
+			captures: [Maybe.make.some([0, 4]), Maybe.make.some([5, 12])],
+			groups: new Map<string, Maybe<number[]>>([["user", Maybe.make.some([0, 4])], ["domain", Maybe.make.some([5, 12])]]),
+		}),
+	);
+});
+
+test("match: indices.captures aligns a nonparticipating optional group with None", () => {
+	const match = Str.match(/(?<optional>a)?(?<required>b)/du)("b");
+	if (match.kind === "None") { throw new Error("expected a match"); }
+
+	expect(match.value.captures).toStrictEqual([Maybe.make.none(), Maybe.make.some("b")]);
+	expect(match.value.indices).toStrictEqual(
+		Maybe.make.some({
+			full: Maybe.make.some([0, 1]),
+			captures: [Maybe.make.none(), Maybe.make.some([0, 1])],
+			groups: new Map<string, Maybe<number[]>>([["optional", Maybe.make.none()], ["required", Maybe.make.some([0, 1])]]),
+		}),
+	);
 });
 
 test("split: empty text and nonparticipating captures have distinct slots", () => {

@@ -35,17 +35,12 @@ const makeAccessors = <S, A>(get: (structure: S) => A, set: (value: A) => (struc
 	set,
 });
 // One property is selected at runtime. Writes must be valid for every possible selection.
-type Property<S, K extends keyof S> = K extends unknown ? Lens<S, S[K]> : never;
-type RequiredField<S> = keyof { [K in keyof S as {} extends Pick<S, K> ? never : K]: S[K]; };
-const makeProperty = <S>() => <K extends RequiredField<S> & keyof S>(key: K) =>
-	makeAccessors<S, S[K]>(
-		(structure) => structure[key],
-		(value) => (structure) => ({ ...structure, [key]: value } as S),
-	) as Property<S, K>;
-
-type ReadOnlyLens = { readonly get: (structure: never) => unknown; };
-type LensStructure<L> = L extends { readonly get: (structure: infer S) => unknown; } ? S : never;
-type LensValue<L> = L extends { readonly get: (structure: never) => infer A; } ? A : never;
+const makeProperty =
+	<S>() => <K extends keyof { [P in keyof S as {} extends Pick<S, P> ? never : P]: S[P]; } & keyof S>(key: K) =>
+		makeAccessors<S, S[K]>(
+			(structure) => structure[key],
+			(value) => (structure) => ({ ...structure, [key]: value } as S),
+		) as K extends unknown ? Lens<S, S[K]> : never;
 
 /**
  * Utilities for reading, overwriting, and transforming values within data structures
@@ -59,7 +54,7 @@ export const Lens = {
 		/**
 		 * Constructs a Lens from getter and setter functions.
 		 *
-		 * @see {@link Lens.from.property} to create a Lens focused on an object property.
+		 * @see {@link Lens | Lens.from.property} to create a Lens focused on an object property.
 		 *
 		 * @example
 		 * ```ts
@@ -81,7 +76,7 @@ export const Lens = {
 		 * every possible property.
 		 * Call with the structure type first, then the key.
 		 *
-		 * @see {@link Lens.from.accessors} to construct a Lens from custom getter and setter functions.
+		 * @see {@link Lens | Lens.from.accessors} to construct a Lens from custom getter and setter functions.
 		 *
 		 * @example
 		 * ```ts
@@ -107,8 +102,16 @@ export const Lens = {
 	 * pipe(account, Lens.get(emailLens)); // "dev@example.com"
 	 * ```
 	 */
-	get: <L extends ReadOnlyLens>(lens: L) => (structure: LensStructure<L>): LensValue<L> =>
-		(lens as unknown as { readonly get: (structure: LensStructure<L>) => LensValue<L>; }).get(structure),
+	get:
+		<L extends { readonly get: (structure: never) => unknown; }>(lens: L) =>
+		(
+			structure: L extends { readonly get: (structure: infer S) => unknown; } ? S : never,
+		): L extends { readonly get: (structure: never) => infer A; } ? A : never =>
+			(lens as unknown as {
+				readonly get: (
+					structure: L extends { readonly get: (structure: infer S) => unknown; } ? S : never,
+				) => L extends { readonly get: (structure: never) => infer A; } ? A : never;
+			}).get(structure),
 
 	/**
 	 * Replaces the focused value within a structure, returning a new structure.

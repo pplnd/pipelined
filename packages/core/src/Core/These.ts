@@ -1,4 +1,4 @@
-import type { MatchReturn, WithFirst, WithKind, WithSecond } from "../internal/InternalTypes";
+import type { MatchReturn } from "../internal/InternalTypes";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import { type Pair, Pair as CorePair } from "./Pair.ts";
 
@@ -29,11 +29,11 @@ export type These<A, B> = These.First<A> | These.Second<B> | These.Both<A, B>;
 
 export namespace These {
 	/** Only the first value is present. */
-	export type First<A> = WithKind<"First"> & WithFirst<A>;
+	export type First<A> = { readonly kind: "First"; } & { readonly first: A; };
 	/** Only the second value is present. */
-	export type Second<B> = WithKind<"Second"> & WithSecond<B>;
+	export type Second<B> = { readonly kind: "Second"; } & { readonly second: B; };
 	/** Both values are present. */
-	export type Both<A, B> = WithKind<"Both"> & WithFirst<A> & WithSecond<B>;
+	export type Both<A, B> = { readonly kind: "Both"; } & { readonly first: A; } & { readonly second: B; };
 }
 
 const makeFirst = <A>(value: A): These.First<A> => ({ kind: "First", first: value });
@@ -58,9 +58,6 @@ const matchTheseCases =
 		return cases.both(these.first, these.second);
 	};
 
-type TheseFirstOf<S> = S extends These.First<infer A> ? A : S extends These.Both<infer A, unknown> ? A : never;
-type TheseSecondOf<S> = S extends These.Second<infer B> ? B : S extends These.Both<unknown, infer B> ? B : never;
-
 // Handlers that cannot share one return type — an async branch beside a sync one, or an input
 // that is a choice between variant-only These values — infer each handler on its own and widen to
 // the union of their returns. The channels come from the whole input, not from one branch.
@@ -70,14 +67,33 @@ type TheseSecondOf<S> = S extends These.Second<infer B> ? B : S extends These.Bo
 // constraint and resolves on the shared-return overload below.
 function matchThese<S extends These<unknown, unknown>, const B1, const B2, const B3>(
 	cases: {
-		first: (first: TheseFirstOf<S>) => B1;
-		second: (second: TheseSecondOf<S>) => B2;
-		both: (first: TheseFirstOf<S>, second: TheseSecondOf<S>) => B3;
+		first: (
+			first: S extends These.First<infer FirstOnly> ? FirstOnly
+				: S extends These.Both<infer FirstBoth, unknown> ? FirstBoth
+				: never,
+		) => B1;
+		second: (
+			second: S extends These.Second<infer SecondOnly> ? SecondOnly
+				: S extends These.Both<unknown, infer SecondBoth> ? SecondBoth
+				: never,
+		) => B2;
+		both: (
+			first: S extends These.First<infer FirstOnly> ? FirstOnly
+				: S extends These.Both<infer FirstBoth, unknown> ? FirstBoth
+				: never,
+			second: S extends These.Second<infer SecondOnly> ? SecondOnly
+				: S extends These.Both<unknown, infer SecondBoth> ? SecondBoth : never,
+		) => B3;
 	},
 ): (these: S) => MatchReturn<[B1, B2, B3]>;
-function matchThese<A, B, C>(
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchThese<A, B, const B1, const B2, const B3>(
+	cases: { first: (first: A) => B1; second: (second: B) => B2; both: (first: A, second: B) => B3; },
+): (these: These<A, B>) => MatchReturn<[B1, B2, B3]>;
+function matchThese<A, B, const C>(
 	cases: { first: (first: A) => C; second: (second: B) => C; both: (first: A, second: B) => C; },
-): (these: These<A, B>) => C;
+): (these: These<A, B>) => MatchReturn<[C]>;
 function matchThese(cases: any): any {
 	return matchTheseCases(cases);
 }
@@ -85,9 +101,24 @@ function matchThese(cases: any): any {
 function matchValueThese<S extends These<unknown, unknown>, const B1, const B2, const B3>(
 	these: S,
 	cases: {
-		first: (first: TheseFirstOf<S>) => B1;
-		second: (second: TheseSecondOf<S>) => B2;
-		both: (first: TheseFirstOf<S>, second: TheseSecondOf<S>) => B3;
+		first: (
+			first: S extends These.First<infer FirstOnly> ? FirstOnly
+				: S extends These.Both<infer FirstBoth, unknown> ? FirstBoth
+				: never,
+		) => B1;
+		second: (
+			second: S extends These.Second<infer SecondOnly> ? SecondOnly
+				: S extends These.Both<unknown, infer SecondBoth> ? SecondBoth
+				: never,
+		) => B2;
+		both: (
+			first: S extends These.First<infer FirstOnly> ? FirstOnly
+				: S extends These.Both<infer FirstBoth, unknown> ? FirstBoth
+				: never,
+			second: S extends These.Second<infer SecondOnly> ? SecondOnly
+				: S extends These.Both<unknown, infer SecondBoth> ? SecondBoth
+				: never,
+		) => B3;
 	},
 ): MatchReturn<[B1, B2, B3]>;
 function matchValueThese(these: These<any, any>, cases: any): any {
@@ -437,7 +468,7 @@ export const These = {
 		 * Converts a These to a Maybe containing a Pair if both values are present.
 		 * Returns Some([first, second]) for Both; returns None for First and Second.
 		 *
-		 * @see {@link These.from.Pair} to create a These.Both from a Pair.
+		 * @see {@link These | These.from.Pair} to create a These.Both from a Pair.
 		 *
 		 * @example
 		 * ```ts
@@ -455,7 +486,7 @@ export const These = {
 		/**
 		 * Creates a These.Both holding both values of a Pair.
 		 *
-		 * @see {@link These.to.Pair} to extract a Pair from a These when both values are present.
+		 * @see {@link These | These.to.Pair} to extract a Pair from a These when both values are present.
 		 *
 		 * @example
 		 * ```ts

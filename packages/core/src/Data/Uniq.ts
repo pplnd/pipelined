@@ -2,18 +2,11 @@
 // Imports
 // =============================================================================
 import { Maybe } from "../Core/Maybe.ts";
-import { type NonEmpty as InternalNonEmpty, type NonEmptyArr } from "../internal/InternalTypes";
 import type { Brand } from "../Types/Brand.ts";
 
 // =============================================================================
 // Types
 // =============================================================================
-/**
- * A branded type representing a unique collection with at least one element.
- */
-type NonEmptySet<A> = Brand<InternalNonEmpty<"Uniq">, ReadonlySet<A>>;
-
-type SetValue<S> = S extends ReadonlySet<infer A> ? A : never;
 
 // =============================================================================
 // Private Helpers & Combinator Implementations
@@ -43,7 +36,7 @@ const isEmpty = <A>(set: ReadonlySet<A>): boolean => set.size === 0;
  * Uniq.is.nonEmpty(Uniq.empty());      // false
  * ```
  */
-const isNonEmpty = <A>(set: ReadonlySet<A>): set is NonEmptySet<A> => set.size > 0;
+const isNonEmpty = <A>(set: ReadonlySet<A>): set is Brand<"NonEmptyUniq", ReadonlySet<A>> => set.size > 0;
 
 /**
  * Creates an empty unique set.
@@ -72,8 +65,8 @@ const singleton = <A>(item: A): ReadonlySet<A> => new globalThis.Set([item]);
 /**
  * Creates a unique set from an array of elements.
  *
- * @see {@link Uniq.NonEmpty.from.set} to refine the result to a set with at least one value.
- * @see {@link Arr.NonEmpty.from.array} to refine an array to a non-empty array, the array counterpart.
+ * @see {@link Uniq | Uniq.NonEmpty.from.set} to refine the result to a set with at least one value.
+ * @see {@link Arr | Arr.NonEmpty.from.array} to refine an array to a non-empty array, the array counterpart.
  *
  * @example
  * ```ts
@@ -106,28 +99,40 @@ const size = <A>(set: ReadonlySet<A>): number => set.size;
  * @see {@link remove} for deleting an element from a set.
  * @see {@link toggle} for toggling presence of an element.
  */
-const insert = <const A>(item: A) => <S extends ReadonlySet<unknown>>(set: S): ReadonlySet<SetValue<S> | A> => {
-	if ((set as ReadonlySet<unknown>).has(item)) {
-		return set as ReadonlySet<SetValue<S> | A>;
-	}
-	const result = new globalThis.Set<SetValue<S> | A>(set as ReadonlySet<SetValue<S>>);
-	result.add(item);
-	return result;
-};
+const insert =
+	<const A>(item: A) =>
+	<S extends ReadonlySet<unknown>>(set: S): ReadonlySet<
+		(S extends ReadonlySet<infer Value> ? Value : never) | A
+	> => {
+		if ((set as ReadonlySet<unknown>).has(item)) {
+			return set as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never) | A>;
+		}
+		const result = new globalThis.Set<(S extends ReadonlySet<infer Value> ? Value : never) | A>(
+			set as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>,
+		);
+		result.add(item);
+		return result;
+	};
 
 /**
  * Returns a new set with the element removed.
  *
  * @see {@link insert} for adding an element to a set.
  */
-const remove = <A>(item: A) => <S extends ReadonlySet<unknown>>(set: S): ReadonlySet<SetValue<S>> => {
-	if (!(set as ReadonlySet<unknown>).has(item)) {
-		return set as ReadonlySet<SetValue<S>>;
-	}
-	const result = new globalThis.Set<SetValue<S>>(set as ReadonlySet<SetValue<S>>);
-	result.delete(item as unknown as SetValue<S>);
-	return result;
-};
+const remove =
+	<A>(item: A) =>
+	<S extends ReadonlySet<unknown>>(set: S): ReadonlySet<
+		(S extends ReadonlySet<infer Value> ? Value : never)
+	> => {
+		if (!(set as ReadonlySet<unknown>).has(item)) {
+			return set as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>;
+		}
+		const result = new globalThis.Set<(S extends ReadonlySet<infer Value> ? Value : never)>(
+			set as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>,
+		);
+		result.delete(item as unknown as (S extends ReadonlySet<infer Value> ? Value : never));
+		return result;
+	};
 
 /**
  * Toggles presence of an element in a set.
@@ -135,15 +140,21 @@ const remove = <A>(item: A) => <S extends ReadonlySet<unknown>>(set: S): Readonl
  * @see {@link insert} for unconditionally adding an element.
  * @see {@link remove} for unconditionally removing an element.
  */
-const toggle = <const A>(item: A) => <S extends ReadonlySet<unknown>>(set: S): ReadonlySet<SetValue<S> | A> => {
-	const result = new globalThis.Set<SetValue<S> | A>(set as ReadonlySet<SetValue<S>>);
-	if (result.has(item)) {
-		result.delete(item);
-	} else {
-		result.add(item);
-	}
-	return result;
-};
+const toggle =
+	<const A>(item: A) =>
+	<S extends ReadonlySet<unknown>>(set: S): ReadonlySet<
+		(S extends ReadonlySet<infer Value> ? Value : never) | A
+	> => {
+		const result = new globalThis.Set<(S extends ReadonlySet<infer Value> ? Value : never) | A>(
+			set as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>,
+		);
+		if (result.has(item)) {
+			result.delete(item);
+		} else {
+			result.add(item);
+		}
+		return result;
+	};
 
 /**
  * Transforms each element of a set into a new set.
@@ -197,12 +208,19 @@ const filterMap = <A, B>(transform: (item: A) => Maybe<B>) => (set: ReadonlySet<
  * @see {@link difference} for subtracting elements.
  */
 const union =
-	<const B>(other: ReadonlySet<B>) => <S extends ReadonlySet<unknown>>(set: S): ReadonlySet<SetValue<S> | B> => {
-		const native = set as unknown as Set<SetValue<S>>;
+	<const B>(other: ReadonlySet<B>) =>
+	<S extends ReadonlySet<unknown>>(set: S): ReadonlySet<
+		(S extends ReadonlySet<infer Value> ? Value : never) | B
+	> => {
+		const native = set as unknown as Set<(S extends ReadonlySet<infer Value> ? Value : never)>;
 		if (typeof native.union === "function") {
-			return native.union(other as unknown as ReadonlySet<SetValue<S>>) as unknown as ReadonlySet<SetValue<S> | B>;
+			return native.union(
+				other as unknown as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>,
+			) as unknown as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never) | B>;
 		}
-		const result = new globalThis.Set<SetValue<S> | B>(set as ReadonlySet<SetValue<S>>);
+		const result = new globalThis.Set<(S extends ReadonlySet<infer Value> ? Value : never) | B>(
+			set as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>,
+		);
 		for (const item of other) {
 			result.add(item);
 		}
@@ -216,18 +234,21 @@ const union =
  * @see {@link difference} for subtracting elements.
  */
 const intersection =
-	<B>(other: ReadonlySet<B>) => <S extends ReadonlySet<unknown>>(set: S): ReadonlySet<SetValue<S>> => {
-		const native = set as unknown as Set<SetValue<S>>;
+	<B>(other: ReadonlySet<B>) =>
+	<S extends ReadonlySet<unknown>>(set: S): ReadonlySet<
+		(S extends ReadonlySet<infer Value> ? Value : never)
+	> => {
+		const native = set as unknown as Set<(S extends ReadonlySet<infer Value> ? Value : never)>;
 		// Set.prototype.intersection iterates the smaller set (TC39), so the native fast path
 		// preserves the input's iteration order only when the input is not the larger set.
 		if (typeof native.intersection === "function" && native.size <= other.size) {
-			return native.intersection(other as unknown as ReadonlySet<SetValue<S>>);
+			return native.intersection(other as unknown as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>);
 		}
 		const lookup = other as ReadonlySet<unknown>;
-		const result = new globalThis.Set<SetValue<S>>();
+		const result = new globalThis.Set<(S extends ReadonlySet<infer Value> ? Value : never)>();
 		for (const item of set) {
 			if (lookup.has(item)) {
-				result.add(item as SetValue<S>);
+				result.add(item as (S extends ReadonlySet<infer Value> ? Value : never));
 			}
 		}
 		return result;
@@ -239,20 +260,24 @@ const intersection =
  * @see {@link union} for combining all elements.
  * @see {@link intersection} for keeping only common elements.
  */
-const difference = <B>(other: ReadonlySet<B>) => <S extends ReadonlySet<unknown>>(set: S): ReadonlySet<SetValue<S>> => {
-	const native = set as unknown as Set<SetValue<S>>;
-	if (typeof native.difference === "function") {
-		return native.difference(other as unknown as ReadonlySet<SetValue<S>>);
-	}
-	const lookup = other as ReadonlySet<unknown>;
-	const result = new globalThis.Set<SetValue<S>>();
-	for (const item of set) {
-		if (!lookup.has(item)) {
-			result.add(item as SetValue<S>);
+const difference =
+	<B>(other: ReadonlySet<B>) =>
+	<S extends ReadonlySet<unknown>>(set: S): ReadonlySet<
+		(S extends ReadonlySet<infer Value> ? Value : never)
+	> => {
+		const native = set as unknown as Set<(S extends ReadonlySet<infer Value> ? Value : never)>;
+		if (typeof native.difference === "function") {
+			return native.difference(other as unknown as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>);
 		}
-	}
-	return result;
-};
+		const lookup = other as ReadonlySet<unknown>;
+		const result = new globalThis.Set<(S extends ReadonlySet<infer Value> ? Value : never)>();
+		for (const item of set) {
+			if (!lookup.has(item)) {
+				result.add(item as (S extends ReadonlySet<infer Value> ? Value : never));
+			}
+		}
+		return result;
+	};
 
 /**
  * Returns `true` if `set` is a subset of `other`.
@@ -263,9 +288,9 @@ const difference = <B>(other: ReadonlySet<B>) => <S extends ReadonlySet<unknown>
  * ```
  */
 const isSubsetOf = <B>(other: ReadonlySet<B>) => <S extends ReadonlySet<unknown>>(set: S): boolean => {
-	const native = set as unknown as Set<SetValue<S>>;
+	const native = set as unknown as Set<(S extends ReadonlySet<infer Value> ? Value : never)>;
 	if (typeof native.isSubsetOf === "function") {
-		return native.isSubsetOf(other as unknown as ReadonlySet<SetValue<S>>);
+		return native.isSubsetOf(other as unknown as ReadonlySet<(S extends ReadonlySet<infer Value> ? Value : never)>);
 	}
 	const lookup = other as ReadonlySet<unknown>;
 	for (const item of set) {
@@ -305,30 +330,31 @@ const toArray = <A>(set: ReadonlySet<A>): readonly A[] => [...set];
 // --- NonEmpty helpers ---
 const UniqNonEmptyConst = {
 	/**
-	 * Creates a NonEmptySet containing a single element.
+	 * Creates a non-empty set containing a single element.
 	 *
 	 * @example
 	 * ```ts
-	 * Uniq.NonEmpty.singleton(42); // NonEmptySet(1) { 42 }
+	 * Uniq.NonEmpty.singleton(42); // Set(1) { 42 }
 	 * ```
 	 */
-	singleton: <A>(item: A): NonEmptySet<A> => new globalThis.Set([item]) as unknown as NonEmptySet<A>,
+	singleton: <A>(item: A): Brand<"NonEmptyUniq", ReadonlySet<A>> =>
+		new globalThis.Set([item]) as unknown as Brand<"NonEmptyUniq", ReadonlySet<A>>,
 
 	from: {
 		/**
-		 * Refines a standard Set to a NonEmptySet, returning `Some` if size > 0, `None` otherwise.
+		 * Refines a standard Set to a non-empty set, returning `Some` if size > 0, `None` otherwise.
 		 *
-		 * @see {@link Uniq.from.array} to build a set from an array first; the non-empty refinement is a separate step.
-		 * @see {@link Arr.NonEmpty.from.array} to refine an array to a non-empty array.
+		 * @see {@link Uniq | Uniq.from.array} to build a set from an array first; the non-empty refinement is a separate step.
+		 * @see {@link Arr | Arr.NonEmpty.from.array} to refine an array to a non-empty array.
 		 *
 		 * @example
 		 * ```ts
-		 * Uniq.NonEmpty.from.set(new Set([1, 2])); // Some(NonEmptySet)
+		 * Uniq.NonEmpty.from.set(new Set([1, 2])); // Some(ReadonlySet)
 		 * Uniq.NonEmpty.from.set(new Set());        // None
 		 * ```
 		 */
-		set: <A>(set: ReadonlySet<A>): Maybe<NonEmptySet<A>> =>
-			set.size > 0 ? Maybe.make.some(set as NonEmptySet<A>) : Maybe.make.none(),
+		set: <A>(set: ReadonlySet<A>): Maybe<Brand<"NonEmptyUniq", ReadonlySet<A>>> =>
+			set.size > 0 ? Maybe.make.some(set as Brand<"NonEmptyUniq", ReadonlySet<A>>) : Maybe.make.none(),
 	},
 
 	/**
@@ -339,7 +365,7 @@ const UniqNonEmptyConst = {
 	 * pipe(Uniq.NonEmpty.singleton(5), Uniq.NonEmpty.reduce((a, b) => a + b)); // 5
 	 * ```
 	 */
-	reduce: <A>(reducer: (accumulator: A, item: A) => A) => (set: NonEmptySet<A>): A => {
+	reduce: <A>(reducer: (accumulator: A, item: A) => A) => (set: Brand<"NonEmptyUniq", ReadonlySet<A>>): A => {
 		let acc: A | undefined;
 		let isFirst = true;
 		for (const item of set) {
@@ -358,22 +384,25 @@ const UniqNonEmptyConst = {
 	 *
 	 * @example
 	 * ```ts
-	 * pipe(Uniq.NonEmpty.singleton(5), Uniq.NonEmpty.map(n => n * 2)); // NonEmptySet { 10 }
+	 * pipe(Uniq.NonEmpty.singleton(5), Uniq.NonEmpty.map(n => n * 2)); // ReadonlySet { 10 }
 	 * ```
 	 */
-	map: <A, B>(transform: (item: A) => B) => (set: NonEmptySet<A>): NonEmptySet<B> =>
-		map(transform)(set) as unknown as NonEmptySet<B>,
+	map:
+		<A, B>(transform: (item: A) => B) =>
+		(set: Brand<"NonEmptyUniq", ReadonlySet<A>>): Brand<"NonEmptyUniq", ReadonlySet<B>> =>
+			map(transform)(set) as unknown as Brand<"NonEmptyUniq", ReadonlySet<B>>,
 
 	to: {
 		/**
-		 * Converts a NonEmptySet to a NonEmptyArr.
+		 * Converts a non-empty set to a non-empty array.
 		 *
 		 * @example
 		 * ```ts
 		 * Uniq.NonEmpty.to.array(Uniq.NonEmpty.singleton(42)); // [42]
 		 * ```
 		 */
-		array: <A>(set: NonEmptySet<A>): NonEmptyArr<A> => toArray(set) as unknown as NonEmptyArr<A>,
+		array: <A>(set: Brand<"NonEmptyUniq", ReadonlySet<A>>): readonly [A, ...A[]] =>
+			toArray(set) as unknown as readonly [A, ...A[]],
 	},
 };
 
@@ -402,7 +431,7 @@ export const Uniq = {
 	 */
 	to: { array: toArray },
 	/**
-	 * Utilities for working with guaranteed non-empty sets (`NonEmptySet`).
+	 * Utilities for working with guaranteed non-empty sets.
 	 */
 	NonEmpty: UniqNonEmptyConst,
 };
@@ -411,5 +440,5 @@ export namespace Uniq {
 	/**
 	 * A branded type representing a unique collection with at least one element.
 	 */
-	export type NonEmpty<A> = NonEmptySet<A>;
+	export type NonEmpty<A> = Brand<"NonEmptyUniq", ReadonlySet<A>>;
 }

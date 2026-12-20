@@ -692,3 +692,46 @@ test("matchValue & match: return an existing nominal instance with its declared 
 
 	expectTypeOf(wrapped).toEqualTypeOf<Account | { value: number; }>();
 });
+
+test("match: annotated standalone cases infer channels and each return", () => {
+	const maybe: Maybe<number> = constTruthyBool() ? Maybe.make.some(1) : Maybe.make.none();
+
+	const tagged = Maybe.match({ none: () => ({ kind: "none" }), some: (value: number) => ({ kind: "some", value }) })(
+		maybe,
+	);
+
+	expectTypeOf(tagged).toEqualTypeOf<{ readonly kind: "none"; } | { readonly kind: "some"; readonly value: number; }>();
+
+	const label = Maybe.match({ none: () => "none", some: (value: number) => `id: ${value}` })(maybe);
+
+	expectTypeOf(label).toEqualTypeOf<string>();
+
+	const standalone = Maybe.match({ none: () => "none", some: () => "some" });
+
+	expectTypeOf(standalone(maybe)).toEqualTypeOf<string>();
+
+	const piped = pipe(maybe, Maybe.match({ none: () => "none", some: (value: number) => `id: ${value}` }));
+
+	expectTypeOf(piped).toEqualTypeOf<string>();
+
+	const explicit = Maybe.match<number, string>({ none: () => "none", some: (value) => `id: ${value}` });
+
+	expectTypeOf(explicit).toEqualTypeOf<(maybe: Maybe<number>) => string>();
+});
+
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = Maybe.match<number, "none" | "some">({ none: () => "none", some: () => "some" });
+
+	expectTypeOf(literal).toEqualTypeOf<(maybe: Maybe<number>) => string>();
+
+	const tagged = Maybe.match<number, { kind: "none"; } | { kind: "some"; value: number; }>({
+		none: () => ({ kind: "none" }),
+		some: (value) => ({ kind: "some", value }),
+	});
+
+	expectTypeOf(tagged).toEqualTypeOf<(maybe: Maybe<number>) => { kind: "none"; } | { kind: "some"; value: number; }>();
+
+	const explicit = Maybe.match<number, string>({ none: () => "none", some: (value) => `id: ${value}` });
+
+	expectTypeOf(explicit).toEqualTypeOf<(maybe: Maybe<number>) => string>();
+});

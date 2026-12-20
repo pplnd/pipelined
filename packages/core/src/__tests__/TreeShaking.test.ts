@@ -23,7 +23,6 @@ async function bundleCode(
 			"#data": path.resolve(projectRoot, "src/Data/index.ts"),
 			"#types": path.resolve(projectRoot, "src/Types/index.ts"),
 			"#composition": path.resolve(projectRoot, "src/Composition/index.ts"),
-			"#internal": path.resolve(projectRoot, "src/internal/index.ts"),
 		},
 	});
 

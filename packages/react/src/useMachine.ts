@@ -11,6 +11,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * once (creating the actor during render would leak the double-invoked initializer's actor).
  * On unmount the actor is aborted and its subscription dropped.
  *
+ * `send` returns the resulting state. Callbacks must not throw: an exception from a
+ * transition, entry, exit, cleanup, or subscriber callback propagates out of `send` while the
+ * actor stays running and consistent for later events. A throwing initial entry propagates out
+ * of the mount effect.
+ *
  * This is the deliberate exception to the binding rule: per-instance state (a modal, a
  * dropdown, one form) MUST be created per mount and torn down with the component. The hook
  * takes only `initial` (and an optional diagnostic `id`) — cross-machine event wiring is a
@@ -111,7 +116,8 @@ export namespace useMachine {
 		/**
 		 * Stable pass-through to `actor.send` — the actor's canonical `{ kind, value }` event
 		 * message shape. Events sent before the actor has started (a child effect firing before
-		 * the mount effect) are queued and processed in order when the actor starts.
+		 * the mount effect) are queued and processed in order when the actor starts. A callback
+		 * that throws propagates its exception to the caller while the actor stays consistent.
 		 */
 		readonly send: (event: MachineType.EventMessage<Events>) => States;
 	};

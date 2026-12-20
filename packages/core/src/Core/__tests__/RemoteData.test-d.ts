@@ -656,3 +656,62 @@ test("matchValue: a single-variant input types absent handler channels as never"
 
 	expectTypeOf(out).toEqualTypeOf<number>();
 });
+
+test("match: annotated standalone cases infer channels and each return", () => {
+	const state: RemoteData<string, number> = constTruthyBool()
+		? RemoteData.make.success(1)
+		: RemoteData.make.failure("bad");
+
+	const tagged = RemoteData.match({
+		notAsked: () => ({ kind: "notAsked" }),
+		loading: () => ({ kind: "loading" }),
+		failure: (error: string) => ({ kind: "failure", error }),
+		success: (value: number) => ({ kind: "success", value }),
+	})(state);
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		| { readonly kind: "notAsked"; }
+		| { readonly kind: "loading"; }
+		| { readonly kind: "failure"; readonly error: string; }
+		| { readonly kind: "success"; readonly value: number; }
+	>();
+
+	const label = RemoteData.match({
+		notAsked: () => "not asked",
+		loading: () => "loading",
+		failure: (error: string) => `failure: ${error}`,
+		success: (value: number) => `success: ${value}`,
+	})(state);
+
+	expectTypeOf(label).toEqualTypeOf<string>();
+
+	const standalone = RemoteData.match({
+		notAsked: () => "not asked",
+		loading: () => "loading",
+		failure: () => "failure",
+		success: () => "success",
+	});
+
+	expectTypeOf(standalone(state)).toEqualTypeOf<string>();
+
+	const piped = pipe(
+		state,
+		RemoteData.match({
+			notAsked: () => "not asked",
+			loading: () => "loading",
+			failure: (error: string) => `failure: ${error}`,
+			success: (value: number) => `success: ${value}`,
+		}),
+	);
+
+	expectTypeOf(piped).toEqualTypeOf<string>();
+
+	const explicit = RemoteData.match<string, number, number>({
+		notAsked: () => 0,
+		loading: () => 0,
+		failure: (error) => error.length,
+		success: (value) => value,
+	});
+
+	expectTypeOf(explicit).toEqualTypeOf<(remoteData: RemoteData<string, number>) => number>();
+});

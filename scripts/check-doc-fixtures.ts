@@ -5,21 +5,35 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+type FenceLanguage = "ts" | "tsx";
+
 // Recipes are real user scenarios, so each one is kept as a compiled fixture in
-// scripts/doc-fixtures/. This script asserts every ```ts block in the recipe's
-// markdown appears verbatim in the fixture (imports and blank lines excepted)
+// scripts/doc-fixtures/. This script asserts every fence of the recipe's declared
+// language appears verbatim in the fixture (imports and blank lines excepted)
 // and type-checks the fixtures against the library source.
-export const DOC_FIXTURES: ReadonlyArray<{ readonly fixture: string; readonly docs: string; }> = [
+export const DOC_FIXTURES: ReadonlyArray<
+	{ readonly fixture: string; readonly docs: string; readonly language?: FenceLanguage; }
+> = [
 	{ fixture: "quickstart.ts", docs: "docs/src/content/docs/basics/quickstart.mdx" },
 	{ fixture: "dependency-graph.ts", docs: "docs/src/content/docs/recipes/dependency-graph.md" },
 	{ fixture: "events-and-state.ts", docs: "docs/src/content/docs/recipes/events-and-state.md" },
 	{ fixture: "field-validation.ts", docs: "docs/src/content/docs/recipes/field-validation.md" },
 	{ fixture: "request-lifecycle.ts", docs: "docs/src/content/docs/recipes/request-lifecycle.md" },
+	{ fixture: "react-use-actor.tsx", docs: "docs/src/content/docs/guides/use-actor.md", language: "tsx" },
+	{ fixture: "react-use-event-bus.tsx", docs: "docs/src/content/docs/guides/use-event-bus.md", language: "tsx" },
+	{ fixture: "react-use-load.tsx", docs: "docs/src/content/docs/guides/use-load.md", language: "tsx" },
+	{ fixture: "react-use-machine.tsx", docs: "docs/src/content/docs/guides/use-machine.md", language: "tsx" },
+	{ fixture: "react-use-op.tsx", docs: "docs/src/content/docs/guides/use-op.md", language: "tsx" },
+	{ fixture: "react-use-op-poll.tsx", docs: "docs/src/content/docs/guides/use-op-poll.md", language: "tsx" },
+	{ fixture: "react-use-resource.tsx", docs: "docs/src/content/docs/guides/use-resource.md", language: "tsx" },
 ];
 
-const FENCE_START = /^\s*`{3}\s*ts(?:\s+\S+)?\s*$/u;
-
-function extractTsBlocks(markdown: string, source: string): Array<{ readonly line: number; readonly code: string; }> {
+function extractTsBlocks(
+	markdown: string,
+	source: string,
+	language: FenceLanguage = "ts",
+): Array<{ readonly line: number; readonly code: string; }> {
+	const fenceStart = new RegExp(`^\\s*\`{3}\\s*${language}(?:\\s+\\S+)?\\s*$`, "u");
 	const blocks: Array<{ readonly line: number; readonly code: string; }> = [];
 	const lines = markdown.split(/\r?\n/u);
 	let inFence = false;
@@ -27,7 +41,7 @@ function extractTsBlocks(markdown: string, source: string): Array<{ readonly lin
 	let buffer: string[] = [];
 	for (const [index, line] of lines.entries()) {
 		if (!inFence) {
-			if (FENCE_START.test(line)) {
+			if (fenceStart.test(line)) {
 				inFence = true;
 				startLine = index + 2;
 				buffer = [];
@@ -43,7 +57,7 @@ function extractTsBlocks(markdown: string, source: string): Array<{ readonly lin
 		buffer.push(line);
 	}
 	if (inFence) {
-		throw new Error(`Unterminated ts fence in ${source}`);
+		throw new Error(`Unterminated ${language} fence in ${source}`);
 	}
 	return blocks;
 }
@@ -53,9 +67,9 @@ function extractTsBlocks(markdown: string, source: string): Array<{ readonly lin
 // the check is about the token stream, not the layout. The block is first
 // formatted with the repo's TypeScript dprint config, because the markdown
 // formatter styles fence contents differently from the TypeScript formatter.
-function formatBlock(root: string, code: string): string {
+function formatBlock(root: string, code: string, language: FenceLanguage = "ts"): string {
 	const dprintBin = path.join(root, "node_modules/.bin/dprint");
-	return execFileSync(dprintBin, ["fmt", "--stdin", "recipe-block.ts"], {
+	return execFileSync(dprintBin, ["fmt", "--stdin", `recipe-block.${language}`], {
 		input: code,
 		encoding: "utf8",
 		stdio: ["pipe", "pipe", "pipe"],
@@ -80,10 +94,11 @@ function checkFenceMatch(root: string): number {
 	for (const recipe of DOC_FIXTURES) {
 		const docsPath = path.join(root, recipe.docs);
 		const fixturePath = path.join(root, "scripts/doc-fixtures", recipe.fixture);
+		const language = recipe.language ?? "ts";
 		const fixtureBody = normalize(fs.readFileSync(fixturePath, "utf8"));
-		const blocks = extractTsBlocks(fs.readFileSync(docsPath, "utf8"), recipe.docs);
+		const blocks = extractTsBlocks(fs.readFileSync(docsPath, "utf8"), recipe.docs, language);
 		for (const block of blocks) {
-			const body = normalize(formatBlock(root, block.code));
+			const body = normalize(formatBlock(root, block.code, language));
 			if (body.length === 0 || fixtureBody.includes(body)) {
 				matched += 1;
 				continue;
@@ -104,16 +119,25 @@ function compileFixtures(root: string, coreEntry: string): void {
 	const tsconfig = {
 		compilerOptions: {
 			allowImportingTsExtensions: true,
+			jsx: "react-jsx",
 			lib: ["ESNext", "DOM"],
 			module: "ESNext",
 			moduleResolution: "bundler",
 			noEmit: true,
-			paths: { "@pplnd/core": [toConfigPath(coreEntry)] },
+			paths: {
+				"@pplnd/core": [toConfigPath(coreEntry)],
+				"@pplnd/react": [toConfigPath(path.join(root, "packages/react/src/index.ts"))],
+				react: [toConfigPath(path.join(root, "packages/react/node_modules/@types/react/index.d.ts"))],
+				"react/jsx-runtime": [toConfigPath(path.join(root, "packages/react/node_modules/@types/react/jsx-runtime.d.ts"))],
+			},
 			skipLibCheck: true,
 			strict: true,
 			target: "ES2022",
-			typeRoots: [toConfigPath(path.join(root, "node_modules/@types"))],
-			types: ["node"],
+			typeRoots: [
+				toConfigPath(path.join(root, "node_modules/@types")),
+				toConfigPath(path.join(root, "packages/react/node_modules/@types")),
+			],
+			types: ["node", "react"],
 		},
 		files: DOC_FIXTURES.map((recipe) => toConfigPath(path.join(root, "scripts/doc-fixtures", recipe.fixture))),
 	};

@@ -1,4 +1,3 @@
-import type { WithKind, WithValue } from "../internal/InternalTypes";
 import { EventBus } from "./EventBus.ts";
 
 // =============================================================================
@@ -26,180 +25,6 @@ declare const _statesBrand: unique symbol;
  *   | Machine.State<"failed", { readonly error: string }, "authenticating" | "loggedOut">;
  * ```
  */
-type MachineState<Kind extends string, Data = void, AllowedTargets extends string = string> = [Data] extends [void]
-	? WithKind<Kind> & { readonly [_targetsBrand]?: (target: AllowedTargets) => void; }
-	: WithKind<Kind> & WithValue<Data> & { readonly [_targetsBrand]?: (target: AllowedTargets) => void; };
-
-type AnyMachineState = MachineState<string, any, never>;
-
-type TargetsOf<S> = S extends { readonly [_targetsBrand]?: (target: infer T) => void; } ? T : string;
-
-/**
- * A discriminated union of event messages accepted by a state machine.
- *
- * Conforms to `{ kind: Key, value: Events[Key] }` (where `void` or `undefined`
- * event payloads allow `value` to be omitted), ensuring direct compatibility
- * with {@link EventBus.Message}.
- */
-type MachineEventMessage<Events extends Record<string, unknown>> = {
-	[K in keyof Events & string]: undefined extends Events[K] ? WithKind<K> & { readonly value?: Events[K]; }
-		: [Events[K]] extends [void] ? WithKind<K> & { readonly value?: void; }
-		: WithKind<K> & WithValue<Events[K]>;
-}[keyof Events & string];
-
-/**
- * Transition handler function for a specific event within a state.
- *
- * The return type is constrained to either an allowed target state (as specified by
- * the state's `AllowedTargets` generic parameter) or the current state `S` (self-transition).
- */
-type MachineTransitionHandler<S extends AnyMachineState, Payload, States extends AnyMachineState> = (
-	state: S,
-	payload: Payload,
-) => Extract<States, { readonly kind: NonNullable<TargetsOf<S>>; }> | S;
-
-/**
- * Context provided to state entry lifecycle effects.
- */
-type MachineEntryContext<Events extends Record<string, unknown>> = {
-	/**
-	 * Sends an event to the actor while this entry is active.
-	 * Calls after leaving the state or aborting the actor are ignored. While the actor is running,
-	 * events already accepted remain queued and are processed in order.
-	 */
-	readonly send: (event: MachineEventMessage<Events>) => void;
-
-	/**
-	 * Scoped `AbortSignal` for the active state generation.
-	 * Triggered when transitioning out of this state or when the actor is aborted.
-	 */
-	readonly signal: AbortSignal;
-};
-
-type MachineFragmentStateConfig<
-	S extends AnyMachineState,
-	LocalStates extends AnyMachineState,
-	Events extends Record<string, unknown>,
-	AllStates extends AnyMachineState,
-> = {
-	readonly on?: {
-		readonly [E in keyof Events & string]?: MachineTransitionHandler<S, Events[E], LocalStates | AllStates>;
-	};
-	readonly entry?: (state: S, context: MachineEntryContext<Events>) => void | (() => void);
-	readonly exit?: (state: S) => void;
-};
-
-type MachineFragmentAttachConfig<
-	Events extends Record<string, unknown>,
-	Attached extends AnyMachineState,
-	Targets extends AnyMachineState,
-> = {
-	readonly on?: { readonly [E in keyof Events & string]?: (state: Attached, payload: Events[E]) => Targets; };
-	// Lifecycle hooks a fragment may carry for its own states; never-typed params keep any
-	// real hook assignable when the same key is checked against the owned-state config.
-	readonly entry?: (state: never, context: never) => void | (() => void);
-	readonly exit?: (state: never) => void;
-};
-
-/**
- * Configuration for a single state variant.
- */
-type MachineStateConfig<
-	S extends AnyMachineState,
-	States extends AnyMachineState,
-	Events extends Record<string, unknown>,
-> = {
-	/**
-	 * Event transition handlers.
-	 */
-	readonly on?: { readonly [E in keyof Events & string]?: MachineTransitionHandler<S, Events[E], States>; };
-
-	/**
-	 * Lifecycle effect invoked when entering this state.
-	 * May return a cleanup disposer function that executes when transitioning out of the state.
-	 */
-	readonly entry?: (state: S, context: MachineEntryContext<Events>) => void | (() => void);
-
-	/**
-	 * Lifecycle effect invoked when exiting this state.
-	 */
-	readonly exit?: (state: S) => void;
-};
-
-/**
- * Complete transition table mapping every state variant in `States` to its configuration.
- */
-type MachineTransitionTable<States extends AnyMachineState, Events extends Record<string, unknown>> = {
-	readonly [K in States["kind"]]: MachineStateConfig<Extract<States, { readonly kind: K; }>, States, Events>;
-};
-
-/**
- * Stateful execution actor returned by {@link Machine.interpret}.
- */
-type MachineActor<States extends AnyMachineState, Events extends Record<string, unknown>> = {
-	/**
-	 * Diagnostic identifier for this running actor instance.
-	 */
-	readonly id?: string;
-	readonly [Symbol.toStringTag]?: string;
-
-	/**
-	 * Returns the current active state of the machine.
-	 */
-	readonly getState: () => States;
-
-	/**
-	 * Sends an event to the actor and returns the resulting state.
-	 * Re-entrant calls are queued and return the current state before the queued event is processed.
-	 */
-	readonly send: (event: MachineEventMessage<Events>) => States;
-
-	/**
-	 * Subscribes a listener to state changes.
-	 * Returns an unsubscribe disposer function.
-	 */
-	readonly subscribe: (listener: (state: States) => void) => () => void;
-
-	/**
-	 * Halts the actor, aborts active state controllers, and runs exit cleanups.
-	 */
-	readonly abort: () => void;
-
-	/**
-	 * Returns whether the actor is currently running.
-	 */
-	readonly isRunning: () => boolean;
-};
-
-/**
- * Options for configuring {@link Machine.interpret}.
- */
-type MachineInterpretOptions<
-	States extends AnyMachineState,
-	Events extends Record<string, unknown>,
-	BusEvents extends Record<string, unknown> = Events,
-> = {
-	/** Initial state for this actor. */
-	readonly initial: States;
-	/**
-	 * An optional diagnostic identifier for this running actor instance.
-	 */
-	readonly id?: string;
-
-	/**
-	 * An optional {@link EventBus} whose messages are forwarded to the actor. The bus must share at
-	 * least one event kind with the machine, and shared event payloads must be compatible.
-	 */
-	readonly bus?: EventBus<BusEvents>;
-};
-
-type CompatibleBus<Events extends Record<string, unknown>, BusEvents extends Record<string, unknown>> =
-	[keyof Events & keyof BusEvents & string] extends [never] ? never
-		: {
-			[K in keyof Events & keyof BusEvents & string]: [BusEvents[K]] extends [Events[K]] ? never : K;
-		}[keyof Events & keyof BusEvents & string] extends never ? unknown
-		: never;
-
 /**
  * A transition table describing named states and their event handlers.
  *
@@ -217,7 +42,12 @@ type CompatibleBus<Events extends Record<string, unknown>, BusEvents extends Rec
  * });
  * ```
  */
-export type Machine<States extends AnyMachineState, Events extends Record<string, unknown>> = {
+export type Machine<
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+	Events extends Record<string, unknown>,
+> = {
 	readonly [Symbol.toStringTag]?: string;
 	readonly states: Machine.TransitionTable<States, Events>;
 	// Contravariant witness of the machine's state union. A fragment requirement written as
@@ -231,10 +61,10 @@ export type Machine<States extends AnyMachineState, Events extends Record<string
 // Helper Functions
 // =============================================================================
 
-function makeState<Kind extends string>(kind: Kind): MachineState<Kind, void, string>;
-function makeState<Kind extends string, Data>(kind: Kind, value: Data): MachineState<Kind, Data, string>;
-function makeState<Kind extends string, Data = void>(kind: Kind, value?: Data): MachineState<Kind, Data, string> {
-	return (arguments.length > 1 ? { kind, value } : { kind }) as unknown as MachineState<Kind, Data, string>;
+function makeState<Kind extends string>(kind: Kind): Machine.State<Kind, void, string>;
+function makeState<Kind extends string, Data>(kind: Kind, value: Data): Machine.State<Kind, Data, string>;
+function makeState<Kind extends string, Data = void>(kind: Kind, value?: Data): Machine.State<Kind, Data, string> {
+	return (arguments.length > 1 ? { kind, value } : { kind }) as unknown as Machine.State<Kind, Data, string>;
 }
 
 // =============================================================================
@@ -243,11 +73,11 @@ function makeState<Kind extends string, Data = void>(kind: Kind, value?: Data): 
 
 export namespace Machine {
 	/** A machine state value: the declared `kind` plus that state's payload. */
-	export type State<Kind extends string, Data = void, AllowedTargets extends string = string> = MachineState<
-		Kind,
-		Data,
-		AllowedTargets
-	>;
+	export type State<Kind extends string, Data = void, AllowedTargets extends string = string> = [Data] extends [void]
+		? { readonly kind: Kind; } & { readonly [_targetsBrand]?: (target: AllowedTargets) => void; }
+		: { readonly kind: Kind; } & { readonly value: Data; } & {
+			readonly [_targetsBrand]?: (target: AllowedTargets) => void;
+		};
 
 	/**
 	 * A partial transition-table fragment for compositional machines.
@@ -284,28 +114,81 @@ export namespace Machine {
 	 * ```
 	 */
 	export type Fragment<
-		LocalStates extends AnyMachineState,
+		LocalStates
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
 		Events extends Record<string, unknown>,
-		AllStates extends AnyMachineState = never,
+		AllStates
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }) =
+				never,
 	> =
 		& {
-			readonly [K in LocalStates["kind"]]?: MachineFragmentStateConfig<
-				Extract<LocalStates, { readonly kind: K; }>,
-				LocalStates,
-				Events,
-				AllStates
-			>;
+			readonly [K in LocalStates["kind"]]?: {
+				readonly on?: {
+					readonly [E in keyof Events & string]?: (
+						state: Extract<LocalStates, { readonly kind: K; }>,
+						payload: Events[E],
+					) =>
+						| Extract<
+							LocalStates | AllStates,
+							{
+								readonly kind: NonNullable<
+									Extract<LocalStates, { readonly kind: K; }> extends infer State
+										? State extends { readonly [_targetsBrand]?: (target: infer Target) => void; } ? Target : string
+										: string
+								>;
+							}
+						>
+						| Extract<LocalStates, { readonly kind: K; }>;
+				};
+				readonly entry?: (
+					state: Extract<LocalStates, { readonly kind: K; }>,
+					context: {
+						readonly send: (
+							event: {
+								[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+									? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+									: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+									: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+							}[keyof Events & string],
+						) => void;
+						readonly signal: AbortSignal;
+					},
+				) => void | (() => void);
+				readonly exit?: (state: Extract<LocalStates, { readonly kind: K; }>) => void;
+			};
 		}
 		// Attach handlers on a prior state named in `AllStates` receive that state and its payload.
 		& {
-			readonly [K in Exclude<AllStates["kind"], LocalStates["kind"]>]?: MachineFragmentAttachConfig<
-				Events,
-				Extract<AllStates, { readonly kind: K; }>,
-				LocalStates | AllStates
-			>;
+			readonly [K in Exclude<AllStates["kind"], LocalStates["kind"]>]?: {
+				readonly on?: {
+					readonly [E in keyof Events & string]?: (
+						state: Extract<AllStates, { readonly kind: K; }>,
+						payload: Events[E],
+					) => LocalStates | AllStates;
+				};
+				readonly entry?: (state: never, context: never) => void | (() => void);
+				readonly exit?: (state: never) => void;
+			};
 		}
 		// Any other attached state keeps `state: never`, and may self-loop by returning its own kind.
-		& { readonly [K in string]?: MachineFragmentAttachConfig<Events, never, LocalStates | AllStates | MachineState<K>>; };
+		& {
+			readonly [K in string]?: {
+				readonly on?: {
+					readonly [E in keyof Events & string]?: (
+						state: never,
+						payload: Events[E],
+					) =>
+						| LocalStates
+						| AllStates
+						| ([void] extends [void] ? { readonly kind: K; } & { readonly [_targetsBrand]?: (target: string) => void; }
+							: { readonly kind: K; } & { readonly value: void; } & { readonly [_targetsBrand]?: (target: string) => void; });
+				};
+				readonly entry?: (state: never, context: never) => void | (() => void);
+				readonly exit?: (state: never) => void;
+			};
+		};
 
 	/**
 	 * Machine-side precondition for composing a fragment whose handlers transition back to states an
@@ -314,106 +197,321 @@ export namespace Machine {
 	 * fragment they receive; name it on the machine parameter when typing a generic builder that
 	 * calls `Machine.merge` directly.
 	 */
-	export type RequiresStates<AllStates extends AnyMachineState> = {
-		readonly [_statesBrand]?: (state: NoInfer<AllStates>) => void;
-	};
+	export type RequiresStates<
+		AllStates
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+	> = { readonly [_statesBrand]?: (state: NoInfer<AllStates>) => void; };
 
 	/** A machine event value, discriminated by its `kind` with the payload under `value`. */
-	export type EventMessage<Events extends Record<string, unknown>> = MachineEventMessage<Events>;
+	export type EventMessage<Events extends Record<string, unknown>> = {
+		[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+			? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+			: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+			: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+	}[keyof Events & string];
 
 	/** Computes the next state for one event in one state; returns the current state to stay put. */
-	export type TransitionHandler<S extends AnyMachineState, Payload, States extends AnyMachineState> =
-		MachineTransitionHandler<S, Payload, States>;
+	export type TransitionHandler<
+		S extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+		Payload,
+		States
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+	> = (
+		state: S,
+		payload: Payload,
+	) =>
+		| Extract<
+			States,
+			{
+				readonly kind: NonNullable<
+					S extends { readonly [_targetsBrand]?: (target: infer Target) => void; } ? Target : string
+				>;
+			}
+		>
+		| S;
 
-	/** Context given to entry effects: `send` for in-state events and a scoped `signal`. */
-	export type EntryContext<Events extends Record<string, unknown>> = MachineEntryContext<Events>;
+	/**
+	 * Context given to entry effects: `send` for in-state events and a scoped `signal`.
+	 *
+	 * `send` delivers an event to the actor while the current entry is active and returns
+	 * `void`. Calls after the state was left or the actor was aborted are ignored. A callback
+	 * invoked by the event must not throw: an exception propagates out of `send` and stops the
+	 * remaining callbacks for that event while leaving the actor consistent.
+	 */
+	export type EntryContext<Events extends Record<string, unknown>> = {
+		/**
+		 * Sends an event to the actor. Returns `void`; a callback that throws propagates its
+		 * exception and stops the remaining callbacks for that event.
+		 */
+		readonly send: (
+			event: {
+				[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+					? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+					: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+					: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+			}[keyof Events & string],
+		) => void;
+		/** Scoped signal aborted when the state is left or the actor is aborted. */
+		readonly signal: AbortSignal;
+	};
 
-	/** Per-state configuration: transition handlers plus entry and exit effects. */
+	/**
+	 * Per-state configuration: transition handlers plus entry and exit effects.
+	 *
+	 * Callbacks must not throw. A throwing transition handler, entry hook, cleanup disposer,
+	 * exit hook, or subscriber stops the remaining callbacks for that event, leaves the actor
+	 * consistent, and propagates the exception to the caller.
+	 */
 	export type StateConfig<
-		S extends AnyMachineState,
-		States extends AnyMachineState,
+		S extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+		States
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
 		Events extends Record<string, unknown>,
-	> = MachineStateConfig<S, States, Events>;
+	> = {
+		readonly on?: {
+			readonly [E in keyof Events & string]?: (
+				state: S,
+				payload: Events[E],
+			) =>
+				| Extract<
+					States,
+					{
+						readonly kind: NonNullable<
+							S extends { readonly [_targetsBrand]?: (target: infer Target) => void; } ? Target : string
+						>;
+					}
+				>
+				| S;
+		};
+		readonly entry?: (
+			state: S,
+			context: {
+				readonly send: (
+					event: {
+						[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+							? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+							: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+							: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+					}[keyof Events & string],
+				) => void;
+				readonly signal: AbortSignal;
+			},
+		) => void | (() => void);
+		readonly exit?: (state: S) => void;
+	};
 
 	/** The states table of a machine definition, with one entry per state kind. */
-	export type TransitionTable<States extends AnyMachineState, Events extends Record<string, unknown>> =
-		MachineTransitionTable<States, Events>;
+	export type TransitionTable<
+		States
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+		Events extends Record<string, unknown>,
+	> = {
+		readonly [K in States["kind"]]: {
+			readonly on?: {
+				readonly [E in keyof Events & string]?: (
+					state: Extract<States, { readonly kind: K; }>,
+					payload: Events[E],
+				) =>
+					| Extract<
+						States,
+						{
+							readonly kind: NonNullable<
+								Extract<States, { readonly kind: K; }> extends infer State
+									? State extends { readonly [_targetsBrand]?: (target: infer Target) => void; } ? Target : string
+									: string
+							>;
+						}
+					>
+					| Extract<States, { readonly kind: K; }>;
+			};
+			readonly entry?: (
+				state: Extract<States, { readonly kind: K; }>,
+				context: {
+					readonly send: (
+						event: {
+							[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+								? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+								: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+								: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+						}[keyof Events & string],
+					) => void;
+					readonly signal: AbortSignal;
+				},
+			) => void | (() => void);
+			readonly exit?: (state: Extract<States, { readonly kind: K; }>) => void;
+		};
+	};
 
 	/** A running machine instance: holds the current state, accepts events, and notifies subscribers. */
-	export type Actor<States extends AnyMachineState, Events extends Record<string, unknown>> = MachineActor<
-		States,
-		Events
-	>;
+	export type Actor<
+		States
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+		Events extends Record<string, unknown>,
+	> = {
+		/** Optional diagnostic identifier supplied to `Machine.interpret`. */
+		readonly id?: string;
+		readonly [Symbol.toStringTag]?: string;
+		/** Returns the current active state. */
+		readonly getState: () => States;
+		/**
+		 * Sends an event and returns the resulting state. Re-entrant sends are queued and return
+		 * the current state before the queued event is processed.
+		 *
+		 * Callbacks must not throw. A throwing transition handler, listener, entry hook, cleanup
+		 * disposer, or exit hook stops the remaining callbacks for that event, leaves the actor
+		 * consistent, and propagates the exception to the caller of `send`.
+		 */
+		readonly send: (
+			event: {
+				[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+					? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+					: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+					: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+			}[keyof Events & string],
+		) => States;
+		/**
+		 * Subscribes to state changes and returns an unsubscribe function.
+		 *
+		 * Listener callbacks must not throw. A throwing listener stops delivery to the remaining
+		 * listeners, skips the new state's entry hook, leaves the actor consistent, and
+		 * propagates the exception to the caller that caused the transition (or escapes
+		 * `EventBus.emit` for a bus-delivered event).
+		 */
+		readonly subscribe: (listener: (state: States) => void) => () => void;
+		/**
+		 * Stops the actor, aborts active state controllers, and runs exit cleanups.
+		 *
+		 * Cleanup disposers and exit hooks must not throw. A throwing callback finishes the
+		 * remaining teardown bookkeeping (marks the actor stopped, clears the queue, disposes its
+		 * bus subscription) and propagates the exception to the caller.
+		 */
+		readonly abort: () => void;
+		readonly isRunning: () => boolean;
+	};
 
 	/** Options for `Machine.interpret`: the initial state, an optional id, and an optional event bus. */
 	export type InterpretOptions<
-		States extends AnyMachineState = AnyMachineState,
+		States
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }) =
+				([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+					: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
 		Events extends Record<string, unknown> = Record<string, unknown>,
-	> = MachineInterpretOptions<States, Events>;
+		BusEvents extends Record<string, unknown> = Events,
+	> = { readonly initial: States; readonly id?: string; readonly bus?: EventBus<BusEvents>; };
 }
-
-type MachineMatchCases<States extends AnyMachineState> = {
-	readonly [K in States["kind"]]: (state: Extract<States, { readonly kind: K; }>) => unknown;
-};
-type MachineMatchExactCases<States extends AnyMachineState, Cases> = [States] extends [never] ? unknown
-	: { readonly [K in Exclude<keyof Cases, States["kind"]>]: never; };
-type MachineMatchMatcherState<States extends AnyMachineState, Cases> = [States] extends [never]
-	? { readonly kind: keyof Cases & string; }
-	: States;
-type HandlerReturn<Handler> = Handler extends (state: any) => infer R ? R : never;
-type MachineMatchResult<Cases> = { readonly [K in keyof Cases]: HandlerReturn<Cases[K]>; }[keyof Cases];
 
 // A stored matcher has no piped state to infer from, so `States` defaults to `never` and the
 // matcher accepts only the state kinds its own case keys cover. When contextual typing supplies
 // the piped state union, keys outside that union are mapped to `never` so inline extra cases are
 // rejected instead of silently contributing unreachable return types.
 function matchMachine<
-	States extends AnyMachineState = never,
-	const Cases extends MachineMatchCases<States> = MachineMatchCases<States>,
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }) =
+			never,
+	const Cases extends {
+		readonly [StateKind in States["kind"]]: (state: Extract<States, { readonly kind: StateKind; }>) => unknown;
+	} = { readonly [StateKind in States["kind"]]: (state: Extract<States, { readonly kind: StateKind; }>) => unknown; },
 >(
-	cases: Cases & MachineMatchCases<States> & MachineMatchExactCases<States, Cases>,
-): (state: MachineMatchMatcherState<States, Cases>) => MachineMatchResult<Cases>;
-function matchMachine<States extends AnyMachineState, R>(
+	cases:
+		& Cases
+		& { readonly [StateKind in States["kind"]]: (state: Extract<States, { readonly kind: StateKind; }>) => unknown; }
+		& ([States] extends [never] ? unknown : { readonly [Key in Exclude<keyof Cases, States["kind"]>]: never; }),
+): (
+	state: [States] extends [never] ? { readonly kind: keyof Cases & string; } : States,
+) => {
+	readonly [CaseKey in keyof Cases]: Cases[CaseKey] extends infer Handler
+		? Handler extends (state: any) => infer Return ? Return : never
+		: never;
+}[keyof Cases];
+function matchMachine<
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+	R,
+>(
 	cases: { readonly [K in States["kind"]]: (state: Extract<States, { readonly kind: K; }>) => R; },
 ): (state: States) => R;
-function matchMachine<States extends AnyMachineState, const Cases extends MachineMatchCases<States>>(
+function matchMachine<
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+	const Cases extends {
+		readonly [StateKind in States["kind"]]: (state: Extract<States, { readonly kind: StateKind; }>) => unknown;
+	},
+>(
 	state: States,
 	cases: Cases,
-): MachineMatchResult<Cases>;
+): {
+	readonly [CaseKey in keyof Cases]: Cases[CaseKey] extends infer Handler
+		? Handler extends (state: any) => infer Return ? Return : never
+		: never;
+}[keyof Cases];
 function matchMachine(
-	arg1: AnyMachineState | Record<string, (state: any) => unknown>,
+	arg1:
+		| ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; })
+		| Record<string, (state: any) => unknown>,
 	arg2?: Record<string, (state: any) => unknown>,
 ) {
 	if (arg2 === undefined) {
 		const cases = arg1 as Record<string, (state: any) => unknown>;
-		return (state: AnyMachineState) => cases[state.kind](state);
+		return (
+			state: [any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; },
+		) => cases[state.kind](state);
 	}
-	const state = arg1 as AnyMachineState;
+	const state =
+		arg1 as ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; });
 	return arg2[state.kind](state);
 }
 
-function interpretMachine<States extends AnyMachineState, Events extends Record<string, unknown>>(
+function interpretMachine<
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+	Events extends Record<string, unknown>,
+>(
 	machine: Machine<States, Events>,
 	options: { readonly initial: States; readonly id?: string; readonly bus?: never; },
-): MachineActor<States, Events>;
+): Machine.Actor<States, Events>;
 
 function interpretMachine<
-	States extends AnyMachineState,
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
 	Events extends Record<string, unknown>,
 	BusEvents extends Record<string, unknown> = Events,
 >(
 	machine: Machine<States, Events>,
-	options: MachineInterpretOptions<States, Events, BusEvents> & CompatibleBus<Events, BusEvents>,
-): MachineActor<States, Events>;
+	options:
+		& { readonly initial: States; readonly id?: string; readonly bus?: EventBus<BusEvents>; }
+		& ([keyof Events & keyof BusEvents & string] extends [never] ? never
+			: {
+				[Key in keyof Events & keyof BusEvents & string]: [BusEvents[Key]] extends [Events[Key]] ? never : Key;
+			}[keyof Events & keyof BusEvents & string] extends never ? unknown
+			: never),
+): Machine.Actor<States, Events>;
 
 function interpretMachine<
-	States extends AnyMachineState,
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
 	Events extends Record<string, unknown>,
 	BusEvents extends Record<string, unknown> = Events,
 >(
 	machine: Machine<States, Events>,
-	options: MachineInterpretOptions<States, Events, BusEvents>,
-): MachineActor<States, Events> {
+	options: { readonly initial: States; readonly id?: string; readonly bus?: EventBus<BusEvents>; },
+): Machine.Actor<States, Events> {
 	const actorId = options?.id;
 	let currentState: States = options.initial;
 	let isRunning = true;
@@ -426,7 +524,13 @@ function interpretMachine<
 	let busDisposer: (() => void) | null = null;
 
 	const listeners = new Set<(state: States) => void>();
-	const queue: MachineEventMessage<Events>[] = [];
+	const queue:
+		({
+			[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+				? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+				: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+				: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+		}[keyof Events & string])[] = [];
 
 	const runExitHook = (state: States): void => {
 		const config = machine.states[state.kind as States["kind"]];
@@ -458,7 +562,14 @@ function interpretMachine<
 	const enterState = (
 		state: States,
 		currentGen: number,
-		dispatch: (event: MachineEventMessage<Events>) => void,
+		dispatch: (
+			event: {
+				[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+					? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+					: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+					: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+			}[keyof Events & string],
+		) => States,
 	): void => {
 		const controller = new AbortController();
 		currentAbortController = controller;
@@ -469,7 +580,14 @@ function interpretMachine<
 			return;
 		}
 
-		const guardedSend = (event: MachineEventMessage<Events>): void => {
+		const guardedSend = (
+			event: {
+				[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+					? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+					: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+					: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+			}[keyof Events & string],
+		): void => {
 			if (!isRunning || currentGen !== generation || controller.signal.aborted) {
 				return;
 			}
@@ -498,7 +616,16 @@ function interpretMachine<
 		}
 	};
 
-	const drain = (dispatch: (event: MachineEventMessage<Events>) => States): States => {
+	const drain = (
+		dispatch: (
+			event: {
+				[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+					? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+					: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+					: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+			}[keyof Events & string],
+		) => States,
+	): States => {
 		if (isProcessing) {
 			return currentState;
 		}
@@ -514,7 +641,15 @@ function interpretMachine<
 				}
 
 				if (nextState !== prevState) {
-					exitState(prevState);
+					try {
+						exitState(prevState);
+					} catch (error) {
+						// The exit bookkeeping already ran; advance to the next state without
+						// listeners or entry, stop the drain, and propagate.
+						currentState = nextState;
+						generation++;
+						throw error;
+					}
 					if (!isRunning) {
 						break;
 					}
@@ -529,7 +664,9 @@ function interpretMachine<
 						}
 					}
 
-					if (isRunning) { enterState(nextState, currentGen, dispatch); }
+					if (isRunning) {
+						enterState(nextState, currentGen, dispatch);
+					}
 				}
 			}
 		} finally {
@@ -538,7 +675,14 @@ function interpretMachine<
 
 		return currentState;
 	};
-	const send = (event: MachineEventMessage<Events>): States => {
+	const send = (
+		event: {
+			[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+				? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+				: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+				: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+		}[keyof Events & string],
+	): States => {
 		if (!isRunning) { return currentState; }
 		queue.push(event);
 		return drain(send);
@@ -547,7 +691,14 @@ function interpretMachine<
 	// If an EventBus is provided, subscribe to incoming events
 	if (options?.bus) {
 		busDisposer = EventBus.subscribe(options.bus).tap((msg) => {
-			send(msg as unknown as MachineEventMessage<Events>);
+			send(
+				msg as unknown as ({
+					[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+						? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+						: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+						: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+				}[keyof Events & string]),
+			);
 		});
 	}
 
@@ -564,10 +715,13 @@ function interpretMachine<
 	} catch (error) {
 		isRunning = false;
 		queue.length = 0;
-		exitState(currentState);
-		if (busDisposer) {
-			busDisposer();
-			busDisposer = null;
+		try {
+			exitState(currentState);
+		} finally {
+			if (busDisposer) {
+				busDisposer();
+				busDisposer = null;
+			}
 		}
 		throw error;
 	}
@@ -589,10 +743,13 @@ function interpretMachine<
 			}
 			isRunning = false;
 			queue.length = 0;
-			exitState(currentState);
-			if (busDisposer) {
-				busDisposer();
-				busDisposer = null;
+			try {
+				exitState(currentState);
+			} finally {
+				if (busDisposer) {
+					busDisposer();
+					busDisposer = null;
+				}
 			}
 		},
 		isRunning: () => isRunning,
@@ -620,11 +777,18 @@ function interpretMachine<
  * ```
  */
 function mergeMachine<
-	States extends AnyMachineState,
-	LocalStates extends AnyMachineState,
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+	LocalStates
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
 	Events extends Record<string, unknown>,
 	FragmentEvents extends Record<string, unknown>,
-	AllStates extends AnyMachineState = never,
+	AllStates
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }) =
+			never,
 >(
 	machine: Machine<States, Events> & Machine.RequiresStates<AllStates>,
 	fragment: Machine.Fragment<LocalStates, FragmentEvents, AllStates>,
@@ -642,14 +806,19 @@ function mergeMachine<
 		merged[kind] = { ...table[kind], ...fragmentTable[kind], on: { ...table[kind]?.on, ...fragmentTable[kind]?.on } };
 	}
 	return Machine.make<States | LocalStates, Events & FragmentEvents>(
-		merged as unknown as MachineTransitionTable<States | LocalStates, Events & FragmentEvents>,
+		merged as unknown as Machine.TransitionTable<States | LocalStates, Events & FragmentEvents>,
 	);
 }
 
 const fragmentMachine = <
-	LocalStates extends AnyMachineState,
+	LocalStates
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
 	Events extends Record<string, unknown>,
-	AllStates extends AnyMachineState = never,
+	AllStates
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }) =
+			never,
 >(fragment: Machine.Fragment<LocalStates, Events, AllStates>): Machine.Fragment<LocalStates, Events, AllStates> =>
 	fragment;
 
@@ -681,16 +850,31 @@ const fragmentMachine = <
  * ```
  */
 function blockMachine<
-	LocalStates extends AnyMachineState,
+	LocalStates
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
 	LocalEvents extends Record<string, unknown>,
 	Requires extends Record<string, unknown> = Record<string, unknown>,
-	AllStates extends AnyMachineState = never,
+	AllStates
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }) =
+			never,
 >(
 	fragment: Machine.Fragment<LocalStates, LocalEvents & Requires, AllStates>,
-): <States extends AnyMachineState, Events extends Requires>(
+): <
+	States
+		extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+			: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+	Events extends Requires,
+>(
 	machine: Machine<States, Events> & Machine.RequiresStates<AllStates>,
 ) => Machine<States | LocalStates, Events & LocalEvents> {
-	return <States extends AnyMachineState, Events extends Requires>(
+	return <
+		States
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+		Events extends Requires,
+	>(
 		machine: Machine<States, Events> & Machine.RequiresStates<AllStates>,
 	): Machine<States | LocalStates, Events & LocalEvents> => Machine.merge(machine, fragment);
 }
@@ -740,9 +924,15 @@ export const Machine = {
 	 * });
 	 * ```
 	 */
-	make: <States extends AnyMachineState, Events extends Record<string, unknown>>(
-		states: MachineTransitionTable<States, Events>,
-	): Machine<States, Events> => ({ [Symbol.toStringTag]: "Machine", states: { ...states } }),
+	make: <
+		States
+			extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+				: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+		Events extends Record<string, unknown>,
+	>(states: Machine.TransitionTable<States, Events>): Machine<States, Events> => ({
+		[Symbol.toStringTag]: "Machine",
+		states: { ...states },
+	}),
 
 	/**
 	 * Constructs a state variant without requiring manual type assertions.
@@ -765,8 +955,13 @@ export const Machine = {
 	 * }
 	 * ```
 	 */
-	is: <K extends string>(kind: K) => <S extends AnyMachineState>(state: S): state is Extract<S, { readonly kind: K; }> =>
-		state.kind === kind,
+	is:
+		<K extends string>(kind: K) =>
+		<
+			S
+				extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+					: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+		>(state: S): state is Extract<S, { readonly kind: K; }> => state.kind === kind,
 
 	/**
 	 * Exhaustive pattern matcher across all state variants of a machine.
@@ -777,6 +972,9 @@ export const Machine = {
 	 * kinds its cases handle; pass explicit `<States, R>` type arguments to pin or widen that
 	 * union. A helper generic over the state union cannot infer through the cases type — annotate
 	 * the state type there instead of relying on the piped value.
+	 *
+	 * Handlers run directly and an exception from a handler propagates out of `match`; an
+	 * eliminator has no error channel. Catch errors inside a branch when you need to model them.
 	 *
 	 * @example
 	 * ```ts
@@ -794,7 +992,8 @@ export const Machine = {
 	 * Pure, data-last transition function. Evaluates a transition on the provided state
 	 * and returns the next state without executing lifecycle side effects.
 	 *
-	 * If the state does not handle the event, the current state is returned unchanged.
+	 * If the state does not handle the event, the current state is returned unchanged. A transition
+	 * handler must not throw: an exception propagates to the caller and the state is unchanged.
 	 * State kinds and event kinds must be declared machine members; external data must be validated
 	 * before it enters a machine (garbage-in-garbage-out — a prototype-named kind through a contract
 	 * violation is treated as an inherited property, not a member).
@@ -803,16 +1002,26 @@ export const Machine = {
 	 *
 	 * @example
 	 * ```ts
-	 * const nextState = pipe(
+	 * const outcome = pipe(
 	 *   currentState,
 	 *   Machine.transition(authMachine, { kind: "SUBMIT", value: { email: "dev@example.com" } }),
 	 * );
 	 * ```
 	 */
 	transition:
-		<States extends AnyMachineState, Events extends Record<string, unknown>>(
+		<
+			States
+				extends ([any] extends [void] ? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+					: { readonly kind: string; } & { readonly value: any; } & { readonly [_targetsBrand]?: (target: never) => void; }),
+			Events extends Record<string, unknown>,
+		>(
 			machine: Machine<States, Events>,
-			event: MachineEventMessage<Events>,
+			event: {
+				[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+					? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+					: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+					: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+			}[keyof Events & string],
 		) =>
 		(state: States): States => {
 			const config = machine.states[state.kind as States["kind"]];
@@ -832,7 +1041,8 @@ export const Machine = {
 	to: {
 		/**
 		 * Converts a state machine into an uncurried reducer function `(state, event) => nextState`
-		 * directly compatible with React `useReducer`.
+		 * directly compatible with React `useReducer`. A transition handler must not throw: an
+		 * exception propagates to the caller and the state is unchanged.
 		 *
 		 * @see {@link Machine.transition} for pure, curried data-last pipeline transitions.
 		 *
@@ -847,8 +1057,24 @@ export const Machine = {
 		 * ```
 		 */
 		reducer:
-			<States extends AnyMachineState, Events extends Record<string, unknown>>(machine: Machine<States, Events>) =>
-			(state: States, event: MachineEventMessage<Events>): States => Machine.transition(machine, event)(state),
+			<
+				States
+					extends ([any] extends [void]
+						? { readonly kind: string; } & { readonly [_targetsBrand]?: (target: never) => void; }
+						: { readonly kind: string; } & { readonly value: any; } & {
+							readonly [_targetsBrand]?: (target: never) => void;
+						}),
+				Events extends Record<string, unknown>,
+			>(machine: Machine<States, Events>) =>
+			(
+				state: States,
+				event: {
+					[EventKey in keyof Events & string]: undefined extends Events[EventKey]
+						? { readonly kind: EventKey; } & { readonly value?: Events[EventKey]; }
+						: [Events[EventKey]] extends [void] ? { readonly kind: EventKey; } & { readonly value?: void; }
+						: { readonly kind: EventKey; } & { readonly value: Events[EventKey]; };
+				}[keyof Events & string],
+			): States => Machine.transition(machine, event)(state),
 	},
 
 	/**
@@ -860,18 +1086,19 @@ export const Machine = {
 	 * - Suppresses stale async dispatches from previously active states.
 	 * - Queues re-entrant `send` calls to preserve sequential transition semantics.
 	 * - Optionally synchronizes with an {@link EventBus}.
-	 * - Propagates synchronous callback errors at the callback that threw.
+	 * - Callbacks must not throw. A throwing transition handler, listener, entry hook, cleanup
+	 *   disposer, or exit hook stops the remaining callbacks for that event, leaves the actor
+	 *   consistent, and propagates the exception to the caller of `send`, `interpret`, or `abort`.
+	 *   A throwing initial entry stops the actor, clears its queue, runs its exit path, and disposes
+	 *   its bus subscription before rethrowing. For a bus-delivered event there is no caller: the
+	 *   exception escapes `EventBus.emit`.
 	 *
 	 * @see {@link Machine.transition} for pure stateless transitions.
 	 *
 	 * @example
 	 * ```ts
 	 * const actor = Machine.interpret(authMachine, { initial: Machine.state("loggedOut") });
-	 *
-	 * const unsubscribe = actor.subscribe((state) => {
-	 *   console.log("Current state:", state.kind);
-	 * });
-	 *
+	 * actor.subscribe((state) => console.log("Current state:", state.kind));
 	 * actor.send({ kind: "SUBMIT", value: { email: "dev@example.com" } });
 	 * ```
 	 */

@@ -1,7 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { AssignedField, FreshKey, KindValueOf, MatchReturn, WithKind, WithValue } from "../internal/InternalTypes";
+import type { MatchReturn } from "../internal/InternalTypes";
 import type { Predicate } from "./Predicate.ts";
 import type { Refinement } from "./Refinement.ts";
 import { type Result, Result as CoreResult } from "./Result.ts";
@@ -29,9 +29,9 @@ export type Maybe<A> = Maybe.Some<A> | Maybe.None;
 
 export namespace Maybe {
 	/** A present value. */
-	export type Some<A> = WithKind<"Some"> & WithValue<A>;
+	export type Some<A> = { readonly kind: "Some"; } & { readonly value: A; };
 	/** The absence of a value. */
-	export type None = WithKind<"None">;
+	export type None = { readonly kind: "None"; };
 }
 
 // =============================================================================
@@ -50,24 +50,6 @@ function makeNone(): Maybe<unknown> {
 const isSome = <A>(maybe: Maybe<A>): maybe is Maybe.Some<A> => maybe.kind === "Some";
 const isNone = <A>(maybe: Maybe<A>): maybe is Maybe.None => maybe.kind === "None";
 
-type FieldKeys<T> = T extends unknown ? keyof T : never;
-type StructValueOf<T> = KindValueOf<T, "Some">;
-type StructOutput<T> = T extends unknown
-	? StructSimplify<
-		& {
-			[
-				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
-			]: StructValueOf<T[K]>;
-		}
-		& {
-			[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?: StructValueOf<
-				NonNullable<T[K]>
-			>;
-		}
-	>
-	: never;
-type StructSimplify<T> = { [K in keyof T]: T[K]; };
-
 // =============================================================================
 // Public Export
 // =============================================================================
@@ -77,27 +59,41 @@ const matchMaybeCases = <A, B>(cases: { none: () => B; some: (value: A) => B; })
 // A choice between a Some-only and a None-only Maybe carries its payload on one branch only, so
 // reading it from a single branch hands the callback `never` or rejects the piped input. The input
 // is captured in `S`, so every branch contributes its value channel, and the callback parameter is
-// `StructValueOf<S>` rather than a fresh `A` that an annotation could widen the intersection
-// around. A standalone annotated mapper resolves on the `A` overload instead.
-function mapMaybe<S extends Maybe<unknown>, B>(transform: (value: StructValueOf<S>) => B): (maybe: S) => Maybe<B>;
+// the payload extracted from `S` rather than a fresh `A` that an annotation could widen the
+// intersection around. A standalone annotated mapper resolves on the `A` overload instead.
+function mapMaybe<S extends Maybe<unknown>, B>(
+	transform: (
+		value: S extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+	) => B,
+): (maybe: S) => Maybe<B>;
 function mapMaybe<A, B>(transform: (value: A) => B): (maybe: Maybe<A>) => Maybe<B>;
 function mapMaybe(transform: (value: any) => any): (maybe: Maybe<any>) => Maybe<any> {
 	return (maybe) => isSome(maybe) ? makeSome(transform(maybe.value)) : maybe;
 }
 
 function chainMaybe<S extends Maybe<unknown>, T extends Maybe<unknown>>(
-	transform: (value: StructValueOf<S>) => T,
-): (maybe: S) => Maybe<StructValueOf<T>>;
+	transform: (
+		value: S extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+	) => T,
+): (
+	maybe: S,
+) => Maybe<T extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never>;
 function chainMaybe<A = unknown, T extends Maybe<unknown> = Maybe<unknown>>(
 	transform: (value: A) => T,
-): (maybe: Maybe<A>) => Maybe<StructValueOf<T>>;
+): (
+	maybe: Maybe<A>,
+) => Maybe<T extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never>;
 function chainMaybe(transform: (value: any) => Maybe<any>): (maybe: Maybe<any>) => Maybe<any> {
 	return (maybe) => isSome(maybe) ? transform(maybe.value) : maybe;
 }
 
 function tapMaybe<S extends Maybe<unknown>>(
-	sideEffect: (value: StructValueOf<S>) => void,
-): (maybe: S) => Maybe<StructValueOf<S>>;
+	sideEffect: (
+		value: S extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+	) => void,
+): (
+	maybe: S,
+) => Maybe<S extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never>;
 function tapMaybe<A>(sideEffect: (value: A) => void): (maybe: Maybe<A>) => Maybe<A>;
 function tapMaybe(sideEffect: (value: any) => void): (maybe: Maybe<any>) => Maybe<any> {
 	return (maybe) => {
@@ -116,16 +112,33 @@ function tapMaybe(sideEffect: (value: any) => void): (maybe: Maybe<any>) => Mayb
 // The input type leads the parameter list, so an explicit `<A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
 function matchMaybe<S extends Maybe<unknown>, const B1, const B2>(
-	cases: { none: () => B1; some: (value: StructValueOf<S>) => B2; },
+	cases: {
+		none: () => B1;
+		some: (
+			value: S extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+		) => B2;
+	},
 ): (maybe: S) => MatchReturn<[B1, B2]>;
-function matchMaybe<A, B>(cases: { none: () => B; some: (value: A) => B; }): (maybe: Maybe<A>) => B;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchMaybe<A, const B1, const B2>(
+	cases: { none: () => B1; some: (value: A) => B2; },
+): (maybe: Maybe<A>) => MatchReturn<[B1, B2]>;
+function matchMaybe<A, const B>(
+	cases: { none: () => B; some: (value: A) => B; },
+): (maybe: Maybe<A>) => MatchReturn<[B]>;
 function matchMaybe(cases: any): any {
 	return matchMaybeCases(cases);
 }
 
 function matchValueMaybe<S extends Maybe<unknown>, const B1, const B2>(
 	maybe: S,
-	cases: { none: () => B1; some: (value: StructValueOf<S>) => B2; },
+	cases: {
+		none: () => B1;
+		some: (
+			value: S extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+		) => B2;
+	},
 ): MatchReturn<[B1, B2]>;
 function matchValueMaybe(maybe: Maybe<any>, cases: any): any {
 	return matchMaybeCases(cases)(maybe);
@@ -158,7 +171,7 @@ export const Maybe = {
 		/**
 		 * Type guard that checks if a Maybe is Some.
 		 *
-		 * @see {@link Maybe.is.none} to check if a Maybe is a None (empty) variant.
+		 * @see {@link Maybe | Maybe.is.none} to check if a Maybe is a None (empty) variant.
 		 *
 		 * @example
 		 * ```ts
@@ -173,7 +186,7 @@ export const Maybe = {
 		/**
 		 * Type guard that checks if a Maybe is None.
 		 *
-		 * @see {@link Maybe.is.some} to check if a Maybe is a Some variant containing a value.
+		 * @see {@link Maybe | Maybe.is.some} to check if a Maybe is a Some variant containing a value.
 		 *
 		 * @example
 		 * ```ts
@@ -191,8 +204,8 @@ export const Maybe = {
 		/**
 		 * Extracts the value from a Maybe, returning null if None.
 		 *
-		 * @see {@link Maybe.to.undefined} to extract value returning undefined on None.
-		 * @see {@link Maybe.from.nullable} to create a Maybe from a nullable value.
+		 * @see {@link Maybe | Maybe.to.undefined} to extract value returning undefined on None.
+		 * @see {@link Maybe | Maybe.from.nullable} to create a Maybe from a nullable value.
 		 *
 		 * @example
 		 * ```ts
@@ -205,7 +218,7 @@ export const Maybe = {
 		/**
 		 * Extracts the value from a Maybe, returning undefined if None.
 		 *
-		 * @see {@link Maybe.to.nullable} to extract value returning null on None.
+		 * @see {@link Maybe | Maybe.to.nullable} to extract value returning null on None.
 		 *
 		 * @example
 		 * ```ts
@@ -219,8 +232,8 @@ export const Maybe = {
 		 * Converts a Maybe to a Result.
 		 * Some becomes Ok, None becomes Err with the provided error.
 		 *
-		 * @see {@link Maybe.from.Result} to convert a Result back into a Maybe.
-		 * @see {@link Maybe.to.Validation} to convert a Maybe into an error-accumulating Validation.
+		 * @see {@link Maybe | Maybe.from.Result} to convert a Result back into a Maybe.
+		 * @see {@link Maybe | Maybe.to.Validation} to convert a Maybe into an error-accumulating Validation.
 		 *
 		 * @example
 		 * ```ts
@@ -242,8 +255,8 @@ export const Maybe = {
 		 * Converts a Maybe to a Validation.
 		 * Some becomes Passed, None becomes Failed with error produced by `onNone`.
 		 *
-		 * @see {@link Maybe.to.Result} to convert a Maybe into a fail-fast Result.
-		 * @see {@link Maybe.from.Validation} to convert a Validation back into a Maybe.
+		 * @see {@link Maybe | Maybe.to.Result} to convert a Maybe into a fail-fast Result.
+		 * @see {@link Maybe | Maybe.from.Validation} to convert a Validation back into a Maybe.
 		 *
 		 * @example
 		 * ```ts
@@ -261,7 +274,7 @@ export const Maybe = {
 		 * Creates a Maybe from a nullable value.
 		 * Returns None if the value is null or undefined, Some otherwise.
 		 *
-		 * @see {@link Maybe.to.nullable} to extract a value back into a nullable primitive.
+		 * @see {@link Maybe | Maybe.to.nullable} to extract a value back into a nullable primitive.
 		 *
 		 * @example
 		 * ```ts
@@ -298,7 +311,7 @@ export const Maybe = {
 		 * Creates a Maybe from a Result.
 		 * Ok becomes Some, Err becomes None (the error is discarded).
 		 *
-		 * @see {@link Maybe.to.Result} to convert a Maybe to a Result with an explicit error.
+		 * @see {@link Maybe | Maybe.to.Result} to convert a Maybe to a Result with an explicit error.
 		 *
 		 * @example
 		 * ```ts
@@ -314,7 +327,7 @@ export const Maybe = {
 		 * Creates a Maybe from a Validation.
 		 * Passed becomes Some, Failed becomes None (the errors are discarded).
 		 *
-		 * @see {@link Maybe.to.Validation} to convert a Maybe to a Validation with an explicit error.
+		 * @see {@link Maybe | Maybe.to.Validation} to convert a Maybe to a Validation with an explicit error.
 		 *
 		 * @example
 		 * ```ts
@@ -434,7 +447,7 @@ export const Maybe = {
 	 * The fallback can be a different type, widening the result to `A | B`.
 	 *
 	 * @see {@link Maybe.match} to handle both the Some and None cases.
-	 * @see {@link Maybe.to.nullable} to extract the value as a nullable primitive.
+	 * @see {@link Maybe | Maybe.to.nullable} to extract the value as a nullable primitive.
 	 *
 	 * @example
 	 * ```ts
@@ -486,7 +499,7 @@ export const Maybe = {
 	 * Filters a Maybe based on a predicate or type guard.
 	 * Returns None if the predicate returns false or if the Maybe is already None.
 	 *
-	 * @see {@link Maybe.from.Predicate} to lift a raw value into a Maybe based on a predicate.
+	 * @see {@link Maybe | Maybe.from.Predicate} to lift a raw value into a Maybe based on a predicate.
 	 * @see {@link Maybe.map} to transform the value without filtering.
 	 *
 	 * @example
@@ -552,8 +565,19 @@ export const Maybe = {
 	 * pipe(Maybe.make.some(42), Maybe.assignTo("value")); // Some({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <A = never>(maybe: Maybe<A>): Maybe<AssignedField<K, A>> =>
-		isSome(maybe) ? makeSome({ [key]: maybe.value } as AssignedField<K, A>) : maybe,
+	assignTo:
+		<K extends string>(key: K) =>
+		<A = never>(maybe: Maybe<A>): Maybe<
+			K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>
+				: never
+		> =>
+			isSome(maybe)
+				? makeSome(
+					{ [key]: maybe.value } as (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>>
+						: Record<K, A>
+						: never),
+				)
+				: maybe,
 
 	/**
 	 * Evaluates a new Maybe using the current accumulator and attaches the output to a new key.
@@ -573,8 +597,15 @@ export const Maybe = {
 	 * ```
 	 */
 	assign:
-		<K extends string, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Maybe<B>) =>
-		(maybe: Maybe<A>): Maybe<A & AssignedField<K, B>> => {
+		<K extends string, A extends object, B>(
+			key: K & ([K & `${(A extends unknown ? keyof A : never) & (string | number)}`] extends [never] ? unknown : never),
+			transform: (value: A) => Maybe<B>,
+		) =>
+		(maybe: Maybe<A>): Maybe<
+			& A
+			& (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>
+				: never)
+		> => {
 			if (!isSome(maybe)) {
 				return maybe;
 			}
@@ -584,7 +615,7 @@ export const Maybe = {
 			}
 			const accumulator = { ...(maybe.value as unknown as Record<string, unknown>), [key]: res.value } as
 				& A
-				& AssignedField<K, B>;
+				& (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never);
 			return makeSome(accumulator);
 		},
 
@@ -605,9 +636,54 @@ export const Maybe = {
 	 * ```
 	 */
 	struct: <T extends object = {}>(
-		fields: T & { readonly [K in FieldKeys<T>]?: Maybe<unknown> | undefined; },
-	): Maybe<StructOutput<T>> => {
-		type Out = StructOutput<T>;
+		fields: T & { readonly [K in (T extends unknown ? keyof T : never)]?: Maybe<unknown> | undefined; },
+	): Maybe<
+		T extends unknown ? {
+				[
+					SimplifiedKey in keyof (
+						& {
+							[
+								FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? never
+									: undefined extends T[FieldKey] ? never : FieldKey
+							]: T[FieldKey] extends infer FieldValue
+								? FieldValue extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+								: never;
+						}
+						& {
+							[
+								FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? FieldKey
+									: undefined extends T[FieldKey] ? FieldKey
+									: never
+							]?: NonNullable<T[FieldKey]> extends infer FieldValue
+								? FieldValue extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+								: never;
+						}
+					)
+				]: (
+					& {
+						[
+							FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? never : undefined extends T[FieldKey] ? never
+							: FieldKey
+						]: T[FieldKey] extends infer FieldValue
+							? FieldValue extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+							: never;
+					}
+					& {
+						[
+							FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? FieldKey : undefined extends T[FieldKey] ? FieldKey
+							: never
+						]?: NonNullable<T[FieldKey]> extends infer FieldValue
+							? FieldValue extends { readonly kind: "Some"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+							: never;
+					}
+				)[SimplifiedKey];
+			}
+			: never
+	> => {
+		type StructReturn = ReturnType<typeof Maybe.struct<T>>;
+		type Out = StructReturn extends infer U
+			? U extends { readonly kind: "Some"; readonly value: infer ValuePayload; } ? ValuePayload : never
+			: never;
 		const result = {} as Out;
 		const keys = Reflect.ownKeys(fields);
 		for (let i = 0; i < keys.length; i++) {
@@ -630,7 +706,7 @@ export const Maybe = {
 		 * Swaps the outer `Maybe` and inner `Result` context.
 		 * `Some(Ok(a))` becomes `Ok(Some(a))`, `Some(Err(e))` becomes `Err(e)`, and `None` becomes `Ok(None)`.
 		 *
-		 * @see {@link Result.sequence.Maybe} to swap outer Result and inner Maybe contexts.
+		 * @see {@link Result | Result.sequence.Maybe} to swap outer Result and inner Maybe contexts.
 		 *
 		 * @example
 		 * ```ts

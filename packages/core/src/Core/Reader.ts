@@ -1,5 +1,3 @@
-import type { AssignedField, FreshKey } from "../internal/InternalTypes";
-
 /**
  * A computation that reads from a shared environment `R` and produces a value `A`.
  * Use Reader to thread a dependency (config, logger, DB pool) through a pipeline
@@ -27,8 +25,6 @@ import type { AssignedField, FreshKey } from "../internal/InternalTypes";
  * ```
  */
 export type Reader<R, A> = (env: R) => A;
-
-type FreshKeyGuard<K extends string, A> = [FreshKey<K, A>] extends [never] ? never : unknown;
 
 const mapReader = <A, B>(transform: (value: A) => B) => <R = unknown>(reader: Reader<R, A>): Reader<R, B> => (env) =>
 	transform(reader(env));
@@ -200,8 +196,15 @@ export const Reader = {
 	 * ```
 	 */
 	assignTo:
-		<K extends string>(key: K) => <R = unknown, A = unknown>(reader: Reader<R, A>): Reader<R, AssignedField<K, A>> =>
-			mapReader<A, AssignedField<K, A>>((a) => ({ [key]: a } as AssignedField<K, A>))(reader),
+		<K extends string>(key: K) =>
+		<R = unknown, A = unknown>(
+			reader: Reader<R, A>,
+		): Reader<R, K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A> : never> =>
+			mapReader<A, K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A> : never>((
+				a,
+			) => ({ [key]: a } as K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>
+				: never)
+			)(reader),
 
 	/**
 	 * Evaluates a new Reader using the current accumulator and attaches the output to a new key.
@@ -226,13 +229,38 @@ export const Reader = {
 	 * ```
 	 */
 	assign:
-		<K extends string, R2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Reader<R2, B>) =>
+		<K extends string, R2, A extends object, B>(
+			key: K & ([K & `${(A extends unknown ? keyof A : never) & (string | number)}`] extends [never] ? unknown : never),
+			transform: (value: A) => Reader<R2, B>,
+		) =>
 		<R1 = unknown, A2 extends object = A>(
-			reader: Reader<R1, A> & Reader<R1, A2> & FreshKeyGuard<K, A2>,
-		): Reader<R1 & R2, A2 & AssignedField<K, B>> =>
-			chainReader<A, R2, A2 & AssignedField<K, B>>((a) =>
-				mapReader<B, A2 & AssignedField<K, B>>((
+			reader:
+				& Reader<R1, A>
+				& Reader<R1, A2>
+				& ([
+					& K
+					& ([
+						& K
+						& `${(A2 extends unknown ? keyof A2 : never) & (string | number)}`,
+					] extends [never] ? unknown : never),
+				] extends [never] ? never : unknown),
+		): Reader<
+			R1 & R2,
+			A2 & (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never)
+		> =>
+			chainReader<
+				A,
+				R2,
+				A2 & (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never)
+			>((a) =>
+				mapReader<
+					B,
+					A2 & (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never)
+				>((
 					b,
-				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as A2 & AssignedField<K, B>))(transform(a))
+				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as
+					& A2
+					& (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never))
+				)(transform(a))
 			)(reader),
 };

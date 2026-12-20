@@ -36,7 +36,7 @@ export const Num = {
 		/**
 		 * Returns `true` when the number is a whole integer.
 		 *
-		 * @see {@link Num.is.float} to check for fractional numbers.
+		 * @see {@link Num | Num.is.float} to check for fractional numbers.
 		 *
 		 * @example
 		 * ```ts
@@ -49,7 +49,7 @@ export const Num = {
 		/**
 		 * Returns `true` when the number is a finite float (fractional number).
 		 *
-		 * @see {@link Num.is.integer} to check for whole numbers.
+		 * @see {@link Num | Num.is.integer} to check for whole numbers.
 		 *
 		 * @example
 		 * ```ts
@@ -84,7 +84,7 @@ export const Num = {
 		/**
 		 * Returns `true` when the number is an even integer.
 		 *
-		 * @see {@link Num.is.odd} to check if a number is odd.
+		 * @see {@link Num | Num.is.odd} to check if a number is odd.
 		 *
 		 * @example
 		 * ```ts
@@ -98,7 +98,7 @@ export const Num = {
 		/**
 		 * Returns `true` when the number is an odd integer.
 		 *
-		 * @see {@link Num.is.even} to check if a number is even.
+		 * @see {@link Num | Num.is.even} to check if a number is even.
 		 *
 		 * @example
 		 * ```ts
@@ -112,7 +112,7 @@ export const Num = {
 		/**
 		 * Returns `true` when the number is strictly greater than zero.
 		 *
-		 * @see {@link Num.is.negative} to check if a number is less than zero.
+		 * @see {@link Num | Num.is.negative} to check if a number is less than zero.
 		 *
 		 * @example
 		 * ```ts
@@ -126,7 +126,7 @@ export const Num = {
 		/**
 		 * Returns `true` when the number is strictly less than zero.
 		 *
-		 * @see {@link Num.is.positive} to check if a number is greater than zero.
+		 * @see {@link Num | Num.is.positive} to check if a number is greater than zero.
 		 *
 		 * @example
 		 * ```ts

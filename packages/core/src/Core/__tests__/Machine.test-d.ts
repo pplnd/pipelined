@@ -228,7 +228,11 @@ test("transition & actor: validate event types and enforce strict payloads", () 
 		failed: {},
 	});
 
-	const actor = Machine.interpret(machine, { initial: Machine.state("loggedOut") });
+	const started = Machine.interpret(machine, { initial: Machine.state("loggedOut") });
+
+	expectTypeOf(started).toEqualTypeOf<Machine.Actor<AuthState, AuthEvents>>();
+
+	const actor = started;
 
 	expectTypeOf(actor.id).toEqualTypeOf<string | undefined>();
 	expectTypeOf(actor[Symbol.toStringTag]).toEqualTypeOf<string | undefined>();
@@ -243,6 +247,7 @@ test("transition & actor: validate event types and enforce strict payloads", () 
 	expectTypeOf(actor.getState()).toEqualTypeOf<AuthState>();
 	expectTypeOf(actor.send({ kind: "LOGOUT" })).toEqualTypeOf<AuthState>();
 	expectTypeOf(actor.send({ kind: "SUBMIT", value: { email: "dev@example.com" } })).toEqualTypeOf<AuthState>();
+	expectTypeOf(actor.abort()).toEqualTypeOf<void>();
 
 	// @ts-expect-error — unlisted event kind rejected
 	actor.send({ kind: "UNKNOWN_EVENT" });
@@ -250,8 +255,32 @@ test("transition & actor: validate event types and enforce strict payloads", () 
 	// @ts-expect-error — invalid payload for SUBMIT (number instead of string)
 	actor.send({ kind: "SUBMIT", value: { email: 123 } });
 
+	expectTypeOf(Machine.transition(machine, { kind: "LOGOUT" })).toEqualTypeOf<(state: AuthState) => AuthState>();
+	expectTypeOf(Machine.transition(machine, { kind: "LOGOUT" })(getAuthState())).toEqualTypeOf<AuthState>();
+
 	// @ts-expect-error — unlisted event kind rejected in transition
 	Machine.transition(machine, { kind: "UNKNOWN_EVENT" });
+});
+
+test("entry context: send returns void", () => {
+	Machine.make<AuthState, AuthEvents>({
+		loggedOut: {
+			entry: (_state, context) => {
+				expectTypeOf(context.send({ kind: "LOGOUT" })).toEqualTypeOf<void>();
+				expectTypeOf(context.signal).toEqualTypeOf<AbortSignal>();
+
+				// @ts-expect-error — invalid payload for SUBMIT
+				context.send({ kind: "SUBMIT", value: { email: 123 } });
+			},
+		},
+		authenticating: {},
+		authenticated: {},
+		failed: {},
+	});
+
+	expectTypeOf<Machine.EntryContext<AuthEvents>>().toEqualTypeOf<
+		{ readonly send: (event: Machine.EventMessage<AuthEvents>) => void; readonly signal: AbortSignal; }
+	>();
 });
 
 // =============================================================================

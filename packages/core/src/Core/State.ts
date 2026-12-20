@@ -1,4 +1,3 @@
-import type { AssignedField, FreshKey } from "../internal/InternalTypes";
 import type { Lens } from "./Lens.ts";
 
 /**
@@ -31,10 +30,6 @@ import type { Lens } from "./Lens.ts";
  * typecheck against a concrete initial state — annotate the channel: `State.make<S, A>(value)`.
  */
 export type State<S, A> = (s: S) => readonly [A, S];
-
-type FreshKeyGuard<K extends string, A> = [FreshKey<K, A>] extends [never] ? never : unknown;
-
-type CompatibleTransformState<S2, S> = [unknown] extends [S2] ? State<S, unknown> : State<S2, unknown>;
 
 const mapState = <A, B>(transform: (value: A) => B) => <S = never>(state: State<S, A>): State<S, B> => (s) => {
 	const [a, s1] = state(s);
@@ -252,8 +247,16 @@ export const State = {
 	 * pipe(State.make<number, number>(42), State.assignTo("value")); // State({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <S = never, A = unknown>(state: State<S, A>): State<S, AssignedField<K, A>> =>
-		mapState<A, AssignedField<K, A>>((a) => ({ [key]: a } as AssignedField<K, A>))(state),
+	assignTo:
+		<K extends string>(key: K) =>
+		<S = never, A = unknown>(
+			state: State<S, A>,
+		): State<S, K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A> : never> =>
+			mapState<A, K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A> : never>((
+				a,
+			) => ({ [key]: a } as K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>
+				: never)
+			)(state),
 
 	/**
 	 * Evaluates a new State using the current accumulator and attaches the output to a new key.
@@ -277,16 +280,40 @@ export const State = {
 	 * ```
 	 */
 	assign:
-		<K extends string, S2, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => State<S2, B>) =>
+		<K extends string, S2, A extends object, B>(
+			key: K & ([K & `${(A extends unknown ? keyof A : never) & (string | number)}`] extends [never] ? unknown : never),
+			transform: (value: A) => State<S2, B>,
+		) =>
 		<S = never, A2 extends object = A>(
-			state: State<S, A> & State<S, A2> & NoInfer<CompatibleTransformState<S2, S>> & FreshKeyGuard<K, A2>,
-		): State<S, A2 & AssignedField<K, B>> =>
-			chainState<A, S, A2 & AssignedField<K, B>>((a) =>
-				mapState<B, A2 & AssignedField<K, B>>((
+			state:
+				& State<S, A>
+				& State<S, A2>
+				& NoInfer<[unknown] extends [S2] ? State<S, unknown> : State<S2, unknown>>
+				& ([
+					& K
+					& ([
+						& K
+						& `${(A2 extends unknown ? keyof A2 : never) & (string | number)}`,
+					] extends [never] ? unknown : never),
+				] extends [never] ? never : unknown),
+		): State<
+			S,
+			A2 & (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never)
+		> =>
+			chainState<
+				A,
+				S,
+				A2 & (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never)
+			>((a) =>
+				mapState<
+					B,
+					A2 & (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never)
+				>((
 					b,
-				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as A2 & AssignedField<K, B>))(
-					transform(a) as unknown as State<S, B>,
-				)
+				) => ({ ...(a as unknown as Record<string, unknown>), [key]: b } as
+					& A2
+					& (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never))
+				)(transform(a) as unknown as State<S, B>)
 			)(state),
 
 	/**

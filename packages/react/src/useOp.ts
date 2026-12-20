@@ -51,6 +51,7 @@ export function useOp<Args extends readonly unknown[], E, A, S extends Op.State<
 export function useOp<Args extends readonly unknown[], K, E, PerKeyS>(
 	manager: Op.KeyedManager<Args, K, E, PerKeyS>,
 ): useOp.KeyedResult<Args, K, E, PerKeyS>;
+// Overload-dispatch seam: the public overloads keep each call site's manager typing exact.
 export function useOp(
 	manager:
 		| Op.Manager<readonly unknown[], unknown, unknown, Op.State<unknown, unknown>>

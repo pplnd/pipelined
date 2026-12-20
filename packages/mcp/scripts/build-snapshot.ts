@@ -122,6 +122,12 @@ const core = indexPackage(coreRoot);
 const react = indexPackage(reactRoot);
 verifyDocFixtures(root, core.esm);
 const fixtureGuides = new Map(DOC_FIXTURES.map(({ docs }) => [docs, readGuide(docs)]));
+// The React hook guides and their compiled fixtures belong to the `@pplnd/react` catalog, not to
+// `@pplnd/core`: a guide id must name exactly one thing across packages.
+const reactGuideNames = new Set(
+	Object.keys(GUIDE_MANIFEST).filter((name) => name === "react-bindings.md" || name.startsWith("use-")),
+);
+const isReactGuide = (docsPath: string): boolean => reactGuideNames.has(basename(docsPath));
 const basics = `${docsRoot}basics/`;
 const guides = [
 	...Object.entries(GUIDE_MANIFEST).filter(([name, entry]) =>
@@ -131,10 +137,12 @@ const guides = [
 		const path = basics + name;
 		return fixtureGuides.get(path) ?? readGuide(path);
 	}),
-	...[...fixtureGuides.values()].filter((guide) => !guide.source.path.startsWith(basics)),
+	...[...fixtureGuides.values()].filter((guide) =>
+		!guide.source.path.startsWith(basics) && !isReactGuide(guide.source.path)
+	),
 ];
 const publicSymbols = new Set(core.api.map(({ symbol }) => symbol));
-const examples = DOC_FIXTURES.map(({ fixture, docs }) => {
+const examples = DOC_FIXTURES.filter(({ docs }) => !isReactGuide(docs)).map(({ fixture, docs }) => {
 	const guide = fixtureGuides.get(docs);
 	if (!guide) {
 		throw new Error(`Missing recipe guide for ${fixture}`);
@@ -154,9 +162,7 @@ const examples = DOC_FIXTURES.map(({ fixture, docs }) => {
 	};
 });
 
-const reactGuides = Object.keys(GUIDE_MANIFEST).filter((name) =>
-	name === "react-bindings.md" || name.startsWith("use-")
-).map((name) => readGuide(`${docsRoot}guides/${name}`));
+const reactGuides = [...reactGuideNames].map((name) => readGuide(`${docsRoot}guides/${name}`));
 const reactExample = "packages/mcp/examples/customer-search.ts";
 execFileSync(process.execPath, [
 	join(root, "node_modules/typescript/bin/tsc"),

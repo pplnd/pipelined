@@ -1,7 +1,6 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type { AssignedField, Awaitable, FreshKey, NonEmptyArr, TaskValue, Thenable } from "../internal/InternalTypes";
 import { toOptionalTimerMs, toPositiveInteger } from "../internal/Numbers.ts";
 import { scheduleTimer } from "../internal/timers.ts";
 import { waitForDelay } from "../internal/waitForDelay.ts";
@@ -63,19 +62,15 @@ import { Validation as CoreValidation } from "./Validation.ts";
  */
 export type Task<A> = (signal?: AbortSignal) => Deferred<A>;
 
-type _TaskMaybe<A> = Task<CoreMaybe<A>>;
-type _TaskResult<E, A> = Task<CoreResult<E, A>>;
-type _TaskValidation<E, A> = Task<CoreValidation<E, A>>;
-
 export namespace Task {
 	/** A task tagged with a diagnostic label by `Task.withLabel`. */
 	export type LabeledTask<L extends string, A> = Task<A> & { readonly label: L; };
 	/** A lazy task that may produce a value or nothing: `Task<Maybe<A>>`. */
-	export type Maybe<A> = _TaskMaybe<A>;
+	export type Maybe<A> = Task<CoreMaybe<A>>;
 	/** A fallible lazy task: `Task<Result<E, A>>` — failures are values, never throws. */
-	export type Result<E, A> = _TaskResult<E, A>;
+	export type Result<E, A> = Task<CoreResult<E, A>>;
 	/** A lazy task whose failures accumulate: `Task<Validation<E, A>>`. */
-	export type Validation<E, A> = _TaskValidation<E, A>;
+	export type Validation<E, A> = Task<CoreValidation<E, A>>;
 }
 
 // =============================================================================
@@ -88,20 +83,22 @@ export namespace Task {
 const toPromise = <A>(task: Task<A>, signal?: AbortSignal): Promise<A> => Deferred.to.Promise(task(signal));
 // Native promise resolution unwraps a nested thenable before the next callback sees the value, so
 // the declared payload is what the consumer actually receives.
-const fromPromise = <A>(f: (signal?: AbortSignal) => Thenable<A>): Task<Awaited<A>> => (signal?: AbortSignal) =>
-	Deferred.from.Promise(f(signal));
+const fromPromise =
+	<A>(f: (signal?: AbortSignal) => PromiseLike<A> | Deferred<A>): Task<Awaited<A>> => (signal?: AbortSignal) =>
+		Deferred.from.Promise(f(signal));
 // A pass-through combinator hands an already-settled payload forward: no callback result is
 // adopted, and every Task constructor reports the awaited value, so the payload is never a
 // thenable and keeps its declared type.
-const fromPassThrough = <A>(f: (signal?: AbortSignal) => Thenable<A>): Task<A> => (signal?: AbortSignal) =>
-	Deferred.from.Promise(f(signal)) as Deferred<A>;
+const fromPassThrough =
+	<A>(f: (signal?: AbortSignal) => PromiseLike<A> | Deferred<A>): Task<A> => (signal?: AbortSignal) =>
+		Deferred.from.Promise(f(signal)) as Deferred<A>;
 
 const getMs = (duration: Duration): number => Duration.to.milliseconds(duration);
 
 const makeTask = <A>(value: A): Task<Awaited<A>> => () => Deferred.from.Promise(globalThis.Promise.resolve(value));
 const syncTask = <A>(fn: () => A): Task<Awaited<A>> => () => Deferred.from.Promise(globalThis.Promise.resolve(fn()));
 
-const raceTask = (<T extends NonEmptyArr<Task<unknown>>>(tasks: T): Task<unknown> => {
+const raceTask = (<T extends readonly [Task<unknown>, ...Task<unknown>[]]>(tasks: T): Task<unknown> => {
 	const len = tasks.length;
 	return fromPromise((outerSignal) => {
 		const controllers = new Array<AbortController>(len);
@@ -142,7 +139,11 @@ const raceTask = (<T extends NonEmptyArr<Task<unknown>>>(tasks: T): Task<unknown
 		}
 		return Promise.race(promises);
 	});
-}) as <T extends NonEmptyArr<Task<unknown>>>(tasks: T) => Task<TaskValue<T[number]>>;
+}) as <T extends readonly [Task<unknown>, ...Task<unknown>[]]>(
+	tasks: T,
+) => Task<
+	(T[number] extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never)
+>;
 
 export const Task = {
 	/**
@@ -187,7 +188,7 @@ export const Task = {
 	 * ```
 	 */
 	tryCatch: <A, B = A>(
-		fn: (signal?: AbortSignal) => Awaitable<A>,
+		fn: (signal?: AbortSignal) => A | PromiseLike<A> | Deferred<A>,
 		options: { onError: (error: unknown) => B; },
 	): Task<Awaited<A | B>> =>
 		fromPromise((signal) =>
@@ -212,9 +213,32 @@ export const Task = {
 	 * ```
 	 */
 	map:
-		<A, B, S extends Task<unknown> = Task<unknown>>(transform: (value: A & TaskValue<S>) => B) =>
-		(task: S & Task<NoInfer<A & TaskValue<S>>>): Task<Awaited<B>> =>
-			fromPromise((signal) => toPromise(task as Task<A & TaskValue<S>>, signal).then(transform)),
+		<A, B, S extends Task<unknown> = Task<unknown>>(
+			transform: (
+				value:
+					& A
+					& (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never),
+			) => B,
+		) =>
+		(
+			task:
+				& S
+				& Task<
+					NoInfer<
+						A & (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never)
+					>
+				>,
+		): Task<Awaited<B>> =>
+			fromPromise((signal) =>
+				toPromise(
+					task as Task<
+						& A
+						& (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never)
+							: never)
+					>,
+					signal,
+				).then(transform)
+			),
 
 	/**
 	 * Chains Task computations. Passes the resolved value of the first Task to transform.
@@ -234,10 +258,45 @@ export const Task = {
 	 * ```
 	 */
 	chain:
-		<A, T extends Task<unknown>, S extends Task<unknown> = Task<unknown>>(transform: (value: A & TaskValue<S>) => T) =>
-		(task: S & Task<NoInfer<A & TaskValue<S>>>): Task<TaskValue<T>> =>
-			fromPromise<TaskValue<T>>((signal) =>
-				toPromise(task as Task<A & TaskValue<S>>, signal).then((a) => toPromise(transform(a) as Task<TaskValue<T>>, signal))
+		<A, T extends Task<unknown>, S extends Task<unknown> = Task<unknown>>(
+			transform: (
+				value:
+					& A
+					& (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never),
+			) => T,
+		) =>
+		(
+			task:
+				& S
+				& Task<
+					NoInfer<
+						A & (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never)
+					>
+				>,
+		): Task<
+			(T extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload
+					: never)
+				: never)
+		> =>
+			fromPromise<
+				(T extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never)
+			>((signal) =>
+				toPromise(
+					task as Task<
+						& A
+						& (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never)
+							: never)
+					>,
+					signal,
+				).then((a) =>
+					toPromise(
+						transform(a) as Task<
+							(T extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never)
+								: never)
+						>,
+						signal,
+					)
+				)
 			),
 
 	/**
@@ -275,10 +334,35 @@ export const Task = {
 	 * ```
 	 */
 	tap:
-		<A, S extends Task<unknown> = Task<unknown>>(sideEffect: (value: A & TaskValue<S>) => void) =>
-		(task: S & Task<NoInfer<A & TaskValue<S>>>): Task<A & TaskValue<S>> =>
+		<A, S extends Task<unknown> = Task<unknown>>(
+			sideEffect: (
+				value:
+					& A
+					& (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never),
+			) => void,
+		) =>
+		(
+			task:
+				& S
+				& Task<
+					NoInfer<
+						A & (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never)
+					>
+				>,
+		): Task<
+			& A
+			& (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never)
+				: never)
+		> =>
 			fromPassThrough((signal) =>
-				toPromise(task as Task<A & TaskValue<S>>, signal).then((a) => {
+				toPromise(
+					task as Task<
+						& A
+						& (S extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never)
+							: never)
+					>,
+					signal,
+				).then((a) => {
 					sideEffect(a);
 					return a;
 				})
@@ -302,9 +386,17 @@ export const Task = {
 	all: <T extends readonly Task<unknown>[]>(
 		tasks: readonly [...T],
 		options?: { concurrency?: number; },
-	): Task<{ [K in keyof T]: TaskValue<T[K]>; }> =>
+	): Task<
+		{
+			[K in keyof T]:
+				(T[K] extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never);
+		}
+	> =>
 		fromPromise((signal) => {
-			type Results = { [K in keyof T]: TaskValue<T[K]>; };
+			type Results = {
+				[K in keyof T]:
+					(T[K] extends infer InferredItem ? (InferredItem extends Task<infer TaskPayload> ? TaskPayload : never) : never);
+			};
 			const concurrency = options?.concurrency;
 			const maxConcurrency = concurrency === undefined
 				? undefined
@@ -536,7 +628,9 @@ export const Task = {
 	 * await poll();
 	 * ```
 	 */
-	abortable: <A>(factory: (signal: AbortSignal) => Thenable<A>): { task: Task<Awaited<A>>; abort: () => void; } => {
+	abortable: <A>(
+		factory: (signal: AbortSignal) => PromiseLike<A> | Deferred<A>,
+	): { task: Task<Awaited<A>>; abort: () => void; } => {
 		let currentController: AbortController | null = null;
 		let clearOuterListener: (() => void) | null = null;
 		let callEpoch = 0;
@@ -616,8 +710,18 @@ export const Task = {
 	 * pipe(Task.make(42), Task.assignTo("value")); // Task({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <A>(task: Task<A>): Task<AssignedField<K, A>> =>
-		fromPassThrough((signal) => toPromise(task, signal).then((a) => ({ [key]: a }) as AssignedField<K, A>)),
+	assignTo:
+		<K extends string>(key: K) =>
+		<A>(task: Task<A>): Task<
+			(K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>)
+				: never)
+		> =>
+			fromPassThrough((signal) =>
+				toPromise(task, signal).then((a) =>
+					({ [key]: a }) as (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A>)
+						: never)
+				)
+			),
 
 	/**
 	 * Evaluates a new Task using the current accumulator and attaches the output to a new key.
@@ -637,12 +741,29 @@ export const Task = {
 	 * ```
 	 */
 	assign:
-		<K extends string, A extends object, B>(key: FreshKey<K, A>, transform: (value: A) => Task<B>) =>
-		(task: Task<A>): Task<A & AssignedField<K, B>> =>
-			fromPassThrough((signal): Thenable<A & AssignedField<K, B>> =>
+		<K extends string, A extends object, B>(
+			key: K & ([K & `${(A extends unknown ? keyof A : never) & (string | number)}`] extends [never] ? unknown : never),
+			transform: (value: A) => Task<B>,
+		) =>
+		(task: Task<A>): Task<
+			& A
+			& (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>)
+				: never)
+		> =>
+			fromPassThrough((
+				signal,
+			):
+				| PromiseLike<
+					A & (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>) : never)
+				>
+				| Deferred<
+					A & (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>) : never)
+				> =>
 				toPromise(task, signal).then((a) =>
 					toPromise(transform(a), signal).then((b) => {
-						const accumulator = { ...(a as unknown as Record<string, unknown>), [key]: b } as A & AssignedField<K, B>;
+						const accumulator = { ...(a as unknown as Record<string, unknown>), [key]: b } as
+							& A
+							& (K extends unknown ? ({} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B>) : never);
 						return accumulator;
 					})
 				)

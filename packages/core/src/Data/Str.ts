@@ -2,7 +2,6 @@
 // Imports
 // =============================================================================
 import { Maybe } from "../Core/Maybe.ts";
-import { type NonEmpty as InternalNonEmpty, type NonEmptyArr } from "../internal/InternalTypes";
 import { toBoundedCount, toFiniteCount } from "../internal/Numbers.ts";
 import type { Brand } from "../Types/Brand.ts";
 
@@ -29,11 +28,6 @@ const namedGroups = <A>(groups?: Record<string, A>): ReadonlyMap<string, Maybe<A
 	for (const [key, value] of Object.entries(groups ?? {})) { result.set(key, Maybe.from.nullable(value)); }
 	return result;
 };
-
-/**
- * A branded type representing a string with at least one character.
- */
-type NonEmptyString = Brand<InternalNonEmpty<"Str">, string>;
 
 // =============================================================================
 // Private Helpers & NonEmpty Constructors
@@ -68,7 +62,7 @@ const StrNonEmptyConst = {
 	// --- from ---
 	from: {
 		/**
-		 * Returns Some containing NonEmptyString if the string is not empty, None otherwise.
+		 * Returns Some containing a non-empty string if the string is not empty, None otherwise.
 		 *
 		 * @example
 		 * ```ts
@@ -78,12 +72,14 @@ const StrNonEmptyConst = {
 		 */
 		string: (
 			text: string,
-		): Maybe<NonEmptyString> => (text.length > 0 ? Maybe.make.some(text as NonEmptyString) : Maybe.make.none()),
+		): Maybe<
+			Brand<"NonEmptyStr", string>
+		> => (text.length > 0 ? Maybe.make.some(text as Brand<"NonEmptyStr", string>) : Maybe.make.none()),
 	},
 };
 
 const isEmpty = (text: string): boolean => text.length === 0;
-const isNonEmpty = (text: string): text is NonEmptyString => text.length > 0;
+const isNonEmpty = (text: string): text is Brand<"NonEmptyStr", string> => text.length > 0;
 const isBlank = (text: string): boolean => text.trim().length === 0;
 
 // =============================================================================
@@ -112,7 +108,7 @@ export const Str = {
 		/**
 		 * Returns `true` when the string is empty.
 		 *
-		 * @see {@link nonEmpty} for checking if a string contains at least one character.
+		 * @see {@link Str | Str.is.nonEmpty} for checking if a string contains at least one character.
 		 *
 		 * @example
 		 * ```ts
@@ -125,7 +121,7 @@ export const Str = {
 		/**
 		 * Type guard to check if a string is non-empty.
 		 *
-		 * @see {@link empty} for checking if a string has zero length.
+		 * @see {@link Str | Str.is.empty} for checking if a string has zero length.
 		 *
 		 * @example
 		 * ```ts
@@ -138,7 +134,7 @@ export const Str = {
 		/**
 		 * Returns `true` when the string is empty or contains only whitespace.
 		 *
-		 * @see {@link empty} for checking zero length without trimming whitespace.
+		 * @see {@link Str | Str.is.empty} for checking zero length without trimming whitespace.
 		 *
 		 * @example
 		 * ```ts
@@ -394,6 +390,9 @@ export const Str = {
 	/**
 	 * Returns full matches and Maybe-wrapped captures. Global patterns collect full matches only.
 	 * Clones stateful `/g` and `/y` patterns so the caller's `lastIndex` is never mutated.
+	 * `indices.full` is the full-match range, `indices.captures` is parallel to `captures`, and
+	 * `indices.groups` holds named-group ranges; for a global pattern `captures` is empty and
+	 * `indices` is `None`.
 	 *
 	 * @see {@link test} for boolean validation without extracting capture groups.
 	 *
@@ -415,7 +414,11 @@ export const Str = {
 			index: Maybe.from.nullable(result.index),
 			input: text,
 			indices: indices
-				? Maybe.make.some({ ranges: toMaybeArray(indices), groups: namedGroups(indices.groups) })
+				? Maybe.make.some({
+					full: Maybe.from.nullable(indices[0]),
+					captures: toMaybeArray(indices, 1),
+					groups: namedGroups(indices.groups),
+				})
 				: Maybe.make.none(),
 		});
 	},
@@ -474,29 +477,36 @@ export const Str = {
 	},
 
 	/**
-	 * Utilities for working with guaranteed non-empty strings (`NonEmptyString`).
+	 * Utilities for working with guaranteed non-empty strings (`NonEmpty`).
 	 */
 	NonEmpty: StrNonEmptyConst,
 };
 
 export namespace Str {
-	/** Full matches, optional captures and their source locations. Global patterns collect full matches only. */
+	/**
+	 * Full matches, optional captures and their source locations. Global patterns collect full
+	 * matches only. `indices.full` is the full-match range, `indices.captures` is parallel to
+	 * `captures`, and `indices.groups` holds named-group ranges; for a global pattern `captures`
+	 * is empty and `indices` is `None`.
+	 */
 	export type Match = {
-		readonly matches: NonEmptyArr<string>;
+		readonly matches: readonly [string, ...string[]];
 		readonly captures: readonly Maybe<string>[];
 		readonly groups: ReadonlyMap<string, Maybe<string>>;
 		readonly index: Maybe<number>;
 		readonly input: string;
-		readonly indices: Maybe<
-			{
-				readonly ranges: readonly Maybe<readonly [number, number]>[];
-				readonly groups: ReadonlyMap<string, Maybe<readonly [number, number]>>;
-			}
-		>;
+		readonly indices: Maybe<{
+			/** Source range of the full match. */
+			readonly full: Maybe<readonly [number, number]>;
+			/** Source ranges of the capture groups, parallel to `captures` (`captures[i]` is at `indices.captures[i]`). */
+			readonly captures: readonly Maybe<readonly [number, number]>[];
+			/** Source ranges of the named capture groups. */
+			readonly groups: ReadonlyMap<string, Maybe<readonly [number, number]>>;
+		}>;
 	};
 
 	/**
 	 * A branded type representing a string with at least one character.
 	 */
-	export type NonEmpty = NonEmptyString;
+	export type NonEmpty = Brand<"NonEmptyStr", string>;
 }

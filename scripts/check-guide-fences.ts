@@ -5,17 +5,19 @@ import { fileURLToPath } from "node:url";
 
 import { runTsc } from "./check-doc-examples.ts";
 
-// Report-only probe for Kanzo #568: stitches every `ts` / `typescript` fence of a guide
-// into one continuing program (declarations carry forward, imports are hoisted and merged)
-// and reports per-fence diagnostics. Guides that redeclare root-scope names across fences
-// restart context; those fences are split into independent segments and reported per guide.
-// A fence whose info string carries `no-check` (for example ```ts no-check) is illustrative:
-// it is skipped before stitching, contributes no imports or declarations, and is listed as
-// skipped (illustrative). When a continuing fence redeclares a top-level binding from an
-// earlier fence in the same segment, the later binding is renamed inside that fence with a
-// deterministic per-fence suffix and reported as a collision warning; bindings that cannot
-// be renamed safely (exported or referenced from a later fence) stay stitch-conflict with a
-// reason. The script always exits 0: the maintainer decides whether this becomes a gate.
+// Gate for Kanzo #568: stitches every `ts` / `typescript` / `tsx` fence of a guide into one
+// continuing program (declarations carry forward, imports are hoisted and merged) and reports
+// per-fence diagnostics. A guide containing a `tsx` fence is compiled as `.tsx` so JSX is
+// checked against `@pplnd/react`. Guides that redeclare root-scope names across fences restart
+// context; those fences are split into independent segments and reported per guide. A fence
+// whose info string carries `no-check` (for example ```ts no-check) is illustrative: it is
+// skipped before stitching, contributes no imports or declarations, and is listed as skipped
+// (illustrative). When a continuing fence redeclares a top-level binding from an earlier fence
+// in the same segment, the later binding is renamed inside that fence with a deterministic
+// per-fence suffix and reported as a collision warning; bindings that cannot be renamed safely
+// (exported or referenced from a later fence) stay stitch-conflict with a reason. The script
+// exits non-zero when a classifiable fence has diagnostics; unclassifiable fragments and
+// collision warnings remain report-only.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPORT_PATH = "/tmp/pplnd-guide-fences/report.md";
 const FENCE_START = /^\s*`{3}\s*(?<info>[^`]*)$/u;
@@ -29,15 +31,18 @@ const REDECLARE_CODES = new Set(["TS2300", "TS2323", "TS2393", "TS2440", "TS2451
 // Diagnostics from illustrative fragments, pseudo-code, or excerpts that omit application
 // placeholders. These fences are classified rather than reported as guide defects.
 const FRAGMENT_CODES = new Set(["TS2304", "TS2552", "TS2693", "TS1108"]);
-const FRAGMENT_CASCADE_CODES = new Set(["TS18004", "TS18046", "TS7006"]);
+const FRAGMENT_CASCADE_CODES = new Set(["TS18004", "TS18046", "TS7006", "TS7031"]);
 const UNKNOWN_CASCADE_CODES = new Set(["TS2322", "TS2345", "TS2741"]);
 const SYNTAX_ERROR = /^TS1(?!108$)\d\d$/u;
+
+type FenceLanguage = "ts" | "tsx";
 
 interface GuideFence {
 	readonly index: number;
 	readonly startLine: number;
 	readonly endLine: number;
 	readonly code: string;
+	readonly language: FenceLanguage;
 	readonly skipped: boolean;
 }
 
@@ -142,6 +147,8 @@ interface Totals {
 	readonly clean: number;
 	readonly diagnostics: number;
 	readonly unclassifiable: number;
+	readonly tsxFenceCount: number;
+	readonly tsxClean: number;
 	readonly restartedGuides: number;
 	readonly byStatus: Readonly<Record<FenceStatus, number>>;
 }
@@ -167,8 +174,16 @@ function extractFences(markdown: string, file: string, relative: string): Extrac
 			const infoTokens = info.trim().split(/\s+/u).filter((token) => token.length > 0);
 			const language = (infoTokens[0] ?? "").toLowerCase();
 			const skipped = infoTokens.slice(1).some((token) => token.toLowerCase() === NO_CHECK_MARKER);
-			if (language === "ts" || language === "typescript") {
-				fences.push({ index: fences.length, startLine: openLine, endLine: index, code: buffer.join("\n"), skipped });
+			if (language === "ts" || language === "typescript" || language === "tsx") {
+				const normalized: FenceLanguage = language === "tsx" ? "tsx" : "ts";
+				fences.push({
+					index: fences.length,
+					startLine: openLine,
+					endLine: index,
+					code: buffer.join("\n"),
+					language: normalized,
+					skipped,
+				});
 			} else if (language.length > 0) {
 				excluded += 1;
 			}
@@ -343,7 +358,8 @@ function compileUnits(
 		const files: string[] = [];
 		const byFile = new Map<string, ProgramUnit>();
 		for (const unit of units) {
-			const fileName = `${unit.id}.ts`;
+			const extension = unit.stitch.fences.some((fence) => fence.language === "tsx") ? "tsx" : "ts";
+			const fileName = `${unit.id}.${extension}`;
 			const filePath = path.join(tempDirectory, fileName);
 			fs.writeFileSync(filePath, unit.stitch.program, "utf8");
 			files.push(fileName);
@@ -1088,6 +1104,15 @@ function analyze(
 		};
 	});
 
+	const tsxFenceCount = guides.reduce(
+		(sum, guide) => sum + guide.fences.filter((fence) => fence.language === "tsx").length,
+		0,
+	);
+	const tsxClean = reports.reduce(
+		(sum, report) =>
+			sum + report.fences.filter((fence) => fence.fence.language === "tsx" && fence.status === "clean").length,
+		0,
+	);
 	const totals: Totals = {
 		guideCount: guides.length,
 		basicsCount: guides.filter((guide) => guide.relative.startsWith("docs/src/content/docs/basics/")).length,
@@ -1097,6 +1122,8 @@ function analyze(
 		clean: byStatus.clean,
 		diagnostics: byStatus.diagnostics,
 		unclassifiable: byStatus.fragment + byStatus.parse + byStatus["stitch-conflict"],
+		tsxFenceCount,
+		tsxClean,
 		restartedGuides: reports.filter((report) => report.restartBoundaries.length > 0).length,
 		byStatus,
 	};
@@ -1111,7 +1138,7 @@ function renderReport(
 	const lines: string[] = [];
 	lines.push("# Guide fence compile report");
 	lines.push("");
-	lines.push("Report-only check from `scripts/check-guide-fences.ts` (Kanzo #568). Each guide's `ts` / `typescript`");
+	lines.push("Gate from `scripts/check-guide-fences.ts` (Kanzo #568). Each guide's `ts` / `typescript` / `tsx`");
 	lines.push("fences are stitched into one program in document order: imports are hoisted and merged, declarations");
 	lines.push("carry forward. Guides that redeclare root-scope names across fences restart context; those fences are");
 	lines.push("split into independent segments and reported per guide. A fence marked `no-check` in its info string");
@@ -1127,7 +1154,8 @@ function renderReport(
 			totals.guideCount - totals.basicsCount
 		} guides, ${totals.basicsCount} basics)`,
 	);
-	lines.push(`- Fences (ts/typescript): ${totals.fenceCount} (excluded non-ts fences: ${totals.excludedCount})`);
+	lines.push(`- Fences (ts/typescript/tsx): ${totals.fenceCount} (excluded non-ts fences: ${totals.excludedCount})`);
+	lines.push(`- TSX fences: ${totals.tsxFenceCount} (compiled clean: ${totals.tsxClean})`);
 	lines.push(`- Skipped (illustrative): ${totals.skipped}`);
 	lines.push(`- Compiled clean: ${totals.clean}`);
 	lines.push(`- With diagnostics: ${totals.diagnostics}`);
@@ -1239,7 +1267,7 @@ function renderReport(
 		);
 		lines.push("");
 		if (report.extracted.fences.length === 0) {
-			lines.push("- No ts/typescript fences.");
+			lines.push("- No ts/typescript/tsx fences.");
 		}
 		for (const fenceReport of report.fences) {
 			const { fence, status, diagnostics } = fenceReport;
@@ -1307,6 +1335,7 @@ function main(): void {
 	process.stdout.write(
 		`Guide fences: ${totals.fenceCount} across ${totals.guideCount} guides (excluded ${totals.excludedCount} non-ts fences).\n`,
 	);
+	process.stdout.write(`  tsx fences: ${totals.tsxFenceCount} (compiled clean: ${totals.tsxClean})\n`);
 	process.stdout.write(`  skipped (illustrative): ${totals.skipped}\n`);
 	process.stdout.write(`  compiled clean: ${totals.clean}\n`);
 	process.stdout.write(`  with diagnostics: ${totals.diagnostics}\n`);
@@ -1332,6 +1361,9 @@ function main(): void {
 		process.stdout.write(`  - ${entry.extracted.relative} (${count} diagnostic(s) in ${flagged.length} fence(s))\n`);
 	}
 	process.stdout.write(`Report written to ${REPORT_PATH}\n`);
+	if (withDiagnostics.length > 0) {
+		process.exitCode = 1;
+	}
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -1,6 +1,5 @@
 import {
 	EVENT_BUS_STATE,
-	type EventBusForwardLink,
 	type EventBusInternalState,
 	type EventBusSubscription,
 	toInternalEventBus,
@@ -16,7 +15,9 @@ declare const _eventBusBrand: unique symbol;
  * An event bus pipeline for a typed message schema `S`.
  *
  * `EventBus` provides typed event emission, sequence matching, state reduction,
- * and structural event bus forwarding with zero-overhead reentrant queuing.
+ * and structural forwarding between buses. Delivery is synchronous in registration order;
+ * a message emitted while a delivery is in progress is delivered after the current message
+ * finishes.
  *
  * @example
  * ```ts
@@ -63,8 +64,8 @@ export namespace EventBus {
 	 * The message delivered to subscribers of schema `S`, optionally restricted to keys `K`.
 	 *
 	 * Each variant conforms to `{ kind: Key, value: S[Key] }` with `value` always present. An emit
-	 * that omitted `value` for a `void` or `undefined` payload is normalized at dispatch so
-	 * subscribers read `value` as `undefined`.
+	 * that omitted `value` for a `void` or `undefined` payload delivers `value: undefined` to
+	 * subscribers without modifying the caller's object.
 	 */
 	export type Delivered<S extends Record<string, unknown>, K extends keyof S & string = keyof S & string> = {
 		[Key in K]: { kind: Key; value: S[Key]; };
@@ -110,7 +111,8 @@ export namespace EventBus {
 
 		/**
 		 * When `true` (and `ordered` is `true`), requires events in the sequence to be emitted consecutively
-		 * without any intervening events. An unexpected event immediately resets sequence tracking to index 0.
+		 * without any intervening events. An unexpected event immediately restarts the sequence from
+		 * the first event.
 		 *
 		 * Defaults to `false` (events from outside the sequence are ignored while the sequence is in progress).
 		 */
@@ -125,8 +127,8 @@ export namespace EventBus {
 		readonly once?: boolean;
 
 		/**
-		 * One or more event kinds that, when emitted, immediately reset sequence progress back to index 0
-		 * and clear any partially collected payloads.
+		 * One or more event kinds that, when emitted, immediately restart the sequence and clear any
+		 * partially collected payloads.
 		 */
 		readonly reset?: (keyof S & string) | ReadonlyArray<keyof S & string>;
 
@@ -161,11 +163,35 @@ export namespace EventBus {
 		Targets extends EventBus<any> | readonly EventBus<any>[] = EventBus<ToSchema> | ReadonlyArray<EventBus<ToSchema>>,
 	> = {
 		readonly from: EventBus<FromSchema>;
-		readonly to: Targets & CompatibleForwardTargets<FromSchema, Targets, K>;
+		readonly to:
+			& Targets
+			& (Targets extends readonly EventBus<any>[]
+				? {
+					[I in keyof Targets]: Targets[I] extends EventBus<infer S>
+						? S extends { [P in K]: unknown; } ? FromSchema extends { [P in K]: S[P]; } ? Targets[I] : never : never
+						: never;
+				}
+				: Targets extends EventBus<infer S>
+					? S extends { [P in K]: unknown; } ? FromSchema extends { [P in K]: S[P]; } ? Targets : never : never
+				: never);
 		readonly only: ReadonlyArray<K>;
 	} | {
 		readonly from: EventBus<FromSchema>;
-		readonly to: Targets & CompatibleForwardTargets<FromSchema, Targets, keyof FromSchema & string>;
+		readonly to:
+			& Targets
+			& (Targets extends readonly EventBus<any>[]
+				? {
+					[I in keyof Targets]: Targets[I] extends EventBus<infer S>
+						? S extends { [P in keyof FromSchema & string]: unknown; }
+							? FromSchema extends { [P in keyof FromSchema & string]: S[P]; } ? Targets[I] : never
+						: never
+						: never;
+				}
+				: Targets extends EventBus<infer S>
+					? S extends { [P in keyof FromSchema & string]: unknown; }
+						? FromSchema extends { [P in keyof FromSchema & string]: S[P]; } ? Targets : never
+					: never
+				: never);
 		readonly only?: ReadonlyArray<K>;
 	};
 
@@ -179,20 +205,6 @@ export namespace EventBus {
 		Opt extends keyof S & string = never,
 	> = { readonly [Key in Exclude<K, Opt>]: S[Key]; } & { readonly [Key in Extract<K, Opt>]?: S[Key]; };
 }
-
-type CompatibleForwardTargets<
-	FromSchema extends Record<string, unknown>,
-	Targets extends EventBus<any> | readonly EventBus<any>[],
-	K extends keyof FromSchema & string,
-> = Targets extends readonly EventBus<any>[]
-	? {
-		[I in keyof Targets]: Targets[I] extends EventBus<infer S>
-			? S extends { [P in K]: unknown; } ? FromSchema extends { [P in K]: S[P]; } ? Targets[I] : never : never
-			: never;
-	}
-	: Targets extends EventBus<infer S>
-		? S extends { [P in K]: unknown; } ? FromSchema extends { [P in K]: S[P]; } ? Targets : never : never
-	: never;
 
 /**
  * Initializes a new `EventBus` instance backed by private state.
@@ -231,8 +243,8 @@ const makeEventBus = <S extends Record<string, unknown>>(options?: EventBus.Opti
  *
  * @internal
  */
-const EMPTY_ANCESTRY: ReadonlySet<EventBusForwardLink> = new Set();
-const ancestryState: { current: ReadonlySet<EventBusForwardLink>; } = { current: EMPTY_ANCESTRY };
+const EMPTY_ANCESTRY: ReadonlySet<(msg: unknown) => void> = new Set();
+const ancestryState: { current: ReadonlySet<(msg: unknown) => void>; } = { current: EMPTY_ANCESTRY };
 
 /**
  * Drops the cached kind index after any subscriber mutation.
@@ -340,7 +352,7 @@ const removeSubscriber = (internal: EventBusInternalState, subscriber: (msg: unk
 const dispatchToSubscribers = (
 	internal: EventBusInternalState,
 	msg: EventBus.Delivered<Record<string, unknown>>,
-	ancestry: ReadonlySet<EventBusForwardLink>,
+	ancestry: ReadonlySet<(msg: unknown) => void>,
 ): void => {
 	const { wildcards } = internal;
 	let kinded: EventBusSubscription[] | undefined;
@@ -409,10 +421,12 @@ const dispatchToSubscribers = (
  *
  * @internal
  */
+// Zero-overhead reentrant queuing: a synchronous breadth-first trampoline queue dispatches
+// directly when no emission loop is active and drains queued reentrant emissions in FIFO order.
 const emitSingleBus = (
 	bus: EventBus<Record<string, unknown>>,
 	msg: EventBus.Delivered<Record<string, unknown>>,
-	ancestry: ReadonlySet<EventBusForwardLink> = EMPTY_ANCESTRY,
+	ancestry: ReadonlySet<(msg: unknown) => void> = EMPTY_ANCESTRY,
 ): void => {
 	const internal = toInternalEventBus(bus)[EVENT_BUS_STATE];
 	if (internal.isEmitting) {
@@ -442,6 +456,8 @@ const emitSingleBus = (
  *
  * @internal
  */
+// An emit that omitted `value` for a `void` or `undefined` payload is normalized at dispatch
+// into a `Delivered` message carrying `value: undefined`.
 const normalizeMessage = (
 	message: { readonly kind: string; readonly value: unknown; } | { readonly kind: string; },
 ): EventBus.Delivered<Record<string, unknown>> =>
@@ -457,17 +473,17 @@ function emitEventBus<const M extends { kind: string; }, const B extends readonl
 		& B
 		& { [I in keyof B]: B[I] extends EventBus<infer S> ? [M] extends [EventBus.Message<S>] ? B[I] : never : never; },
 	message: M,
-	ancestry?: ReadonlySet<EventBusForwardLink>,
+	ancestry?: ReadonlySet<(msg: unknown) => void>,
 ): void;
 function emitEventBus<S extends Record<string, unknown>, K extends keyof S & string>(
 	target: EventBus<S> | ReadonlyArray<EventBus<S>>,
 	message: EventBus.Message<S, K>,
-	ancestry?: ReadonlySet<EventBusForwardLink>,
+	ancestry?: ReadonlySet<(msg: unknown) => void>,
 ): void;
 function emitEventBus(
 	target: EventBus<any> | ReadonlyArray<EventBus<any>>,
 	message: { kind: string; value?: unknown; },
-	ancestry?: ReadonlySet<EventBusForwardLink>,
+	ancestry?: ReadonlySet<(msg: unknown) => void>,
 ): void {
 	const msg = normalizeMessage(message);
 	if (Array.isArray(target)) {
@@ -531,128 +547,20 @@ function forwardEventBus(
 	};
 }
 
-type SchemaWideSubscriptionBuilder<S extends Record<string, unknown>> = {
-	/**
-	 * Accumulates state over all incoming events on the bus using a pure reducer function.
-	 *
-	 * @see {@link tap} for stateless side-effects without accumulating values.
-	 *
-	 * @example
-	 * ```ts
-	 * const eventCount = EventBus.subscribe(appBus).reduce((_msg, count) => count + 1, 0);
-	 * ```
-	 */
-	readonly reduce: <State>(
-		reducer: (msg: EventBus.Delivered<S, keyof S & string>, state: State) => State,
-		initialState: State,
-	) => EventBus.Subscription<State>;
-
-	/**
-	 * Registers a side-effect callback invoked on every event emitted on the bus.
-	 *
-	 * @see {@link reduce} for accumulating state over time.
-	 *
-	 * @example
-	 * ```ts
-	 * const unsubscribe = EventBus.subscribe(appBus).tap((msg) => {
-	 *   console.log("Telemetry event:", msg.kind, msg.value);
-	 * });
-	 * ```
-	 */
-	readonly tap: (effect: (msg: EventBus.Delivered<S, keyof S & string>) => void) => () => void;
-};
-
-// A single name chosen at runtime delivers exactly one payload, so the collected result is a
-// union of singletons rather than a record promising every alternative. A dynamic array cannot
-// guarantee any particular key arrives, so every payload is optional. A fixed tuple guarantees
-// each listed event.
-type SingleCollectedPayloads<
-	S extends Record<string, unknown>,
-	K extends keyof S & string,
-	Opt extends keyof S & string,
-> = K extends unknown ? EventBus.CollectedPayloads<S, K, Opt> : never;
-type CollectedFor<
-	S extends Record<string, unknown>,
-	K extends keyof S & string,
-	Opt extends keyof S & string,
-	Mode extends "single" | "all" | "any",
-> = Mode extends "single" ? SingleCollectedPayloads<S, K, Opt>
-	: Mode extends "any" ? Partial<EventBus.CollectedPayloads<S, K, Opt>>
-	: EventBus.CollectedPayloads<S, K, Opt>;
-
-type TargetedSubscriptionBuilder<
-	S extends Record<string, unknown>,
-	K extends keyof S & string,
-	Opt extends keyof S & string = never,
-	Mode extends "single" | "all" | "any" = "all",
-> = {
-	/**
-	 * Accumulates state over incoming matching events using a pure reducer function.
-	 *
-	 * @see {@link tap} for stateless side-effects without accumulating values.
-	 * @see {@link collect} for aggregating sequence payloads into a typed object.
-	 *
-	 * @example
-	 * ```ts
-	 * const sub = EventBus.subscribe(cartBus, ["itemAdded", "itemRemoved"]).reduce(
-	 *   (msg, count) => msg.kind === "itemAdded" ? count + 1 : count - 1,
-	 *   0,
-	 * );
-	 * ```
-	 */
-	readonly reduce: <State>(
-		reducer: (msg: EventBus.Delivered<S, K>, state: State) => State,
-		initialState: State,
-	) => EventBus.Subscription<State>;
-
-	/**
-	 * Registers a side-effect callback invoked when a matching event arrives.
-	 *
-	 * @see {@link reduce} for accumulating state over time.
-	 * @see {@link collect} for aggregating sequence payloads into a typed object.
-	 *
-	 * @example
-	 * ```ts
-	 * const unsubscribe = EventBus.subscribe(authBus, "userLoggedIn").tap((msg) => {
-	 *   analytics.track("login", msg.value);
-	 * });
-	 * ```
-	 */
-	readonly tap: (effect: (msg: EventBus.Delivered<S, K>) => void) => () => void;
-
-	/**
-	 * Aggregates all payloads from the specified events or sequence into a single typed dictionary,
-	 * returning an unsubscribe disposer function.
-	 *
-	 * In ordered mode (`{ ordered: true }`), the callback fires each time the sequence completes in order
-	 * (recurring on every completed sequence unless `{ once: true }` is set).
-	 * In unordered mode, the callback fires each time all required events have been emitted at least once.
-	 *
-	 * Optional events that were skipped during sequence matching evaluate to `undefined`.
-	 *
-	 * @see {@link reduce} for continuous state reduction.
-	 * @see {@link tap} for firing on individual matching events.
-	 *
-	 * @example
-	 * ```ts
-	 * EventBus.subscribe(
-	 *   checkoutBus,
-	 *   ["addressEntered", "paymentSubmitted"],
-	 *   { ordered: true },
-	 * ).collect((payloads) => {
-	 *   completeCheckout(payloads.addressEntered, payloads.paymentSubmitted);
-	 * });
-	 * ```
-	 */
-	readonly collect: (effect: (payloads: CollectedFor<S, K, Opt, Mode>) => void) => () => void;
-};
-
 /**
  * Subscribes to an `EventBus` with optional event filtering, sequence tracking, and payload reduction.
  *
  * @internal
  */
-function subscribeEventBus<S extends Record<string, unknown>>(bus: EventBus<S>): SchemaWideSubscriptionBuilder<S>;
+function subscribeEventBus<S extends Record<string, unknown>>(
+	bus: EventBus<S>,
+): {
+	readonly reduce: <State>(
+		reducer: (msg: EventBus.Delivered<S, keyof S & string>, state: State) => State,
+		initialState: State,
+	) => EventBus.Subscription<State>;
+	readonly tap: (effect: (msg: EventBus.Delivered<S, keyof S & string>) => void) => () => void;
+};
 // One name: only that event can arrive, so the collected payloads form a union of singletons.
 function subscribeEventBus<
 	S extends Record<string, unknown>,
@@ -662,7 +570,20 @@ function subscribeEventBus<
 	bus: EventBus<S>,
 	events: K,
 	options?: EventBus.SequenceOptions<S, Opt>,
-): TargetedSubscriptionBuilder<S, K, Opt, "single">;
+): {
+	readonly reduce: <State>(
+		reducer: (msg: EventBus.Delivered<S, K>, state: State) => State,
+		initialState: State,
+	) => EventBus.Subscription<State>;
+	readonly tap: (effect: (msg: EventBus.Delivered<S, K>) => void) => () => void;
+	readonly collect: (
+		effect: (
+			payloads: "single" extends "single" ? (K extends unknown ? EventBus.CollectedPayloads<S, K, Opt> : never)
+				: "single" extends "any" ? Partial<EventBus.CollectedPayloads<S, K, Opt>>
+				: EventBus.CollectedPayloads<S, K, Opt>,
+		) => void,
+	) => () => void;
+};
 // A fixed tuple guarantees every listed event arrives.
 function subscribeEventBus<
 	S extends Record<string, unknown>,
@@ -672,7 +593,21 @@ function subscribeEventBus<
 	bus: EventBus<S>,
 	events: readonly [...T] & (number extends T["length"] ? never : unknown),
 	options?: EventBus.SequenceOptions<S, Opt>,
-): TargetedSubscriptionBuilder<S, T[number], Opt, "all">;
+): {
+	readonly reduce: <State>(
+		reducer: (msg: EventBus.Delivered<S, T[number]>, state: State) => State,
+		initialState: State,
+	) => EventBus.Subscription<State>;
+	readonly tap: (effect: (msg: EventBus.Delivered<S, T[number]>) => void) => () => void;
+	readonly collect: (
+		effect: (
+			payloads: "all" extends "single" ? (T[number] extends unknown ? EventBus.CollectedPayloads<S, T[number], Opt>
+					: never)
+				: "all" extends "any" ? Partial<EventBus.CollectedPayloads<S, T[number], Opt>>
+				: EventBus.CollectedPayloads<S, T[number], Opt>,
+		) => void,
+	) => () => void;
+};
 // A dynamic array cannot guarantee any particular key arrives.
 function subscribeEventBus<
 	S extends Record<string, unknown>,
@@ -682,15 +617,50 @@ function subscribeEventBus<
 	bus: EventBus<S>,
 	events: ReadonlyArray<K>,
 	options?: EventBus.SequenceOptions<S, Opt>,
-): TargetedSubscriptionBuilder<S, K, Opt, "any">;
+): {
+	readonly reduce: <State>(
+		reducer: (msg: EventBus.Delivered<S, K>, state: State) => State,
+		initialState: State,
+	) => EventBus.Subscription<State>;
+	readonly tap: (effect: (msg: EventBus.Delivered<S, K>) => void) => () => void;
+	readonly collect: (
+		effect: (
+			payloads: "any" extends "single" ? (K extends unknown ? EventBus.CollectedPayloads<S, K, Opt> : never)
+				: "any" extends "any" ? Partial<EventBus.CollectedPayloads<S, K, Opt>>
+				: EventBus.CollectedPayloads<S, K, Opt>,
+		) => void,
+	) => () => void;
+};
 function subscribeEventBus(
 	bus: EventBus<Record<string, unknown>>,
 	events?: string | ReadonlyArray<string>,
 	options?: EventBus.SequenceOptions<Record<string, unknown>, string>,
-):
-	| SchemaWideSubscriptionBuilder<Record<string, unknown>>
-	| TargetedSubscriptionBuilder<Record<string, unknown>, string, string>
-{
+): {
+	readonly reduce: <State>(
+		reducer: (
+			msg: EventBus.Delivered<Record<string, unknown>, keyof Record<string, unknown> & string>,
+			state: State,
+		) => State,
+		initialState: State,
+	) => EventBus.Subscription<State>;
+	readonly tap: (
+		effect: (msg: EventBus.Delivered<Record<string, unknown>, keyof Record<string, unknown> & string>) => void,
+	) => () => void;
+} | {
+	readonly reduce: <State>(
+		reducer: (msg: EventBus.Delivered<Record<string, unknown>, string>, state: State) => State,
+		initialState: State,
+	) => EventBus.Subscription<State>;
+	readonly tap: (effect: (msg: EventBus.Delivered<Record<string, unknown>, string>) => void) => () => void;
+	readonly collect: (
+		effect: (
+			payloads: "all" extends "single"
+				? (string extends unknown ? EventBus.CollectedPayloads<Record<string, unknown>, string, string> : never)
+				: "all" extends "any" ? Partial<EventBus.CollectedPayloads<Record<string, unknown>, string, string>>
+				: EventBus.CollectedPayloads<Record<string, unknown>, string, string>,
+		) => void,
+	) => () => void;
+} {
 	const internal = toInternalEventBus(bus)[EVENT_BUS_STATE];
 
 	if (events === undefined) {
@@ -760,11 +730,14 @@ function subscribeEventBus(
 			return onMatch as (msg: unknown) => void;
 		}
 
+		// Sequence tracking advances one step per matched event; an unexpected event resets it
+		// to index 0.
 		let sequenceIndex = 0;
 
 		return (rawMsg: unknown) => {
 			const msg = rawMsg as EventBus.Delivered<Record<string, unknown>, string>;
 			if (resetKinds !== null && resetKinds.has(msg.kind)) {
+				// Resets sequence progress back to index 0.
 				sequenceIndex = 0;
 				return;
 			}
@@ -811,6 +784,7 @@ function subscribeEventBus(
 			const msg = rawMsg as EventBus.Delivered<Record<string, unknown>, string>;
 
 			if (resetKinds !== null && resetKinds.has(msg.kind)) {
+				// Resets sequence progress back to index 0 and clears partially collected payloads.
 				sequenceIndex = 0;
 				collected = {};
 				return;
@@ -935,10 +909,12 @@ export const EventBus = {
 	 * Emits a message payload to one or more target event buses.
 	 *
 	 * Accepts an {@link EventBus.Message}: for a `void` or `undefined` payload, `value` may be
-	 * omitted. Before delivery the message is normalized into an {@link EventBus.Delivered} message
-	 * whose `value` is always present, without mutating the emitted object.
+	 * omitted. Subscribers receive an {@link EventBus.Delivered} message whose `value` property is
+	 * always present: `value: undefined` when the emit omitted it, and the caller's object is not
+	 * modified.
 	 *
-	 * Uses a synchronous breadth-first trampoline queue to handle re-entrant emissions deterministically.
+	 * Delivery is synchronous. A message emitted while a delivery is in progress is queued and
+	 * delivered after the current message finishes, in emission order.
 	 *
 	 * @see {@link EventBus.subscribe} for subscribing to emitted messages.
 	 * @see {@link EventBus.forward} for routing messages between event buses.

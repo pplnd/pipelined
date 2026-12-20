@@ -886,3 +886,51 @@ test("matchValue: a frozen readonly tuple handler return is widened to a mutable
 
 	expectTypeOf(out).toEqualTypeOf<string[]>();
 });
+
+test("match: annotated standalone cases infer channels and each return", () => {
+	const result: Result<string, number> = constTruthyBool() ? Result.make.ok(1) : Result.make.err("err");
+
+	const tagged = Result.match({
+		ok: (value: number) => ({ kind: "ok", value }),
+		err: (error: string) => ({ kind: "err", error }),
+	})(result);
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		{ readonly kind: "ok"; readonly value: number; } | { readonly kind: "err"; readonly error: string; }
+	>();
+
+	const label = Result.match({ ok: (value: number) => `id: ${value}`, err: (error: string) => error })(result);
+
+	expectTypeOf(label).toEqualTypeOf<string>();
+
+	const standalone = Result.match({ ok: () => "ok", err: () => "err" });
+
+	expectTypeOf(standalone(result)).toEqualTypeOf<string>();
+
+	const piped = pipe(result, Result.match({ ok: (value: number) => `id: ${value}`, err: (error: string) => error }));
+
+	expectTypeOf(piped).toEqualTypeOf<string>();
+
+	const explicit = Result.match<string, number, string>({ ok: (value) => `id: ${value}`, err: (error) => error });
+
+	expectTypeOf(explicit).toEqualTypeOf<(result: Result<string, number>) => string>();
+});
+
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = Result.match<string, number, "ok" | "err">({ ok: () => "ok", err: () => "err" });
+
+	expectTypeOf(literal).toEqualTypeOf<(result: Result<string, number>) => string>();
+
+	const tagged = Result.match<string, number, { kind: "ok"; value: number; } | { kind: "err"; error: string; }>({
+		ok: (value) => ({ kind: "ok", value }),
+		err: (error) => ({ kind: "err", error }),
+	});
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		(result: Result<string, number>) => { kind: "ok"; value: number; } | { kind: "err"; error: string; }
+	>();
+
+	const explicit = Result.match<string, number, string>({ ok: (value) => `id: ${value}`, err: (error) => error });
+
+	expectTypeOf(explicit).toEqualTypeOf<(result: Result<string, number>) => string>();
+});

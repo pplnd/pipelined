@@ -3,6 +3,7 @@ import { pipe } from "../../Composition/pipe.ts";
 import { Duration } from "../../Types/Duration.ts";
 import { RetryPolicy } from "../../Types/RetryPolicy.ts";
 import { TimeoutPolicy } from "../../Types/TimeoutPolicy.ts";
+import { Aborted } from "../Aborted.ts";
 import { Deferred } from "../Deferred.ts";
 import { Maybe } from "../Maybe.ts";
 import { Result } from "../Result.ts";
@@ -706,7 +707,7 @@ test("struct: infers heterogeneous error union and assigns to interface types", 
 		b: string;
 	}
 
-	const assigned: Task.Result<SomeError, SomeRecord> = Task.Result.struct({
+	const assigned: Task.Result<SomeError | Aborted, SomeRecord> = Task.Result.struct({
 		a: Task.Result.make.ok(1),
 		b: Task.Result.make.ok("hello"),
 	});
@@ -715,7 +716,7 @@ test("struct: infers heterogeneous error union and assigns to interface types", 
 	expect(res).toStrictEqual(Result.make.ok({ a: 1, b: "hello" }));
 });
 
-test("struct: propagates AbortSignal and executes in parallel", async () => {
+test("struct: forwards a linked internal signal and executes in parallel", async () => {
 	let signalA: AbortSignal | undefined;
 	let signalB: AbortSignal | undefined;
 
@@ -732,8 +733,9 @@ test("struct: propagates AbortSignal and executes in parallel", async () => {
 	const res = await Task.Result.struct({ a: taskA, b: taskB })(controller.signal);
 
 	expect(res).toStrictEqual(Result.make.ok({ a: 1, b: "hello" }));
-	expect(signalA).toBe(controller.signal);
-	expect(signalB).toBe(controller.signal);
+	expect(signalA).toBeDefined();
+	expect(signalA).toBe(signalB);
+	expect(signalA).not.toBe(controller.signal);
 });
 
 test("struct: composes in pipeline", async () => {
@@ -779,6 +781,91 @@ test("struct: skips explicitly undefined optional fields", async () => {
 	const result = await Task.Result.struct(fields)();
 
 	expect(result).toStrictEqual(Result.make.ok({ name: "Alice" }));
+});
+
+test("struct: builds the success record in key order regardless of completion order", async () => {
+	const slow: Task.Result<never, number> = () => Deferred.from.Promise(Promise.resolve().then(() => Result.make.ok(1)));
+	const result = await Task.Result.struct({ slow, fast: Task.Result.make.ok(2) })();
+
+	expect(result).toStrictEqual(Result.make.ok({ slow: 1, fast: 2 }));
+
+	const keys = Result.is.ok(result) ? Object.keys(result.value) : [];
+
+	expect(keys).toStrictEqual(["slow", "fast"]);
+});
+
+test("struct: settles immediately on a fast Err beside a never-settling field", async () => {
+	const never: Task.Result<string, number> = () => Deferred.from.Promise(new Promise<Result<string, number>>(() => {}));
+	const result = await Task.Result.struct({ slow: never, fast: Task.Result.make.err("fast fail") })();
+
+	expect(result).toStrictEqual(Result.make.err("fast fail"));
+});
+
+test("struct: aborts the remaining field signal after a failure and ignores its late result", async () => {
+	let cancelled = false;
+	let seenSignal: AbortSignal | undefined;
+	const slow: Task.Result<string, number> = (signal) => {
+		seenSignal = signal;
+		return Deferred.from.Promise(new Promise<Result<string, number>>((resolve) => {
+			signal?.addEventListener("abort", () => {
+				cancelled = true;
+				resolve(Result.make.ok(1));
+			});
+		}));
+	};
+	const result = await Task.Result.struct({ fast: Task.Result.make.err("boom"), slow })();
+
+	await Promise.resolve();
+
+	expect(result).toStrictEqual(Result.make.err("boom"));
+	expect(seenSignal?.aborted).toBe(true);
+	expect(cancelled).toBe(true);
+});
+
+test("struct: pre-aborted caller signal settles Aborted before starting fields", async () => {
+	const controller = new AbortController();
+	controller.abort("stopped");
+	let starts = 0;
+	const field: Task.Result<string, number> = () => {
+		starts++;
+		return Deferred.from.Promise(Promise.resolve(Result.make.ok(1)));
+	};
+	const result = await Task.Result.struct({ a: field, b: field })(controller.signal);
+
+	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "stopped" }));
+	expect(starts).toBe(0);
+});
+
+test("struct: settles with Aborted when caller aborts during execution and aborts fields", async () => {
+	const controller = new AbortController();
+	let cancelled = false;
+	const slow: Task.Result<string, number> = (signal) => {
+		signal?.addEventListener("abort", () => {
+			cancelled = true;
+		});
+		return Deferred.from.Promise(new Promise<Result<string, number>>(() => {}));
+	};
+
+	const pending = Task.Result.struct({ slow })(controller.signal);
+	controller.abort("caller-cancelled");
+	const result = await pending;
+
+	expect(result).toStrictEqual(Result.make.err({ kind: "Aborted", reason: "caller-cancelled" }));
+	expect(cancelled).toBe(true);
+});
+
+test("struct: a later failing key wins over an earlier pending key", async () => {
+	let finish: (value: Result<"earlier", number>) => void = () => {};
+	const first: Task.Result<"earlier", number> = () =>
+		Deferred.from.Promise(new Promise<Result<"earlier", number>>((resolve) => {
+			finish = resolve;
+		}));
+	const result = await Task.Result.struct({ first, second: Task.Result.make.err("later" as const) })();
+
+	expect(result).toStrictEqual(Result.make.err("later"));
+
+	finish(Result.make.err("earlier"));
+	await Promise.resolve();
 });
 
 // --- retry ---

@@ -1,6 +1,3 @@
-type StructInput<Fns> = Fns[keyof Fns] extends (value: infer A) => unknown ? A : never;
-type StructOutput<Fns> = { -readonly [K in keyof Fns]: Fns[K] extends (value: any) => infer B ? B : never; };
-
 /**
  * Builds an object by applying a record of field-level transformer functions to the input value.
  *
@@ -22,7 +19,9 @@ type StructOutput<Fns> = { -readonly [K in keyof Fns]: Fns[K] extends (value: an
  */
 export function struct<const Fns extends Record<PropertyKey, (value: any) => unknown>>(
 	fields: Fns,
-): (value: StructInput<Fns>) => StructOutput<Fns>;
+): (
+	value: Fns[keyof Fns] extends (value: infer A) => unknown ? A : never,
+) => { -readonly [K in keyof Fns]: Fns[K] extends (value: any) => infer B ? B : never; };
 export function struct<A, R extends object>(fields: { [K in keyof R]: (value: A) => R[K]; }): (value: A) => R;
 export function struct(fields: Record<PropertyKey, (value: any) => unknown>) {
 	const keys = Reflect.ownKeys(fields);

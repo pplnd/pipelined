@@ -1,4 +1,3 @@
-import type { OptionalIndexes, WithKind } from "../internal/InternalTypes.ts";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
 import type { Maybe } from "./Maybe.ts";
@@ -55,7 +54,7 @@ export type Transaction<
 	Acc extends Record<string, unknown> = Record<never, never>,
 	E = never,
 	EUndo = never,
-> = WithKind<"Transaction"> & {
+> = { readonly kind: "Transaction"; } & {
 	readonly [_transactionBrand]: {
 		readonly _in: (_in: In) => void;
 		readonly _acc: () => Acc;
@@ -86,7 +85,7 @@ export namespace Transaction {
 	 * Identifies the forward step that triggered the rollback, its root error,
 	 * and an attributed list of any errors encountered while running compensating `undo` actions.
 	 */
-	export type Failure<E, EUndo = never> = WithKind<"TransactionFailure"> & {
+	export type Failure<E, EUndo = never> = { readonly kind: "TransactionFailure"; } & {
 		/**
 		 * The unique identifier of the forward step that failed or was interrupted.
 		 */
@@ -105,7 +104,7 @@ export namespace Transaction {
 	};
 
 	/** A reusable step definition. The input is supplied separately for each transaction run. */
-	export type Step<Id extends string, Input, E, Out, EUndo, Deps> = WithKind<"TransactionStep"> & {
+	export type Step<Id extends string, Input, E, Out, EUndo, Deps> = { readonly kind: "TransactionStep"; } & {
 		readonly id: Id;
 		readonly [_stepBrand]: {
 			readonly input: (input: Input) => void;
@@ -128,17 +127,54 @@ export namespace Transaction {
 	 * Required steps supply their value. A Maybe-wrapped step supplies a Maybe of its value, and an
 	 * open dependency dictionary types every alias optional.
 	 */
-	export type DependencyOutputs<D extends Record<string, Dependency | undefined>> = OptionalIndexes<
-		{ readonly [K in keyof D]: DependencyValue<D[K]>; }
-	>;
+	export type DependencyOutputs<
+		D extends Record<
+			string,
+			| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+			| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+			| undefined
+		>,
+	> =
+		({
+			readonly [K in keyof D]: (D[K] extends infer Dep ? Dep extends Maybe.Some<infer S> ? Maybe<Transaction.OutputOf<S>>
+				: Dep extends Maybe.None ? Maybe<never>
+				: Transaction.OutputOf<Dep>
+				: never);
+		}) extends infer T
+			? T extends unknown
+				?
+					& { [K in keyof T as {} extends Record<K, unknown> ? never : K]: T[K]; }
+					& { [K in keyof T as {} extends Record<K, unknown> ? K : never]?: T[K]; }
+			: never
+			: never;
 
 	/** Creates the task for a step using the run input and dependency outputs. */
-	export type StepRun<D extends Record<string, Dependency | undefined>, Input, E, Out> = (
+	export type StepRun<
+		D extends Record<
+			string,
+			| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+			| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+			| undefined
+		>,
+		Input,
+		E,
+		Out,
+	> = (
 		context: { readonly ctx: { readonly input: Input; }; readonly deps: DependencyOutputs<D>; },
 	) => Task.Result<E, Out>;
 
 	/** Compensates a completed step if a later step fails. */
-	export type StepUndo<D extends Record<string, Dependency | undefined>, Input, Out, EUndo> = (
+	export type StepUndo<
+		D extends Record<
+			string,
+			| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+			| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+			| undefined
+		>,
+		Input,
+		Out,
+		EUndo,
+	> = (
 		context: { readonly ctx: { readonly input: Input; readonly output: Out; }; readonly deps: DependencyOutputs<D>; },
 	) => Task.Result<EUndo, unknown>;
 
@@ -151,7 +187,12 @@ export namespace Transaction {
 		): Step<Id, Input, E, Out, EUndo, Record<never, never>>;
 		<
 			const Id extends string,
-			const D extends Record<string, Dependency | undefined> = Record<never, never>,
+			const D extends Record<
+				string,
+				| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+				| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+				| undefined
+			> = Record<never, never>,
 			E = never,
 			Out = never,
 			EUndo = never,
@@ -205,73 +246,78 @@ export namespace Transaction {
 
 type InternalStep = {
 	readonly id: string;
-	readonly deps: Readonly<Record<string, Dependency | undefined>>;
+	readonly deps: Readonly<
+		Record<
+			string,
+			| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+			| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+			| undefined
+		>
+	>;
 	readonly run: (context: { readonly ctx: { readonly input: any; }; readonly deps: any; }) => Task.Result<any, any>;
 	readonly undo?: (
 		context: { readonly ctx: { readonly input: any; readonly output: any; }; readonly deps: any; },
 	) => Task.Result<any, any>;
 };
 
-type AnyStepInternal = Transaction.Step<string, never, unknown, unknown, unknown, unknown>;
-type Dependency = AnyStepInternal | Maybe<AnyStepInternal>;
-type DependencyValue<D> = D extends Maybe.Some<infer S> ? Maybe<Transaction.OutputOf<S>>
-	: D extends Maybe.None ? Maybe<never>
-	: Transaction.OutputOf<D>;
-type DependencyId<D> = D extends Maybe.Some<infer S extends AnyStepInternal> ? S["id"]
-	: D extends AnyStepInternal ? D["id"]
-	: never;
-type InputOf<S> = S extends Transaction.Step<string, infer Input, unknown, unknown, unknown, unknown> ? Input : never;
-type ErrorOf<S> = S extends Transaction.Step<string, never, infer E, unknown, unknown, unknown> ? E : never;
-type UndoErrorOf<S> = S extends Transaction.Step<string, never, unknown, unknown, infer E, unknown> ? E : never;
-type DependenciesOf<S> = S extends Transaction.Step<string, never, unknown, unknown, unknown, infer D> ? D : never;
-type InputFunction<S> = S extends AnyStepInternal ? (input: [InputOf<S>] extends [void] ? unknown : InputOf<S>) => void
-	: never;
-type CombinedInput<S extends readonly AnyStepInternal[]> = [S[number]] extends [never] ? void
-	: InputFunction<S[number]> extends (input: infer Input) => void ? unknown extends Input ? void : Input
-	: void;
-type AllStepOutputs<S extends readonly AnyStepInternal[]> = {
-	readonly [Step in S[number] as string extends Step["id"] ? never : Step["id"]]: Transaction.OutputOf<Step>;
-};
-
-// A tuple position guarantees that one step runs, but a position holding a choice between steps
-// cannot guarantee which id it contributes. An id is guaranteed only when every tuple position
-// that can produce it is certain to produce it.
-type Guaranteed<S extends readonly AnyStepInternal[]> = {
-	[K in keyof AllStepOutputs<S>]: true extends
-		{ [I in keyof S & `${number}`]: [S[I]["id"]] extends [K] ? true : false; }[keyof S & `${number}`] ? K : never;
-}[keyof AllStepOutputs<S>];
-
-type StepOutputs<S extends readonly AnyStepInternal[]> = Simplify<
-	& Pick<AllStepOutputs<S>, Guaranteed<S>>
-	& Partial<Omit<AllStepOutputs<S>, Guaranteed<S>>>
-	& (string extends S[number]["id"] ? Readonly<Partial<Record<string, Transaction.OutputOf<S[number]>>>> : {})
->;
-type Simplify<T> = { [K in keyof T]: T[K]; };
-type KnownDuplicate<Id extends string, Ids extends string> = string extends Id ? false
-	: string extends Ids ? false : Id extends Ids ? true
-	: false;
-type MissingDependencies<D, Ids extends string> = D extends Record<string, Dependency | undefined>
-	? {
-		[K in keyof D]-?: undefined extends D[K] ? never
-			: Maybe.None extends D[K] ? never : string extends DependencyId<D[K]> ? never
-			: string extends Ids ? never
-			: [Extract<DependencyId<D[K]>, Ids>] extends [never] ? K
-			: never;
-	}[keyof D]
-	: never;
-type InvalidDependencyVariant<D, Ids extends string> = D extends unknown
-	? [MissingDependencies<D, Ids>] extends [never] ? false : true
-	: never;
-type ValidSequence<S extends readonly AnyStepInternal[], Ids extends string = never> = S extends
-	readonly [infer Head extends AnyStepInternal, ...infer Tail extends readonly AnyStepInternal[]]
+type ValidSequence<
+	S extends readonly Transaction.Step<string, never, unknown, unknown, unknown, unknown>[],
+	Ids extends string = never,
+> = S extends
+	readonly [
+		infer Head extends Transaction.Step<string, never, unknown, unknown, unknown, unknown>,
+		...infer Tail extends readonly Transaction.Step<string, never, unknown, unknown, unknown, unknown>[],
+	]
 	? Head["id"] extends "initial" ? false
-	: KnownDuplicate<Head["id"], Ids> extends true ? false
-	: false extends InvalidDependencyVariant<DependenciesOf<Head>, Ids> ? ValidSequence<Tail, Ids | Head["id"]>
+	: (string extends Head["id"] ? false : string extends Ids ? false : Head["id"] extends Ids ? true : false) extends true
+		? false
+	: false extends
+		((Head extends Transaction.Step<string, never, unknown, unknown, unknown, infer D> ? D : never) extends infer Deps
+			? Deps extends unknown
+				? [
+					(Deps extends
+						Record<
+							string,
+							| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+							| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+							| undefined
+						> ? {
+							[K in keyof Deps]-?: undefined extends Deps[K] ? never : Maybe.None extends Deps[K] ? never
+							: string extends
+								(Deps[K] extends infer Dep
+									? Dep extends
+										Maybe.Some<infer DependencyStep extends Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+										? DependencyStep["id"]
+									: Dep extends Transaction.Step<string, never, unknown, unknown, unknown, unknown> ? Dep["id"]
+									: never
+									: never) ? never
+							: string extends Ids ? never
+							: [
+								Extract<
+									(Deps[K] extends infer Dep
+										? Dep extends
+											Maybe.Some<infer DependencyStep extends Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+											? DependencyStep["id"]
+										: Dep extends Transaction.Step<string, never, unknown, unknown, unknown, unknown> ? Dep["id"]
+										: never
+										: never),
+									Ids
+								>,
+							] extends [never] ? K
+							: never;
+						}[keyof Deps]
+						: never),
+				] extends [never] ? false : true
+			: never
+			: never) ? ValidSequence<Tail, Ids | Head["id"]>
 	: false
 	: true;
 
-type InternalStepValue = AnyStepInternal & { readonly [_internalStep]: InternalStep; };
-const toInternalStep = (step: AnyStepInternal): InternalStepValue => step as InternalStepValue;
+type InternalStepValue = Transaction.Step<string, never, unknown, unknown, unknown, unknown> & {
+	readonly [_internalStep]: InternalStep;
+};
+const toInternalStep = (step: Transaction.Step<string, never, unknown, unknown, unknown, unknown>): InternalStepValue =>
+	step as InternalStepValue;
 
 type InternalTransactionState = {
 	readonly steps: readonly InternalStep[];
@@ -334,7 +380,12 @@ function step<const Id extends string, Input = void, E = never, Out = never, EUn
 ): Transaction.Step<Id, Input, E, Out, EUndo, Record<never, never>>;
 function step<
 	const Id extends string,
-	const D extends Record<string, Dependency | undefined> = Record<never, never>,
+	const D extends Record<
+		string,
+		| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+		| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+		| undefined
+	> = Record<never, never>,
 	Input = void,
 	E = never,
 	Out = never,
@@ -347,7 +398,14 @@ function step<
 ): Transaction.Step<Id, Input, E, Out, EUndo, D>;
 function step(
 	id: string,
-	arg2: Record<string, Dependency | undefined> | Transaction.StepRun<any, any, any, any>,
+	arg2:
+		| Record<
+			string,
+			| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+			| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+			| undefined
+		>
+		| Transaction.StepRun<any, any, any, any>,
 	arg3?: Transaction.StepRun<any, any, any, any> | Transaction.StepUndo<any, any, any, any>,
 	arg4?: Transaction.StepUndo<any, any, any, any>,
 ) {
@@ -359,7 +417,14 @@ function step(
 	}
 
 	const hasDeps = typeof arg2 !== "function";
-	const deps = hasDeps ? arg2 as Record<string, Dependency | undefined> : undefined;
+	const deps = hasDeps
+		? arg2 as Record<
+			string,
+			| Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+			| Maybe<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>
+			| undefined
+		>
+		: undefined;
 	const run = (hasDeps ? arg3 : arg2) as Transaction.StepRun<any, any, any, any> | undefined;
 	const undo = (hasDeps ? arg4 : arg3) as Transaction.StepUndo<any, any, any, any> | undefined;
 
@@ -376,10 +441,10 @@ function step(
 }
 
 /** Assembles steps in execution order and validates their dependencies. */
-const makeTransaction = <const S extends readonly AnyStepInternal[]>(
-	...steps: S & (ValidSequence<S> extends true ? unknown : never)
-): Transaction<CombinedInput<S>, StepOutputs<S>, ErrorOf<S[number]>, UndoErrorOf<S[number]>> => {
-	const seen = new Set<AnyStepInternal>();
+const makeTransaction = <
+	const S extends readonly Transaction.Step<string, never, unknown, unknown, unknown, unknown>[],
+>(...steps: S & (ValidSequence<S> extends true ? unknown : never)) => {
+	const seen = new Set<Transaction.Step<string, never, unknown, unknown, unknown, unknown>>();
 	const ids = new Set<string>();
 	const compiled: InternalStep[] = [];
 	for (const value of steps) {
@@ -399,7 +464,42 @@ const makeTransaction = <const S extends readonly AnyStepInternal[]>(
 		compiled.push(current);
 	}
 	const tx = { kind: "Transaction" as const, [_internalTransaction]: { steps: Object.freeze(compiled) } };
-	return tx as unknown as Transaction<CombinedInput<S>, StepOutputs<S>, ErrorOf<S[number]>, UndoErrorOf<S[number]>>;
+	return tx as unknown as Transaction<
+		([S[number]] extends [never] ? void
+			: (S[number] extends infer Step
+				? Step extends Transaction.Step<string, never, unknown, unknown, unknown, unknown>
+					? (
+						input:
+							[Step extends Transaction.Step<string, infer Input, unknown, unknown, unknown, unknown> ? Input : never] extends
+								[void] ? unknown
+								: Step extends Transaction.Step<string, infer Input, unknown, unknown, unknown, unknown> ? Input
+								: never,
+					) => void
+				: never
+				: never) extends (input: infer Input) => void ? unknown extends Input ? void : Input
+			: void),
+		(({
+			readonly [Step in S[number] as string extends Step["id"] ? never : Step["id"]]: Transaction.OutputOf<Step>;
+		}) extends infer ALL
+			? ({
+				[K in keyof ALL]: true extends
+					{ [I in keyof S & `${number}`]: [S[I]["id"]] extends [K] ? true : false; }[keyof S & `${number}`] ? K
+					: never;
+			}[keyof ALL]) extends infer GUAR
+				? (
+					& Pick<ALL, Extract<GUAR, keyof ALL>>
+					& Partial<Omit<ALL, Extract<GUAR, keyof ALL>>>
+					& (string extends S[number]["id"] ? Readonly<Partial<Record<string, Transaction.OutputOf<S[number]>>>> : {})
+				) extends infer OUT ? { [K in keyof OUT]: OUT[K]; } : never
+			: never
+			: never),
+		(S[number] extends infer Step
+			? Step extends Transaction.Step<string, never, infer E, unknown, unknown, unknown> ? E : never
+			: never),
+		(S[number] extends infer Step
+			? Step extends Transaction.Step<string, never, unknown, unknown, infer E, unknown> ? E : never
+			: never)
+	>;
 };
 
 /**
@@ -501,6 +601,7 @@ function runTransaction<In>(input?: In, options?: Transaction.RunOptions) {
 				internal.telemetry?.onStepSuccess?.({ stepId: stepDef.id, output: out });
 
 				acc[stepDef.id] = out;
+				// A failed step is not added to the undo stack; only successful steps register undo.
 				if (stepDef.undo) {
 					undoStack.push({
 						id: stepDef.id,
@@ -581,7 +682,7 @@ export const Transaction = {
 	 * ```ts
 	 * const auditedCheckout = Transaction.observe(checkoutTransaction, {
 	 *   onStepFailure: ({ stepId, error }) => {
-	 *     auditLog.push({ stepId, error }); // error: "cart_empty" | "payment_declined" | Transaction.Aborted
+	 *     auditLog.push({ stepId, error }); // error: "cart_empty" | "payment_declined" | Aborted
 	 *   },
 	 *   onUndo: ({ stepId, error }) => {
 	 *     if (error !== undefined) console.error(`undo of ${stepId} failed`, error);

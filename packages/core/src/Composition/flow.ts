@@ -9,6 +9,9 @@
  * Fully typed for up to 10 steps. Beyond that TypeScript raises a compile error — split into named
  * intermediate functions or use a cast.
  *
+ * At runtime `this` is forwarded to the first step, but `this` is not typed on the composed
+ * function.
+ *
  * @example
  * ```ts
  * type User = { name: string };

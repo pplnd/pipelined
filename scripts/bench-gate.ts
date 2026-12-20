@@ -224,7 +224,7 @@ const refRecFilterMap =
 		return result;
 	};
 
-const refRecGroupBy = <A>(keySelector: (item: A) => string) => (items: readonly A[]): Record<string, A[]> => {
+const refArrGroupBy = <A>(keySelector: (item: A) => string) => (items: readonly A[]): Record<string, A[]> => {
 	const result: Record<string, A[]> = {};
 	for (let i = 0; i < items.length; i++) {
 		const item = items[i];
@@ -325,10 +325,10 @@ const cases: readonly GateCase[] = [
 		digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
 	},
 	{
-		id: "rec.groupBy/10k",
+		id: "arr.groupBy/10k",
 		iterations: 30,
-		current: () => Rec.groupBy(keyOfWord)(words10k),
-		reference: () => refRecGroupBy(keyOfWord)(words10k),
+		current: () => Arr.groupBy(keyOfWord)(words10k),
+		reference: () => refArrGroupBy(keyOfWord)(words10k),
 		digest: (value) => typeof value === "object" && value !== null ? Object.keys(value).length : 0,
 	},
 	{

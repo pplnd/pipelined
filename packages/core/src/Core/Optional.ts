@@ -7,7 +7,7 @@ import { Maybe } from "./Maybe.ts";
  * may not be present, providing a composable way to safely read, overwrite, and immutably
  * transform nested nullable data.
  *
- * Reads return `Maybe<A>`. Property focuses check for an own key and write through broken paths,
+ * Reads return `Maybe<A>`. Record-key focuses check for an own key and write through broken paths,
  * creating the missing key; indexed focuses leave the structure unchanged when the slot is a
  * hole or the index is out of bounds, and `modify` preserves a structure whose path is broken.
  *
@@ -38,17 +38,14 @@ const makeAccessors = <S, A>(
 ): Optional<S, A> => ({ get, set });
 
 // One property is selected at runtime. Writes must be valid for every possible selection.
-type Property<S, K extends keyof S> = K extends unknown ? Optional<S, NonNullable<S[K]>> : never;
 const makeProperty = <S>() => <K extends keyof S>(key: K) =>
 	makeAccessors<S, NonNullable<S[K]>>((structure) => {
 		if (!Object.hasOwn(structure as object, key)) { return Maybe.make.none(); }
 		const val = structure[key];
 		return val !== null && val !== undefined ? Maybe.make.some(val as NonNullable<S[K]>) : Maybe.make.none();
-	}, (value) => (structure) => ({ ...structure, [key]: value } as S)) as Property<S, K>;
-
-type ReadOnlyOptional = { readonly get: (structure: never) => Maybe<unknown>; };
-type OptionalStructure<L> = L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never;
-type OptionalValue<L> = L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never;
+	}, (value) => (structure) => ({ ...structure, [key]: value } as S)) as K extends unknown
+		? Optional<S, NonNullable<S[K]>>
+		: never;
 
 const makeIndex = <A>(index: number): Optional<readonly A[], A> =>
 	makeAccessors<readonly A[], A>(
@@ -65,19 +62,38 @@ const makeIndex = <A>(index: number): Optional<readonly A[], A> =>
 		},
 	);
 
-function matchOptional<L extends ReadOnlyOptional>(
+function matchOptional<L extends { readonly get: (structure: never) => Maybe<unknown>; }>(
 	opt: L,
 ): <const B1, const B2>(
-	cases: { none: () => B1; some: (value: OptionalValue<L>) => B2; },
-) => (structure: OptionalStructure<L>) => MatchReturn<[B1, B2]>;
-function matchOptional<L extends ReadOnlyOptional>(
+	cases: {
+		none: () => B1;
+		some: (value: L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never) => B2;
+	},
+) => (
+	structure: L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never,
+) => MatchReturn<[B1, B2]>;
+function matchOptional<L extends { readonly get: (structure: never) => Maybe<unknown>; }>(
 	opt: L,
-): <B>(cases: { none: () => B; some: (value: OptionalValue<L>) => B; }) => (structure: OptionalStructure<L>) => B;
-function matchOptional<L extends ReadOnlyOptional>(opt: L) {
-	return (cases: { none: () => unknown; some: (value: OptionalValue<L>) => unknown; }) =>
-	(structure: OptionalStructure<L>): unknown => {
-		const target = (opt as unknown as { readonly get: (structure: OptionalStructure<L>) => Maybe<OptionalValue<L>>; })
-			.get(structure);
+): <B>(
+	cases: {
+		none: () => B;
+		some: (value: L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never) => B;
+	},
+) => (structure: L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never) => B;
+function matchOptional<L extends { readonly get: (structure: never) => Maybe<unknown>; }>(opt: L) {
+	return (
+		cases: {
+			none: () => unknown;
+			some: (value: L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never) => unknown;
+		},
+	) =>
+	(structure: L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never): unknown => {
+		const target =
+			(opt as unknown as {
+				readonly get: (
+					structure: L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never,
+				) => Maybe<L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never>;
+			}).get(structure);
 		return target.kind === "Some" ? cases.some(target.value) : cases.none();
 	};
 }
@@ -94,8 +110,8 @@ export const Optional = {
 		/**
 		 * Constructs an Optional from a getter (returning Maybe) and a setter function.
 		 *
-		 * @see {@link Optional.from.property} to create an Optional focused on an object property.
-		 * @see {@link Optional.from.index} to focus on an array element by index.
+		 * @see {@link Optional | Optional.from.property} to create an Optional focused on an object property.
+		 * @see {@link Optional | Optional.from.index} to focus on an array element by index.
 		 *
 		 * @example
 		 * ```ts
@@ -114,8 +130,8 @@ export const Optional = {
 		 * write must be valid for every possible property.
 		 * Call with the structure type first, then the key.
 		 *
-		 * @see {@link Optional.from.accessors} to construct an Optional from custom getter and setter functions.
-		 * @see {@link Optional.from.index} to focus on an element of an array by index.
+		 * @see {@link Optional | Optional.from.accessors} to construct an Optional from custom getter and setter functions.
+		 * @see {@link Optional | Optional.from.index} to focus on an element of an array by index.
 		 *
 		 * @example
 		 * ```ts
@@ -129,8 +145,8 @@ export const Optional = {
 		 * Creates an Optional that focuses on an element at a given index in an array.
 		 * A hole or an out-of-bounds index reads as None and makes set a no-op.
 		 *
-		 * @see {@link Optional.from.property} to focus on an object property.
-		 * @see {@link Optional.from.accessors} to construct an Optional from custom getter and setter functions.
+		 * @see {@link Optional | Optional.from.property} to focus on an object property.
+		 * @see {@link Optional | Optional.from.accessors} to construct an Optional from custom getter and setter functions.
 		 *
 		 * @example
 		 * ```ts
@@ -160,8 +176,16 @@ export const Optional = {
 	 * pipe(profile, Optional.get(bioOptional)); // Some("Platform engineer")
 	 * ```
 	 */
-	get: <L extends ReadOnlyOptional>(opt: L) => (structure: OptionalStructure<L>): Maybe<OptionalValue<L>> =>
-		(opt as unknown as { readonly get: (structure: OptionalStructure<L>) => Maybe<OptionalValue<L>>; }).get(structure),
+	get:
+		<L extends { readonly get: (structure: never) => Maybe<unknown>; }>(opt: L) =>
+		(
+			structure: L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never,
+		): Maybe<L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never> =>
+			(opt as unknown as {
+				readonly get: (
+					structure: L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never,
+				) => Maybe<L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never>;
+			}).get(structure),
 
 	/**
 	 * Replaces the focused value within a structure.
@@ -225,11 +249,17 @@ export const Optional = {
 	 * ```
 	 */
 	getOrElse:
-		<L extends ReadOnlyOptional>(opt: L) =>
+		<L extends { readonly get: (structure: never) => Maybe<unknown>; }>(opt: L) =>
 		<B>(fallback: () => B) =>
-		(structure: OptionalStructure<L>): OptionalValue<L> | B => {
-			const target = (opt as unknown as { readonly get: (structure: OptionalStructure<L>) => Maybe<OptionalValue<L>>; })
-				.get(structure);
+		(
+			structure: L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never,
+		): (L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never) | B => {
+			const target =
+				(opt as unknown as {
+					readonly get: (
+						structure: L extends { readonly get: (structure: infer S) => Maybe<unknown>; } ? S : never,
+					) => Maybe<L extends { readonly get: (structure: never) => Maybe<infer A>; } ? A : never>;
+				}).get(structure);
 			return target.kind === "Some" ? target.value : fallback();
 		},
 

@@ -6,7 +6,7 @@ import { Ordering } from "../../Core/Ordering.ts";
 import { Result } from "../../Core/Result.ts";
 import { Task } from "../../Core/Task.ts";
 import { Validation } from "../../Core/Validation.ts";
-import { isNonEmptyArr, type NonEmptyArr } from "../../internal/InternalTypes.ts";
+import { isNonEmptyArr } from "../../internal/InternalTypes.ts";
 import { Arr } from "../Arr.ts";
 
 // --- Safe access: head, last, tail, init ---
@@ -1389,15 +1389,15 @@ test("isNonEmptyArr: returns false for empty array", () => {
 });
 
 test("NonEmpty.map: maps values type-safely on NonEmptyArr", () => {
-	const list: NonEmptyArr<number> = [1, 2, 3];
-	const result: NonEmptyArr<number> = Arr.NonEmpty.map((n: number) => n * 2)(list);
+	const list: readonly [number, ...number[]] = [1, 2, 3];
+	const result: readonly [number, ...number[]] = Arr.NonEmpty.map((n: number) => n * 2)(list);
 
 	expect(result).toStrictEqual([2, 4, 6]);
 });
 
 test("NonEmpty.concat: concatenates list with array", () => {
-	const list: NonEmptyArr<number> = [1, 2];
-	const result: NonEmptyArr<number> = Arr.NonEmpty.concat([3, 4])(list);
+	const list: readonly [number, ...number[]] = [1, 2];
+	const result: readonly [number, ...number[]] = Arr.NonEmpty.concat([3, 4])(list);
 
 	expect(result).toStrictEqual([1, 2, 3, 4]);
 });

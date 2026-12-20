@@ -3,9 +3,13 @@ import type { EventBus } from "../Core/EventBus.ts";
 /**
  * Unique symbol key used to access the private internal execution state of an `EventBus`.
  *
+ * The symbol is module-scoped, so the internal state is reachable only from this module instance.
+ * Two copies of `@pplnd/core` loaded side by side (for example the ESM and CommonJS builds) do not
+ * share an `EventBus`'s internal state, which is the accepted decision.
+ *
  * @internal
  */
-export const EVENT_BUS_STATE: unique symbol = Symbol.for("@pplnd/core/EventBus.state") as typeof EVENT_BUS_STATE;
+export const EVENT_BUS_STATE: unique symbol = Symbol("EventBus.state");
 
 /**
  * Configuration options stored in the internal state of an `EventBus`.

@@ -108,7 +108,7 @@ export const Bool = {
 		/**
 		 * Narrowing guard — checks if a value is strictly `true`.
 		 *
-		 * @see {@link Bool.is.false} to check if a value is strictly false.
+		 * @see {@link Bool | Bool.is.false} to check if a value is strictly false.
 		 *
 		 * @example
 		 * ```ts
@@ -121,7 +121,7 @@ export const Bool = {
 		/**
 		 * Narrowing guard — checks if a value is strictly `false`.
 		 *
-		 * @see {@link Bool.is.true} to check if a value is strictly true.
+		 * @see {@link Bool | Bool.is.true} to check if a value is strictly true.
 		 *
 		 * @example
 		 * ```ts
@@ -134,7 +134,7 @@ export const Bool = {
 		/**
 		 * Checks if a value is truthy (not `false`, `0`, `0n`, `""`, `null`, `undefined`, or `NaN`).
 		 *
-		 * @see {@link Bool.is.falsy} to check if a value is falsy.
+		 * @see {@link Bool | Bool.is.falsy} to check if a value is falsy.
 		 *
 		 * @example
 		 * ```ts
@@ -149,7 +149,7 @@ export const Bool = {
 		/**
 		 * Checks if a value is falsy (`false`, `0`, `0n`, `""`, `null`, `undefined`, or `NaN`).
 		 *
-		 * @see {@link Bool.is.truthy} to check if a value is truthy.
+		 * @see {@link Bool | Bool.is.truthy} to check if a value is truthy.
 		 *
 		 * @example
 		 * ```ts

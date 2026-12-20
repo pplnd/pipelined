@@ -112,7 +112,7 @@ test("struct: preserves heterogeneous error unions and object shapes", () => {
 
 	const structured = Task.Result.struct({ a: taskA, b: taskB });
 
-	expectTypeOf(structured).toEqualTypeOf<Task.Result<"ERR_A" | "ERR_B", { a: number; b: string; }>>();
+	expectTypeOf(structured).toEqualTypeOf<Task.Result<"ERR_A" | "ERR_B" | Aborted, { a: number; b: string; }>>();
 });
 
 test("assign & assignTo: accumulates pipeline object record correctly", () => {
@@ -164,7 +164,7 @@ test("retry: preserves error and value channels with optional onRetry and when",
 
 test("empty collections: preserve the aborted-only error channel", () => {
 	expectTypeOf(Task.Result.all([])).toEqualTypeOf<Task.Result<Aborted, []>>();
-	expectTypeOf(Task.Result.struct({})).toEqualTypeOf<Task.Result<never, {}>>();
+	expectTypeOf(Task.Result.struct({})).toEqualTypeOf<Task.Result<Aborted, {}>>();
 });
 
 test("negative: flags invalid transforms and non-Task.Result struct fields", () => {
@@ -368,7 +368,7 @@ test("struct: accepts an interface-typed record of tasks", () => {
 	const fields: Fields = { name: Task.Result.make.ok("a"), age: Task.Result.make.ok(1) };
 
 	expectTypeOf(Task.Result.struct(fields)).toEqualTypeOf<
-		Task.Result<string, { readonly name: string; readonly age: number; }>
+		Task.Result<string | Aborted, { readonly name: string; readonly age: number; }>
 	>();
 });
 
@@ -380,7 +380,9 @@ test("struct: preserves the success type of optional task fields, omitted or pre
 	const fields: Fields = { name: Task.Result.make.ok("a") };
 	const structured = Task.Result.struct(fields);
 
-	expectTypeOf(structured).toEqualTypeOf<Task.Result<string, { readonly name: string; readonly avatar?: string; }>>();
+	expectTypeOf(structured).toEqualTypeOf<
+		Task.Result<string | Aborted, { readonly name: string; readonly avatar?: string; }>
+	>();
 
 	// @ts-expect-error arrays are not records of tasks
 	Task.Result.struct([Task.Result.make.ok("a")]);
@@ -390,7 +392,9 @@ test("struct: marks required task fields that can be undefined as optional in th
 	const avatar: Task.Result<string, string> | undefined = constTruthyBool() ? Task.Result.make.ok("url") : undefined;
 	const structured = Task.Result.struct({ avatar, name: Task.Result.make.ok("Alice") });
 
-	expectTypeOf(structured).toEqualTypeOf<Task.Result<string, { avatar?: string | undefined; name: string; }>>();
+	expectTypeOf(structured).toEqualTypeOf<
+		Task.Result<string | Aborted, { avatar?: string | undefined; name: string; }>
+	>();
 });
 
 test("struct: union record inputs keep branch-specific values and errors", () => {
@@ -403,7 +407,7 @@ test("struct: union record inputs keep branch-specific values and errors", () =>
 	const disjointResult = Task.Result.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<
-		Task.Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
+		Task.Result<"bad-email" | "bad-age" | Aborted, { readonly email: string; } | { readonly age: number; }>
 	>();
 
 	type Shared = { readonly shared: Task.Result<"bad", string>; readonly email: Task.Result<"bad-email", string>; } | {
@@ -417,7 +421,7 @@ test("struct: union record inputs keep branch-specific values and errors", () =>
 
 	expectTypeOf(sharedResult).toEqualTypeOf<
 		Task.Result<
-			"bad" | "bad-email" | "bad-age",
+			"bad" | "bad-email" | "bad-age" | Aborted,
 			{ readonly shared: string; readonly email: string; } | { readonly shared: string; readonly age: number; }
 		>
 	>();
@@ -429,11 +433,11 @@ test("struct: accepts generic record wrappers, wrapped length fields, and reject
 	const b: Task.Result<string, number> = constTruthyBool() ? Task.Result.make.ok(2) : Task.Result.make.err("e");
 	const wrapped = generic({ a, b });
 
-	expectTypeOf(wrapped).toEqualTypeOf<Task.Result<string, { a: number; b: number; }>>();
+	expectTypeOf(wrapped).toEqualTypeOf<Task.Result<string | Aborted, { a: number; b: number; }>>();
 
 	const withLength = Task.Result.struct({ length: Task.Result.make.ok(1), name: Task.Result.make.ok("x") });
 
-	expectTypeOf(withLength).toEqualTypeOf<Task.Result<never, { length: number; name: string; }>>();
+	expectTypeOf(withLength).toEqualTypeOf<Task.Result<Aborted, { length: number; name: string; }>>();
 
 	// @ts-expect-error arrays are not records of tasks
 	Task.Result.struct([Task.Result.make.ok(1)]);
@@ -460,7 +464,7 @@ test("chain: infers union-returning callbacks and preserves the task shape", () 
 test("struct: validates numeric keys and disjoint union branches", () => {
 	const numeric = Task.Result.struct({ name: Task.Result.make.ok("Alice"), 42: Task.Result.make.ok(7) });
 
-	expectTypeOf(numeric).toEqualTypeOf<Task.Result<never, { name: string; 42: number; }>>();
+	expectTypeOf(numeric).toEqualTypeOf<Task.Result<Aborted, { name: string; 42: number; }>>();
 
 	const emailTask: Task.Result<"bad-email", string> = constTruthyBool()
 		? Task.Result.make.ok("a@b.c")
@@ -474,7 +478,7 @@ test("struct: validates numeric keys and disjoint union branches", () => {
 	const disjointResult = Task.Result.struct(disjoint);
 
 	expectTypeOf(disjointResult).toEqualTypeOf<
-		Task.Result<"bad-email" | "bad-age", { readonly email: string; } | { readonly age: number; }>
+		Task.Result<"bad-email" | "bad-age" | Aborted, { readonly email: string; } | { readonly age: number; }>
 	>();
 
 	// @ts-expect-error numeric key must hold a Task.Result
@@ -497,7 +501,7 @@ test("chain and collections: plain tasks preserve the selected Result branch", (
 	expectTypeOf(Task.Result.any([ok, err])).toEqualTypeOf<Task.Result<readonly [never, "offline"] | Aborted, number>>();
 	expectTypeOf(Task.Result.allSettled([ok, err])).toEqualTypeOf<Task<[Result.Ok<number>, Result.Err<"offline">]>>();
 	expectTypeOf(Task.Result.struct({ price: ok, tax: err })).toEqualTypeOf<
-		Task.Result<"offline", { price: number; tax: never; }>
+		Task.Result<"offline" | Aborted, { price: number; tax: never; }>
 	>();
 });
 
@@ -796,4 +800,23 @@ test("match: top-level arrays returned from handlers stay mutable", () => {
 	const tags = pipe(source, Task.Result.match({ ok: (value) => [String(value)], err: () => [] }));
 
 	expectTypeOf(tags).toEqualTypeOf<Task<string[]>>();
+});
+
+test("match: shared-return overload normalises the handler return", () => {
+	const literal = Task.Result.match<string, number, "ok" | "err">({ ok: () => "ok", err: () => "err" });
+
+	expectTypeOf(literal).toEqualTypeOf<(task: Task.Result<string, number>) => Task<string>>();
+
+	const tagged = Task.Result.match<string, number, { kind: "ok"; value: number; } | { kind: "err"; error: string; }>({
+		ok: (value) => ({ kind: "ok", value }),
+		err: (error) => ({ kind: "err", error }),
+	});
+
+	expectTypeOf(tagged).toEqualTypeOf<
+		(task: Task.Result<string, number>) => Task<{ kind: "ok"; value: number; } | { kind: "err"; error: string; }>
+	>();
+
+	const explicit = Task.Result.match<string, number, string>({ ok: (value) => `id: ${value}`, err: (error) => error });
+
+	expectTypeOf(explicit).toEqualTypeOf<(task: Task.Result<string, number>) => Task<string>>();
 });

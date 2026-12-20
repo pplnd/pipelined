@@ -1,4 +1,3 @@
-import type { OptionalIndexes, WithKind } from "../internal/InternalTypes";
 import { Aborted } from "./Aborted.ts";
 import { Deferred } from "./Deferred.ts";
 import { Result } from "./Result.ts";
@@ -34,7 +33,7 @@ const _internalGraph = Symbol("Graph.internalGraph");
  * const outcome = await Graph.run({ path: "package.json" })(graph);
  * ```
  */
-export type Graph<E = unknown, Out = unknown, Input = void> = WithKind<"Graph"> & {
+export type Graph<E = unknown, Out = unknown, Input = void> = { readonly kind: "Graph"; } & {
 	readonly [_graphBrand]: {
 		readonly _error: () => E;
 		readonly _output: () => Out;
@@ -48,7 +47,9 @@ export namespace Graph {
 	 *
 	 * Each node has an identifier, an asynchronous computation, and typed dependencies on other nodes.
 	 */
-	export type Node<Id extends string = string, E = unknown, Out = unknown, Input = void> = WithKind<"GraphNode"> & {
+	export type Node<Id extends string = string, E = unknown, Out = unknown, Input = void> = {
+		readonly kind: "GraphNode";
+	} & {
 		readonly id: Id;
 		readonly [_nodeBrand]: {
 			readonly _error: () => E;
@@ -58,45 +59,77 @@ export namespace Graph {
 	};
 
 	/**
-	 * Matches any valid `Node` instance regardless of generic parameters.
+	 * Matches any valid `Node` instance regardless of its error and output channels.
 	 *
-	 * `Input` defaults to `never` because the input phantom is contravariant: every node accepts
-	 * `never`, so `AnyNode<never>` is the wildcard that any node is assignable to.
-	 *
-	 * The error and output channels widen to `unknown`, so a dependency record typed with this
-	 * alias gives every dependency output and the graph's error channel the type `unknown`.
+	 * The output and error channels become `unknown`, so a dependency record typed with this
+	 * alias gives every dependency output and the graph's error channel the type `unknown`. The
+	 * input contract is kept when `Input` is supplied; with the default `never` it is unconstrained.
 	 */
+	// `Input` defaults to `never` because the input phantom is contravariant: every node accepts
+	// `never`, so `AnyNode<never>` is the wildcard that any node is assignable to.
 	export type AnyNode<Input = never> = Node<string, unknown, unknown, Input>;
 
 	/**
 	 * Extracts the successful output value type of a `Node`.
 	 */
-	export type OutputOf<N> = N extends Node<any, any, infer Out, any> ? Out : never;
+	export type OutputOf<N> = N extends { readonly [_nodeBrand]: { readonly _output: () => infer Out; }; } ? Out : never;
 
 	/**
 	 * Extracts the error type of a `Node`.
 	 */
-	export type ErrorOf<N> = N extends Node<any, infer E, any, any> ? E : never;
+	export type ErrorOf<N> = N extends { readonly [_nodeBrand]: { readonly _error: () => infer E; }; } ? E : never;
 
 	/**
 	 * Maps an object dictionary of dependency nodes to their resolved output value types.
 	 * Declared aliases stay required; an open index-signature dictionary types every alias optional.
 	 */
-	export type DepsOutputs<Deps extends Record<string, AnyNode>> = OptionalIndexes<
-		{ readonly [K in keyof Deps]: OutputOf<Deps[K]>; }
-	>;
+	export type DepsOutputs<Deps extends Record<string, AnyNode>> =
+		{ readonly [K in keyof Deps]: OutputOf<Deps[K]>; } extends infer Indexes
+			? Indexes extends unknown
+				?
+					& { [Key in keyof Indexes as {} extends Record<Key, unknown> ? never : Key]: Indexes[Key]; }
+					& { [Key in keyof Indexes as {} extends Record<Key, unknown> ? Key : never]?: Indexes[Key]; }
+			: never
+			: never;
 
 	/**
 	 * Computes the union of error types across all dependency nodes in a dictionary.
 	 */
-	export type DepsErrors<Deps extends Record<string, AnyNode>> = ErrorOf<Dependencies<Deps>>;
+	export type DepsErrors<Deps extends Record<string, AnyNode>> = ErrorOf<
+		Deps extends unknown ? Deps[keyof Deps] : never
+	>;
 
 	/**
 	 * Execution context for a node's run callback.
 	 */
 	export type NodeRun<Deps extends Record<string, AnyNode> | undefined, Input, E, Out> = (
 		context: {
-			readonly ctx: { readonly input: NodeInput<Deps, Input>; };
+			readonly ctx: {
+				readonly input: [Deps] extends [Record<string, Graph.AnyNode>] ? ((Deps extends unknown ? Deps[keyof Deps]
+						: never) extends infer ResolvedDependency
+						? ResolvedDependency extends
+							{ readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+							? ([DetectedInput] extends [never] ? unknown : DetectedInput)
+						: never
+						: never) extends infer DependencyInputs
+						? unknown extends DependencyInputs ? unknown
+						: (((Deps extends unknown ? Deps[keyof Deps] : never) extends infer DependencyNode
+							? DependencyNode extends Graph.AnyNode
+								? (DependencyNode extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+									? ([DetectedInput] extends [never] ? unknown : DetectedInput)
+									: never) extends infer RequirementInput
+									? [RequirementInput] extends [void] ? never : (input: RequirementInput) => void
+								: never
+							: never
+							: never) extends infer RequirementResult
+							? [RequirementResult] extends [never] ? unknown
+							: [RequirementResult] extends [(input: infer RequirementArgument) => void] ? RequirementArgument : never
+							: never) extends infer RequiredInput ? unknown extends (Input & RequiredInput) ? void : Input & RequiredInput
+						: never
+					: never
+					: unknown extends Input ? void
+					: Input;
+			};
 			readonly deps: Deps extends Record<string, AnyNode> ? DepsOutputs<Deps> : {};
 		},
 	) => Task.Result<E, Out>;
@@ -106,12 +139,86 @@ export namespace Graph {
 		<Id extends string, E = never, Out = never>(
 			id: Id,
 			run: NodeRun<undefined, Input, E, Out>,
-		): Node<Id, E, Out, NodeInput<undefined, Input>>;
+		): Node<
+			Id,
+			E,
+			Out,
+			[undefined] extends [Record<string, Graph.AnyNode>]
+				? ((undefined extends unknown ? undefined[keyof undefined] : never) extends infer ResolvedDependency
+					? ResolvedDependency extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+						? ([DetectedInput] extends [never] ? unknown : DetectedInput) : never
+					: never) extends infer DependencyInputs
+					? unknown extends DependencyInputs ? unknown
+					: (((undefined extends unknown ? undefined[keyof undefined] : never) extends infer DependencyNode
+						? DependencyNode extends Graph.AnyNode
+							? (DependencyNode extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+								? ([DetectedInput] extends [never] ? unknown : DetectedInput)
+								: never) extends infer RequirementInput ? [RequirementInput] extends [void] ? never
+								: (input: RequirementInput) => void
+							: never
+						: never
+						: never) extends infer RequirementResult ? [RequirementResult] extends [never] ? unknown
+						: [RequirementResult] extends [(input: infer RequirementArgument) => void] ? RequirementArgument
+						: never
+						: never) extends infer RequiredInput ? unknown extends (Input & RequiredInput) ? void : Input & RequiredInput
+					: never
+				: never
+				: unknown extends Input ? void
+				: Input
+		>;
 		<Id extends string, const Deps extends Record<string, AnyNode>, E = never, Out = never>(
 			id: Id,
-			deps: Deps & CompatibleDependencies<Input, Deps>,
+			deps:
+				& Deps
+				& (unknown extends
+					((Deps extends unknown ? Deps[keyof Deps] : never) extends infer ResolvedDependency
+						? ResolvedDependency extends
+							{ readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+							? ([DetectedInput] extends [never] ? unknown : DetectedInput)
+						: never
+						: never) ? never
+					: [Input] extends [
+						(((Deps extends unknown ? Deps[keyof Deps] : never) extends infer DependencyNode
+							? DependencyNode extends Graph.AnyNode
+								? (DependencyNode extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+									? ([DetectedInput] extends [never] ? unknown : DetectedInput)
+									: never) extends infer RequirementInput
+									? [RequirementInput] extends [void] ? never : (input: RequirementInput) => void
+								: never
+							: never
+							: never) extends infer RequirementResult
+							? [RequirementResult] extends [never] ? unknown
+							: [RequirementResult] extends [(input: infer RequirementArgument) => void] ? RequirementArgument : never
+							: never),
+					] ? unknown
+					: never),
 			run: NodeRun<Deps, Input, E, Out>,
-		): Node<Id, E | DepsErrors<Deps>, Out, NodeInput<Deps, Input>>;
+		): Node<
+			Id,
+			E | DepsErrors<Deps>,
+			Out,
+			[Deps] extends [Record<string, Graph.AnyNode>]
+				? ((Deps extends unknown ? Deps[keyof Deps] : never) extends infer ResolvedDependency
+					? ResolvedDependency extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+						? ([DetectedInput] extends [never] ? unknown : DetectedInput) : never
+					: never) extends infer DependencyInputs ? unknown extends DependencyInputs ? unknown
+					: (((Deps extends unknown ? Deps[keyof Deps] : never) extends infer DependencyNode
+						? DependencyNode extends Graph.AnyNode
+							? (DependencyNode extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+								? ([DetectedInput] extends [never] ? unknown : DetectedInput)
+								: never) extends infer RequirementInput
+								? [RequirementInput] extends [void] ? never : (input: RequirementInput) => void
+							: never
+						: never
+						: never) extends infer RequirementResult
+						? [RequirementResult] extends [never] ? unknown
+						: [RequirementResult] extends [(input: infer RequirementArgument) => void] ? RequirementArgument : never
+						: never) extends infer RequiredInput ? unknown extends (Input & RequiredInput) ? void : Input & RequiredInput
+					: never
+				: never
+				: unknown extends Input ? void
+				: Input
+		>;
 	};
 
 	/** Options for running a graph. */
@@ -129,28 +236,6 @@ export namespace Graph {
 		readonly concurrency?: number;
 	};
 }
-
-// An erased `AnyNode` map carries `never`; treat it as `unknown` so graph construction still
-// rejects dependency maps whose input contract cannot be validated.
-type InputOf<N> = N extends Graph.Node<any, any, any, infer I> ? ([I] extends [never] ? unknown : I) : never;
-// One requirement function per dependency. A dependency that needs no input contributes nothing.
-// The requirement functions are intersected once, so a dependency whose own input is a union keeps
-// that union instead of collapsing it into an unusable intersection.
-type Requirement<N> = N extends Graph.AnyNode ? [InputOf<N>] extends [void] ? never : (input: InputOf<N>) => void
-	: never;
-type Dependencies<D> = D extends unknown ? D[keyof D] : never;
-type DependencyRequirement<D> = Requirement<Dependencies<D>>;
-type DependencyInput<D> = [DependencyRequirement<D>] extends [never] ? unknown
-	: DependencyRequirement<D> extends (input: infer I) => void ? I
-	: never;
-type CompatibleDependencies<I, D> = unknown extends InputOf<Dependencies<D>> ? never
-	: [I] extends [DependencyInput<D>] ? unknown
-	: never;
-type NodeInput<D, I> = [D] extends [Record<string, Graph.AnyNode>]
-	? unknown extends InputOf<Dependencies<D>> ? unknown
-	: unknown extends (I & DependencyInput<D>) ? void : I & DependencyInput<D>
-	: unknown extends I ? void
-	: I;
 
 // =============================================================================
 // Internal Representations
@@ -193,7 +278,7 @@ const toInternalGraph = <E, Out, Input>(graph: Graph<E, Out, Input>): InternalGr
 /**
  * Creates an individual node descriptor for inclusion in a DAG.
  *
- * Dependencies are declared as an object dictionary of upstream nodes and are read when the node is
+ * Upstream nodes are declared as an object dictionary and are read when the node is
  * created. A later change to that record has no effect on the node, and a dependency has to exist
  * before the node that declares it, so dependencies cannot form a cycle.
  * The `run` callback receives the per-run input in `ctx` and dependency outputs in `deps`.
@@ -212,7 +297,32 @@ const toInternalGraph = <E, Out, Input>(graph: Graph<E, Out, Input>): InternalGr
 function makeNode<Id extends string, Input = unknown, E = never, Out = never>(
 	id: Id,
 	run: Graph.NodeRun<undefined, Input, E, Out>,
-): Graph.Node<Id, E, Out, NodeInput<undefined, Input>>;
+): Graph.Node<
+	Id,
+	E,
+	Out,
+	[undefined] extends [Record<string, Graph.AnyNode>]
+		? ((undefined extends unknown ? undefined[keyof undefined] : never) extends infer ResolvedDependency
+			? ResolvedDependency extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+				? ([DetectedInput] extends [never] ? unknown : DetectedInput) : never
+			: never) extends infer DependencyInputs
+			? unknown extends DependencyInputs ? unknown
+			: (((undefined extends unknown ? undefined[keyof undefined] : never) extends infer DependencyNode
+				? DependencyNode extends Graph.AnyNode
+					? (DependencyNode extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+						? ([DetectedInput] extends [never] ? unknown : DetectedInput) : never) extends infer RequirementInput
+						? [RequirementInput] extends [void] ? never : (input: RequirementInput) => void
+					: never
+				: never
+				: never) extends infer RequirementResult ? [RequirementResult] extends [never] ? unknown
+				: [RequirementResult] extends [(input: infer RequirementArgument) => void] ? RequirementArgument
+				: never
+				: never) extends infer RequiredInput ? unknown extends (Input & RequiredInput) ? void : Input & RequiredInput
+			: never
+		: never
+		: unknown extends Input ? void
+		: Input
+>;
 function makeNode<
 	Id extends string,
 	const Deps extends Record<string, Graph.AnyNode>,
@@ -223,7 +333,32 @@ function makeNode<
 	id: Id,
 	deps: Deps,
 	run: Graph.NodeRun<Deps, Input, E, Out>,
-): Graph.Node<Id, E | Graph.DepsErrors<Deps>, Out, NodeInput<Deps, Input>>;
+): Graph.Node<
+	Id,
+	E | Graph.DepsErrors<Deps>,
+	Out,
+	[Deps] extends [Record<string, Graph.AnyNode>]
+		? ((Deps extends unknown ? Deps[keyof Deps] : never) extends infer ResolvedDependency
+			? ResolvedDependency extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+				? ([DetectedInput] extends [never] ? unknown : DetectedInput) : never
+			: never) extends infer DependencyInputs
+			? unknown extends DependencyInputs ? unknown
+			: (((Deps extends unknown ? Deps[keyof Deps] : never) extends infer DependencyNode
+				? DependencyNode extends Graph.AnyNode
+					? (DependencyNode extends { readonly [_nodeBrand]: { readonly _input: (input: infer DetectedInput) => void; }; }
+						? ([DetectedInput] extends [never] ? unknown : DetectedInput) : never) extends infer RequirementInput
+						? [RequirementInput] extends [void] ? never : (input: RequirementInput) => void
+					: never
+				: never
+				: never) extends infer RequirementResult ? [RequirementResult] extends [never] ? unknown
+				: [RequirementResult] extends [(input: infer RequirementArgument) => void] ? RequirementArgument
+				: never
+				: never) extends infer RequiredInput ? unknown extends (Input & RequiredInput) ? void : Input & RequiredInput
+			: never
+		: never
+		: unknown extends Input ? void
+		: Input
+>;
 function makeNode(
 	id: string,
 	arg2: Record<string, Graph.AnyNode> | Graph.NodeRun<any, any, any, any>,
@@ -416,6 +551,8 @@ function runGraph<Input>(input?: Input, runOptions?: Graph.RunOptions) {
 			// oxlint-disable-next-line prefer-const
 			let drain: () => void;
 
+			// The scheduler never observes a rejected node task, so a settlement is never recorded
+			// and the run stays pending.
 			const executeNode = async (node: Graph.AnyNode): Promise<void> => {
 				const nodeInternal = toInternalNode(node)[_internalNode];
 

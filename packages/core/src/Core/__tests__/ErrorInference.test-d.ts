@@ -228,7 +228,7 @@ test("adapters do not erase a modeled error through unknown", () => {
 		Deferred<Result<RateLimiter.LimitError, number>>
 	>();
 	expectTypeOf(breaker.run(Task.make(Result.make.ok(1)))).toEqualTypeOf<
-		Deferred<Result<CircuitBreaker.OpenError<unknown>, number>>
+		Deferred<Result<CircuitBreaker.OpenError<unknown> | Aborted, number>>
 	>();
 	expectTypeOf(cache.load("k")).toEqualTypeOf<Deferred<Result<never, number>>>();
 	expectTypeOf(batcher.load("k")).toEqualTypeOf<Deferred<Batcher.Outcome<never, number, string>>>();

@@ -1,17 +1,7 @@
 // =============================================================================
 // Imports
 // =============================================================================
-import type {
-	AssignedField,
-	FreshKey,
-	KindErrorOf,
-	KindValueOf,
-	MatchReturn,
-	NonEmptyArr,
-	WithError,
-	WithKind,
-	WithValue,
-} from "../internal/InternalTypes";
+import type { MatchReturn } from "../internal/InternalTypes";
 import { type Maybe, Maybe as CoreMaybe } from "./Maybe.ts";
 import type { Predicate } from "./Predicate.ts";
 import type { Refinement } from "./Refinement.ts";
@@ -40,9 +30,9 @@ export type Result<E, A> = Result.Ok<A> | Result.Err<E>;
 
 export namespace Result {
 	/** Represents a successful outcome holding a value. */
-	export type Ok<A> = WithKind<"Ok"> & WithValue<A>;
+	export type Ok<A> = { readonly kind: "Ok"; } & { readonly value: A; };
 	/** Represents a failed outcome holding an error. */
-	export type Err<E> = WithKind<"Err"> & WithError<E>;
+	export type Err<E> = { readonly kind: "Err"; } & { readonly error: E; };
 }
 
 // =============================================================================
@@ -55,32 +45,19 @@ const makeErr = <const E>(error: E): Result.Err<E> => ({ kind: "Err", error });
 const isOk = <E, A>(result: Result<E, A>): result is Result.Ok<A> => result.kind === "Ok";
 const isErr = <E, A>(result: Result<E, A>): result is Result.Err<E> => result.kind === "Err";
 
-type FieldKeys<T> = T extends unknown ? keyof T : never;
-type StructErrorOf<T> = KindErrorOf<T, "Err">;
-type StructValueOf<T> = KindValueOf<T, "Ok">;
-type StructFieldsOf<T> = T extends object ? T[keyof T] : never;
-type StructOutput<T> = T extends unknown
-	? StructSimplify<
-		& {
-			[
-				K in keyof T as {} extends Record<K, unknown> ? never : undefined extends T[K] ? never : K
-			]: StructValueOf<T[K]>;
-		}
-		& {
-			[K in keyof T as {} extends Record<K, unknown> ? K : undefined extends T[K] ? K : never]?: StructValueOf<
-				NonNullable<T[K]>
-			>;
-		}
-	>
-	: never;
-type StructSimplify<T> = { [K in keyof T]: T[K]; };
-
 function tapResult<F extends (...args: any[]) => any>(
 	sideEffect: F & (Parameters<F> extends [] ? unknown : never),
 ): <E = never, A = never>(result: Result<E, A>) => Result<E, A>;
 function tapResult<S extends Result<unknown, unknown>>(
-	sideEffect: (value: StructValueOf<S>) => void,
-): (result: S) => Result<StructErrorOf<S>, StructValueOf<S>>;
+	sideEffect: (
+		value: S extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+	) => void,
+): (
+	result: S,
+) => Result<
+	S extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never,
+	S extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+>;
 function tapResult<A>(sideEffect: (value: A) => void): <E = never>(result: Result<E, A>) => Result<E, A>;
 function tapResult(sideEffect: (value: any) => void): (result: Result<any, any>) => Result<any, any> {
 	return (result) => {
@@ -93,8 +70,15 @@ function tapErrorResult<F extends (...args: any[]) => any>(
 	sideEffect: F & (Parameters<F> extends [] ? unknown : never),
 ): <E = never, A = never>(result: Result<E, A>) => Result<E, A>;
 function tapErrorResult<S extends Result<unknown, unknown>>(
-	sideEffect: (error: StructErrorOf<S>) => void,
-): (result: S) => Result<StructErrorOf<S>, StructValueOf<S>>;
+	sideEffect: (
+		error: S extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never,
+	) => void,
+): (
+	result: S,
+) => Result<
+	S extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never,
+	S extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+>;
 function tapErrorResult<E>(sideEffect: (error: E) => void): <A = never>(result: Result<E, A>) => Result<E, A>;
 function tapErrorResult(sideEffect: (error: any) => void): (result: Result<any, any>) => Result<any, any> {
 	return (result) => {
@@ -113,8 +97,8 @@ const matchResultCases =
 // A choice between an Ok-only and an Err-only Result spreads its channels across the union, and
 // reading them from one branch hands the callback `never` or rejects the piped input. The input is
 // captured in `S`, so every branch contributes its value and error channels, and the callback
-// parameter is `StructValueOf<S>` rather than a fresh `A` that an annotation could widen the
-// intersection around. A standalone annotated mapper resolves on the `A` overload instead.
+// parameter is the payload extracted from `S` rather than a fresh `A` that an annotation could
+// widen the intersection around. A standalone annotated mapper resolves on the `A` overload instead.
 // A callback that takes no argument cannot narrow its input, so the zero-argument overload comes
 // first and infers the source's channels when the returned mapper is applied. The arity guard
 // keeps the source-capture overload from claiming zero-argument callbacks.
@@ -122,8 +106,12 @@ function mapResult<F extends (...args: any[]) => any>(
 	transform: F & (Parameters<F> extends [] ? unknown : never),
 ): <E = never, A = never>(result: Result<E, A>) => Result<E, ReturnType<F>>;
 function mapResult<S extends Result<unknown, unknown>, B>(
-	transform: (value: StructValueOf<S>) => B,
-): (result: S) => Result<StructErrorOf<S>, B>;
+	transform: (
+		value: S extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+	) => B,
+): (
+	result: S,
+) => Result<S extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never, B>;
 function mapResult<A, B>(transform: (value: A) => B): <E = never>(result: Result<E, A>) => Result<E, B>;
 function mapResult(transform: (value: any) => any): (result: Result<any, any>) => Result<any, any> {
 	return (result) => isOk(result) ? makeOk(transform(result.value)) : result;
@@ -131,24 +119,57 @@ function mapResult(transform: (value: any) => any): (result: Result<any, any>) =
 
 // A callback that takes no argument cannot narrow its input, so the zero-argument overload comes
 // first. The source-capture overload captures every branch of a union input, but an unresolved
-// generic source has an `unknown` error channel and cannot supply `StructValueOf<S>`, so it is
-// skipped for the final overload, which reads a generic callback's input from `Parameters<F>`.
+// generic source has an `unknown` error channel and cannot supply the payload extracted from `S`,
+// so it is skipped for the final overload, which reads a generic callback's input from `Parameters<F>`.
 function chainResult<F extends (...args: any[]) => any>(
 	transform: F & (Parameters<F> extends [] ? unknown : never),
 ): <E1 = never, A = never>(
 	result: Result<E1, A>,
-) => Result<E1 | StructErrorOf<ReturnType<F>>, StructValueOf<ReturnType<F>>>;
+) => Result<
+	| E1
+	| (ReturnType<F> extends infer HandlerReturn
+		? HandlerReturn extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never
+		: never),
+	ReturnType<F> extends infer HandlerReturn
+		? HandlerReturn extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+		: never
+>;
 function chainResult<S extends Result<unknown, unknown>, T extends Result<unknown, unknown>>(
-	transform: ((value: StructValueOf<S>) => T) & (unknown extends StructErrorOf<S> ? never : unknown),
-): (result: S) => Result<StructErrorOf<S> | StructErrorOf<T>, StructValueOf<T>>;
+	transform:
+		& ((value: S extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never) => T)
+		& (unknown extends (S extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload
+			: never) ? never
+			: unknown),
+): (
+	result: S,
+) => Result<
+	(
+		| (S extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never)
+		| (T extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never)
+	),
+	T extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+>;
 function chainResult<A = unknown, T extends Result<unknown, unknown> = Result<unknown, unknown>>(
 	transform: (value: A) => T,
-): <E1 = never>(result: Result<E1, A>) => Result<E1 | StructErrorOf<T>, StructValueOf<T>>;
+): <E1 = never>(
+	result: Result<E1, A>,
+) => Result<
+	E1 | (T extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never),
+	T extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+>;
 function chainResult<F extends (value: any) => Result<unknown, unknown>>(
 	transform: F,
 ): <E1 = never>(
 	result: Result<E1, Parameters<F>[0]>,
-) => Result<E1 | StructErrorOf<ReturnType<F>>, StructValueOf<ReturnType<F>>>;
+) => Result<
+	| E1
+	| (ReturnType<F> extends infer HandlerReturn
+		? HandlerReturn extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never
+		: never),
+	ReturnType<F> extends infer HandlerReturn
+		? HandlerReturn extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+		: never
+>;
 function chainResult(transform: (value: any) => Result<any, any>): (result: Result<any, any>) => Result<any, any> {
 	return (result) => isOk(result) ? transform(result.value) : result;
 }
@@ -161,16 +182,37 @@ function chainResult(transform: (value: any) => Result<any, any>): (result: Resu
 // The input type leads the parameter list, so an explicit `<E, A, B>` call fails this overload's
 // constraint and resolves on the shared-return overload below.
 function matchResult<S extends Result<unknown, unknown>, const B1, const B2>(
-	cases: { ok: (value: StructValueOf<S>) => B1; err: (error: StructErrorOf<S>) => B2; },
+	cases: {
+		ok: (
+			value: S extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+		) => B1;
+		err: (
+			error: S extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never,
+		) => B2;
+	},
 ): (result: S) => MatchReturn<[B1, B2]>;
-function matchResult<E, A, B>(cases: { ok: (value: A) => B; err: (error: E) => B; }): (result: Result<E, A>) => B;
+// Standalone mappers carry their channel types on annotated handler parameters, so infer each
+// channel and each return from the cases object instead of trying to reverse-infer the source.
+function matchResult<E, A, const B1, const B2>(
+	cases: { ok: (value: A) => B1; err: (error: E) => B2; },
+): (result: Result<E, A>) => MatchReturn<[B1, B2]>;
+function matchResult<E, A, const B>(
+	cases: { ok: (value: A) => B; err: (error: E) => B; },
+): (result: Result<E, A>) => MatchReturn<[B]>;
 function matchResult(cases: any): any {
 	return matchResultCases(cases);
 }
 
 function matchValueResult<S extends Result<unknown, unknown>, const B1, const B2>(
 	result: S,
-	cases: { ok: (value: StructValueOf<S>) => B1; err: (error: StructErrorOf<S>) => B2; },
+	cases: {
+		ok: (
+			value: S extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never,
+		) => B1;
+		err: (
+			error: S extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never,
+		) => B2;
+	},
 ): MatchReturn<[B1, B2]>;
 function matchValueResult(result: Result<any, any>, cases: any): any {
 	return matchResultCases(cases)(result);
@@ -203,7 +245,7 @@ export const Result = {
 		/**
 		 * Type guard that checks if a Result is Ok.
 		 *
-		 * @see {@link Result.is.err} to check if a Result is an Err failure.
+		 * @see {@link Result | Result.is.err} to check if a Result is an Err failure.
 		 *
 		 * @example
 		 * ```ts
@@ -218,7 +260,7 @@ export const Result = {
 		/**
 		 * Type guard that checks if a Result is Err.
 		 *
-		 * @see {@link Result.is.ok} to check if a Result is an Ok success.
+		 * @see {@link Result | Result.is.ok} to check if a Result is an Ok success.
 		 *
 		 * @example
 		 * ```ts
@@ -423,8 +465,8 @@ export const Result = {
 		 * Creates a Result from a nullable value.
 		 * Returns Ok if the value is not null or undefined, error from onNull otherwise.
 		 *
-		 * @see {@link Result.from.Maybe} to convert an optional Maybe into a Result.
-		 * @see {@link Result.from.Predicate} to validate and lift values into a Result based on a predicate.
+		 * @see {@link Result | Result.from.Maybe} to convert an optional Maybe into a Result.
+		 * @see {@link Result | Result.from.Predicate} to validate and lift values into a Result based on a predicate.
 		 *
 		 * @example
 		 * ```ts
@@ -439,7 +481,7 @@ export const Result = {
 		 * Creates a Result from a Maybe.
 		 * Some becomes Ok, None becomes error from onNone.
 		 *
-		 * @see {@link Result.to.Maybe} to convert a Result back into a Maybe.
+		 * @see {@link Result | Result.to.Maybe} to convert a Result back into a Maybe.
 		 *
 		 * @example
 		 * ```ts
@@ -454,7 +496,7 @@ export const Result = {
 		 * Converts a `Validation` to a `Result`, combining accumulated errors using `combineErrors`.
 		 * `Passed(a)` becomes `Ok(a)`; `Failed(errors)` becomes `Err(combineErrors(errors))`.
 		 *
-		 * @see {@link Result.to.Validation} to convert a Result into a Validation.
+		 * @see {@link Result | Result.to.Validation} to convert a Result into a Validation.
 		 *
 		 * @example
 		 * ```ts
@@ -462,7 +504,7 @@ export const Result = {
 		 * ```
 		 */
 		Validation:
-			<E1, E2>(combineErrors: (errors: NonEmptyArr<E1>) => E2) =>
+			<E1, E2>(combineErrors: (errors: readonly [E1, ...E1[]]) => E2) =>
 			<A = never>(validation: Validation<E1, A>): Result<E2, A> =>
 				CoreValidation.is.passed(validation) ? makeOk(validation.value) : makeErr(combineErrors(validation.errors)),
 	},
@@ -512,7 +554,7 @@ export const Result = {
 		 * Converts a Result to a Maybe.
 		 * Ok becomes Some, Err becomes None (the error is discarded).
 		 *
-		 * @see {@link Result.from.Maybe} to convert a Maybe into a Result.
+		 * @see {@link Result | Result.from.Maybe} to convert a Maybe into a Result.
 		 *
 		 * @example
 		 * ```ts
@@ -525,7 +567,7 @@ export const Result = {
 		/**
 		 * Converts a `Result` to a `Validation`. `Ok(a)` becomes `Passed(a)`; `Err(e)` becomes `Failed([e])`.
 		 *
-		 * @see {@link Result.from.Validation} to convert a Validation into a Result.
+		 * @see {@link Result | Result.from.Validation} to convert a Validation into a Result.
 		 *
 		 * @example
 		 * ```ts
@@ -590,8 +632,18 @@ export const Result = {
 	 * pipe(Result.make.ok(42), Result.assignTo("value")); // Ok({ value: 42 })
 	 * ```
 	 */
-	assignTo: <K extends string>(key: K) => <E = never, A = never>(result: Result<E, A>): Result<E, AssignedField<K, A>> =>
-		isOk(result) ? makeOk({ [key]: result.value } as AssignedField<K, A>) : result,
+	assignTo:
+		<K extends string>(key: K) =>
+		<E = never, A = never>(
+			result: Result<E, A>,
+		): Result<E, K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>> : Record<K, A> : never> =>
+			isOk(result)
+				? makeOk(
+					{ [key]: result.value } as (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, A>>
+						: Record<K, A>
+						: never),
+				)
+				: result,
 
 	/**
 	 * Evaluates a new Result using the current accumulator and attaches the output to a new key.
@@ -612,16 +664,21 @@ export const Result = {
 	 */
 	assign:
 		<K extends string, E2 = never, A extends object = object, B = never>(
-			key: FreshKey<K, A>,
+			key: K & ([K & `${(A extends unknown ? keyof A : never) & (string | number)}`] extends [never] ? unknown : never),
 			transform: (value: A) => Result<E2, B>,
 		) =>
-		<E1 = never>(result: Result<E1, A>): Result<E1 | E2, A & AssignedField<K, B>> => {
+		<E1 = never>(
+			result: Result<E1, A>,
+		): Result<
+			E1 | E2,
+			A & (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never)
+		> => {
 			if (!isOk(result)) { return result; }
 			const res = transform(result.value);
 			if (!isOk(res)) { return res; }
 			const accumulator = { ...(result.value as unknown as Record<string, unknown>), [key]: res.value } as
 				& A
-				& AssignedField<K, B>;
+				& (K extends unknown ? {} extends Record<K, unknown> ? Partial<Record<K, B>> : Record<K, B> : never);
 			return makeOk(accumulator);
 		},
 
@@ -642,9 +699,56 @@ export const Result = {
 	 * ```
 	 */
 	struct: <T extends object = {}>(
-		fields: T & { readonly [K in FieldKeys<T>]?: Result<unknown, unknown> | undefined; },
-	): Result<StructErrorOf<StructFieldsOf<T>>, StructOutput<T>> => {
-		type Out = StructOutput<T>;
+		fields: T & { readonly [K in (T extends unknown ? keyof T : never)]?: Result<unknown, unknown> | undefined; },
+	): Result<
+		((T extends object ? T[keyof T] : never) extends infer FieldValue
+			? FieldValue extends { readonly kind: "Err"; } & { readonly error: infer ErrorPayload; } ? ErrorPayload : never
+			: never),
+		T extends unknown ? {
+				[
+					SimplifiedKey in keyof (
+						& {
+							[
+								FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? never
+									: undefined extends T[FieldKey] ? never : FieldKey
+							]: T[FieldKey] extends infer FieldValue
+								? FieldValue extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+								: never;
+						}
+						& {
+							[
+								FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? FieldKey
+									: undefined extends T[FieldKey] ? FieldKey : never
+							]?: NonNullable<T[FieldKey]> extends infer FieldValue
+								? FieldValue extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+								: never;
+						}
+					)
+				]: (
+					& {
+						[
+							FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? never
+								: undefined extends T[FieldKey] ? never : FieldKey
+						]: T[FieldKey] extends infer FieldValue
+							? FieldValue extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+							: never;
+					}
+					& {
+						[
+							FieldKey in keyof T as {} extends Record<FieldKey, unknown> ? FieldKey
+								: undefined extends T[FieldKey] ? FieldKey : never
+						]?: NonNullable<T[FieldKey]> extends infer FieldValue
+							? FieldValue extends { readonly kind: "Ok"; } & { readonly value: infer ValuePayload; } ? ValuePayload : never
+							: never;
+					}
+				)[SimplifiedKey];
+			}
+			: never
+	> => {
+		type StructReturn = ReturnType<typeof Result.struct<T>>;
+		type Out = StructReturn extends infer U
+			? U extends { readonly kind: "Ok"; readonly value: infer ValuePayload; } ? ValuePayload : never
+			: never;
 		const result = {} as Out;
 		const keys = Reflect.ownKeys(fields);
 		for (let i = 0; i < keys.length; i++) {
@@ -654,7 +758,7 @@ export const Result = {
 				continue;
 			}
 			if (isErr(res)) {
-				return res as unknown as Result<StructErrorOf<StructFieldsOf<T>>, Out>;
+				return res as unknown as StructReturn;
 			}
 			result[key as keyof Out] = res.value as Out[keyof Out];
 		}
@@ -664,7 +768,7 @@ export const Result = {
 	/**
 	 * Narrows an `Ok` value with a predicate, converting to `Err(onFail(value))` if the predicate returns false.
 	 *
-	 * @see {@link Result.from.Predicate} to lift a value into a Result based on a predicate.
+	 * @see {@link Result | Result.from.Predicate} to lift a value into a Result based on a predicate.
 	 *
 	 * @example
 	 * ```ts

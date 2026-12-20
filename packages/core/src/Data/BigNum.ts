@@ -33,7 +33,7 @@ export const BigNum = {
 		/**
 		 * Returns `true` when the bigint is an even integer.
 		 *
-		 * @see {@link BigNum.is.odd} to check if a bigint is odd.
+		 * @see {@link BigNum | BigNum.is.odd} to check if a bigint is odd.
 		 *
 		 * @example
 		 * ```ts
@@ -46,7 +46,7 @@ export const BigNum = {
 		/**
 		 * Returns `true` when the bigint is an odd integer.
 		 *
-		 * @see {@link BigNum.is.even} to check if a bigint is even.
+		 * @see {@link BigNum | BigNum.is.even} to check if a bigint is even.
 		 *
 		 * @example
 		 * ```ts
@@ -59,7 +59,7 @@ export const BigNum = {
 		/**
 		 * Returns `true` when the bigint is strictly greater than zero (`0n`).
 		 *
-		 * @see {@link BigNum.is.negative} to check if a bigint is less than zero.
+		 * @see {@link BigNum | BigNum.is.negative} to check if a bigint is less than zero.
 		 *
 		 * @example
 		 * ```ts
@@ -73,7 +73,7 @@ export const BigNum = {
 		/**
 		 * Returns `true` when the bigint is strictly less than zero (`0n`).
 		 *
-		 * @see {@link BigNum.is.positive} to check if a bigint is greater than zero.
+		 * @see {@link BigNum | BigNum.is.positive} to check if a bigint is greater than zero.
 		 *
 		 * @example
 		 * ```ts
