@@ -13,6 +13,8 @@ const managers = [
 	{ name: "yarn", cmd: `yarn add ${packages}` },
 	{ name: "bun", cmd: `bun add ${packages}` },
 ] as const;
+const panelId = `pm-panel-${placement}`;
+const tabId = (name: string): string => `pm-tab-${placement}-${name}`;
 ---
 
 <pplnd-pm-tabs
@@ -29,6 +31,8 @@ const managers = [
 				class="pm"
 				role="tab"
 				type="button"
+				id={tabId(m.name)}
+				aria-controls={panelId}
 				aria-selected={i === 0 ? "true" : "false"}
 				tabindex={i === 0 ? 0 : -1}
 				data-pm={m.name}
@@ -38,8 +42,9 @@ const managers = [
 			</button>
 		))}
 	</div>
-	<div class="cmd">
+	<div class="cmd" role="tabpanel" id={panelId} aria-labelledby={tabId(managers[0].name)}>
 		<code data-pm-code><span class="p">$</span>{managers[0].cmd}</code>
-		<button class="copy" type="button" data-pm-copy aria-label="Copy installation command">Copy</button>
+		<button class="copy" type="button" data-pm-copy>Copy</button>
+		<span class="copy-status" role="status" aria-live="polite"></span>
 	</div>
 </pplnd-pm-tabs>

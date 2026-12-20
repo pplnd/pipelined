@@ -14,7 +14,11 @@ const importStatement = bundleSize
 	&& `import { ${entries.map((item) => item.module).join(", ")} } from "${bundleSize.importFrom}"`;
 ---
 
-<div class={styles.spec} aria-label={author ? undefined : "Module bundle footprint"}>
+<div
+	class={styles.spec}
+	role={author ? undefined : "group"}
+	aria-label={author ? undefined : "Module bundle footprint"}
+>
 	{author && <span>Author: <strong>{author}</strong></span>}
 	{bundleSize && (
 		<>

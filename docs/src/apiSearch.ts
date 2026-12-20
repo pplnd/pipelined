@@ -37,6 +37,43 @@ function nextAnchor(rawHeading: string, counts: Map<string, number>): string {
 	return seen === 0 ? base : `${base}-${seen}`;
 }
 
+interface ParsedDoc {
+	readonly lines: string[];
+	readonly description: string;
+}
+
+function parseFrontmatterValue(raw: string): string {
+	const trimmed = raw.trim();
+	if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+		return trimmed.slice(1, -1).replace(/\\(?<escaped>["\\])/gu, "$<escaped>");
+	}
+	return trimmed;
+}
+
+function readDoc(filePath: string): ParsedDoc {
+	const rawLines = fs.readFileSync(filePath, "utf8").split(/\r?\n/u);
+	if (rawLines[0] === "---") {
+		let closeIdx = -1;
+		for (let i = 1; i < rawLines.length; i++) {
+			if (rawLines[i] === "---") {
+				closeIdx = i;
+				break;
+			}
+		}
+		if (closeIdx !== -1) {
+			let description = "";
+			for (let i = 1; i < closeIdx; i++) {
+				const m = rawLines[i]!.match(/^description:\s*(?<value>.*)$/u);
+				if (m) {
+					description = parseFrontmatterValue(m.groups!.value!);
+				}
+			}
+			return { lines: rawLines.slice(closeIdx + 1), description };
+		}
+	}
+	return { lines: rawLines, description: "" };
+}
+
 function firstSummaryLine(lines: readonly string[], startIdx: number): string {
 	const limit = Math.min(lines.length, startIdx + 18);
 	for (let i = startIdx; i < limit; i++) {
@@ -59,6 +96,34 @@ function firstSummaryLine(lines: readonly string[], startIdx: number): string {
 	return "";
 }
 
+function flattenDeclaredType(line: string): string {
+	const match = line.match(/^>\s*(?:`[^`]+`\s+)*\*\*[^*]+\*\*\s*\??\s*:\s*(?<type>.*)$/u);
+	if (!match) {
+		return "";
+	}
+	const flattened = match.groups!.type!.replace(/\[(?<label>[^\]]+)\]\([^)]+\)/gu, "$<label>").replace(/`/gu, "")
+		.replace(/\\(?<escaped>[<>|[\]])/gu, "$<escaped>").replace(/\s+/gu, " ").trim();
+	return flattened.length > 140 ? `${flattened.slice(0, 140).trimEnd()}…` : flattened;
+}
+
+function memberFallbackDescription(
+	lines: readonly string[],
+	startIdx: number,
+	section: string,
+	prefix: string,
+): string {
+	let idx = startIdx;
+	while (idx < lines.length && lines[idx]!.trim() === "") {
+		idx++;
+	}
+	const firstLine = idx < lines.length ? lines[idx]!.trim() : "";
+	const declaredType = firstLine.startsWith(">") ? flattenDeclaredType(firstLine) : "";
+	if (declaredType) {
+		return declaredType;
+	}
+	return section === "Properties" ? `Property of ${prefix}.` : `Member of ${prefix}.`;
+}
+
 function collectTypeAliasProperties(
 	lines: readonly string[],
 	prefix: string,
@@ -66,7 +131,7 @@ function collectTypeAliasProperties(
 	metaLabel: string,
 	out: SearchEntry[],
 ): void {
-	let inProps = false;
+	let section: string | null = null;
 	const counts = new Map<string, number>();
 
 	for (let i = 0; i < lines.length; i++) {
@@ -79,20 +144,21 @@ function collectTypeAliasProperties(
 		const anchor = nextAnchor(rawHeading, counts);
 
 		if (level === 2) {
-			inProps = rawHeading === "Properties" || rawHeading === "Type Declaration";
+			section = rawHeading === "Properties" || rawHeading === "Type Declaration" ? rawHeading : null;
 			continue;
 		}
-		if (!inProps || level !== 3 || rawHeading.startsWith("\\[")) {
+		if (!section || level !== 3 || rawHeading.startsWith("\\[")) {
 			continue;
 		}
 
 		const cleanName = rawHeading.replace(/\\\?/gu, "?").replace(/\?$/u, "");
+		const summary = firstSummaryLine(lines, i + 1);
 		out.push({
 			label: `${prefix}.${cleanName}`,
 			href: `${baseHref}#${anchor}`,
 			section: "API Reference",
 			meta: metaLabel,
-			desc: firstSummaryLine(lines, i + 1),
+			desc: summary || memberFallbackDescription(lines, i + 1, section, prefix),
 		});
 	}
 }
@@ -111,13 +177,13 @@ export function getApiSearchEntries(): SearchEntry[] {
 				continue;
 			}
 			const name = path.basename(file, ".md");
-			const lines = fs.readFileSync(path.join(fnDir, file), "utf8").split(/\r?\n/u);
+			const { lines, description } = readDoc(path.join(fnDir, file));
 			entries.push({
 				label: `${name}()`,
 				href: `/api/functions/${name.toLowerCase()}/`,
 				section: "API Reference",
 				meta: "API · Function",
-				desc: firstSummaryLine(lines, 0),
+				desc: description || firstSummaryLine(lines, 0),
 			});
 		}
 	}
@@ -130,13 +196,13 @@ export function getApiSearchEntries(): SearchEntry[] {
 			}
 			const name = path.basename(file, ".md");
 			const baseHref = `/api/type-aliases/${name.toLowerCase()}/`;
-			const lines = fs.readFileSync(path.join(typeDir, file), "utf8").split(/\r?\n/u);
+			const { lines, description } = readDoc(path.join(typeDir, file));
 			entries.push({
 				label: `type ${name}`,
 				href: baseHref,
 				section: "API Reference",
 				meta: "API · Type",
-				desc: firstSummaryLine(lines, 0),
+				desc: description || firstSummaryLine(lines, 0),
 			});
 			collectTypeAliasProperties(lines, name, baseHref, `API · ${name}`, entries);
 		}
@@ -148,13 +214,13 @@ export function getApiSearchEntries(): SearchEntry[] {
 			const nsHref = `/api/core/namespaces/${ns.toLowerCase()}/readme/`;
 			const readmePath = path.join(nsRoot, ns, "README.md");
 			if (fs.existsSync(readmePath)) {
-				const lines = fs.readFileSync(readmePath, "utf8").split(/\r?\n/u);
+				const { lines, description } = readDoc(readmePath);
 				entries.push({
 					label: `${ns} namespace`,
 					href: nsHref,
 					section: "API Reference",
 					meta: "API · Namespace",
-					desc: firstSummaryLine(lines, 0) || `Types under ${ns}`,
+					desc: description || firstSummaryLine(lines, 0) || `Types under ${ns}`,
 				});
 			}
 
@@ -168,13 +234,13 @@ export function getApiSearchEntries(): SearchEntry[] {
 				}
 				const name = path.basename(file, ".md");
 				const baseHref = `/api/core/namespaces/${ns.toLowerCase()}/type-aliases/${name.toLowerCase()}/`;
-				const lines = fs.readFileSync(path.join(taDir, file), "utf8").split(/\r?\n/u);
+				const { lines, description } = readDoc(path.join(taDir, file));
 				entries.push({
 					label: `${ns}.${name}`,
 					href: baseHref,
 					section: "API Reference",
 					meta: "API · Type",
-					desc: firstSummaryLine(lines, 0),
+					desc: description || firstSummaryLine(lines, 0),
 				});
 				collectTypeAliasProperties(lines, `${ns}.${name}`, baseHref, `API · ${ns}.${name}`, entries);
 			}
@@ -189,14 +255,14 @@ export function getApiSearchEntries(): SearchEntry[] {
 			}
 			const mod = path.basename(file, ".md");
 			const baseHref = `/api/variables/${mod.toLowerCase()}/`;
-			const lines = fs.readFileSync(path.join(varDir, file), "utf8").split(/\r?\n/u);
+			const { lines, description } = readDoc(path.join(varDir, file));
 
 			entries.push({
 				label: mod,
 				href: baseHref,
 				section: "API Reference",
 				meta: "API · Module",
-				desc: firstSummaryLine(lines, 0) || `${mod} API reference`,
+				desc: description || firstSummaryLine(lines, 0) || `${mod} API reference`,
 			});
 
 			const counts = new Map<string, number>();

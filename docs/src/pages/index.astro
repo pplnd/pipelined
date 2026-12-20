@@ -6,7 +6,7 @@ import "../styles/home-cards.css";
 ---
 
 <BaseLayout title="pipelined" isHome={true} socialImage={HOME_SOCIAL_CARD.image}>
-	<section slot="hero" class="hero">
+	<div slot="hero" class="hero">
 		<div class="hero-brand">
 			<a class="wordmark" href="/">pipelined</a>
 			<svg class="title-arrow" aria-hidden="true" focusable="false">
@@ -18,9 +18,9 @@ import "../styles/home-cards.css";
 			<h1>45 Modules</h1>
 			<a class="aside" href="/basics/quickstart/">Quickstart</a>
 		</div>
-	</section>
+	</div>
 
-	<div class="right home-right">
+	<div class="right home-right" id="page-content" tabindex="-1">
 		<div class="statement">
 			<p>
 				Typed errors, explicit absence, composable async.

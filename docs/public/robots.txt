@@ -1,3 +1,5 @@
+# LLM and agent indexes: https://pplnd.dev/llms.txt and https://pplnd.dev/llms-full.txt
+
 User-agent: *
 Allow: /
 

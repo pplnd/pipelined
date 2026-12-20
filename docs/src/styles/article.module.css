@@ -136,6 +136,7 @@
 	vertical-align: top;
 	padding: 10px 14px 10px 0;
 	border-bottom: 1px solid var(--pplnd-surface);
+	border-bottom: 1px solid color-mix(in srgb, var(--pplnd-muted) 75%, transparent);
 }
 .article th {
 	font-weight: 400;
@@ -148,6 +149,15 @@
 .article pplnd-pm-tabs {
 	max-width: none;
 	margin: 18px 0 24px;
+}
+@media (min-width: 768px) {
+	/* The article used to be a grid item of `.page`, which made it a block formatting context;
+	   `<main>` now wraps it, so restore that context explicitly. Without it the trailing paragraph
+	   margin collapses out of the article and the vertical rule in `.article::before` stops 1em
+	   short of where it ended before. */
+	.article {
+		display: flow-root;
+	}
 }
 @media (max-width: 767px) {
 	.article {

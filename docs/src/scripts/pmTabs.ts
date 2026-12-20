@@ -27,7 +27,9 @@ export class PplndPmTabs extends HTMLElement {
 
 		const tabs = [...this.querySelectorAll<HTMLButtonElement>("[data-pm]")];
 		const code = this.querySelector<HTMLElement>("[data-pm-code]");
+		const panel = this.querySelector<HTMLElement>("[role='tabpanel']");
 		const copyBtn = this.querySelector<HTMLButtonElement>("[data-pm-copy]");
+		const copyStatus = this.querySelector<HTMLElement>(".copy-status");
 		const [defaultTab] = tabs;
 		if (!defaultTab || !code) {
 			return;
@@ -57,6 +59,9 @@ export class PplndPmTabs extends HTMLElement {
 				const selected = tab === active;
 				tab.setAttribute("aria-selected", String(selected));
 				tab.tabIndex = selected ? 0 : -1;
+			}
+			if (panel && active.id) {
+				panel.setAttribute("aria-labelledby", active.id);
 			}
 			const prompt = code.querySelector(".p");
 			if (prompt) {
@@ -125,12 +130,21 @@ export class PplndPmTabs extends HTMLElement {
 			try {
 				await navigator.clipboard.writeText((code.textContent || "").replace(/^\$/u, ""));
 				copyBtn.textContent = "Copied";
+				if (copyStatus) {
+					copyStatus.textContent = "Copied.";
+				}
 			} catch {
 				copyBtn.textContent = "Failed";
+				if (copyStatus) {
+					copyStatus.textContent = "Copy failed.";
+				}
 			}
 			clearTimeout(this.copyTimer);
 			this.copyTimer = window.setTimeout(() => {
 				copyBtn.textContent = "Copy";
+				if (copyStatus) {
+					copyStatus.textContent = "";
+				}
 			}, 1400);
 		};
 

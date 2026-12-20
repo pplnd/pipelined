@@ -18,7 +18,7 @@ const { entry } = Astro.props;
 const { Content } = await render(entry);
 
 function deriveFallbackHeading(id: string, filePath?: string): string {
-	if (id === "api" || id === "api/readme") {
+	if (id === "api") {
 		return "API Reference";
 	}
 	if (filePath) {
@@ -45,10 +45,11 @@ const { author } = entry.data;
 <BaseLayout
 	title={rawTitle}
 	description={entry.data.description}
+	author={author}
 	currentSlug={entry.id}
 	socialImage={guideSocialImage(entry.id, rawTitle)}
 >
-	<header slot="hero" class="hero guide-hero">
+	<div slot="hero" class="hero guide-hero">
 		<div class="hero-brand">
 			<a class="wordmark" href="/">pipelined</a>
 			<svg class="title-arrow" aria-hidden="true" focusable="false">
@@ -57,9 +58,14 @@ const { author } = entry.data;
 			</svg>
 		</div>
 		<div class="hero-r"><h1>{headingTitle}</h1></div>
-	</header>
+	</div>
 
-	<article class={styles.article} style={figure && { "--pplnd-figure-plate": figure.plate }}>
+	<article
+		class={styles.article}
+		id="page-content"
+		tabindex="-1"
+		style={figure && { "--pplnd-figure-plate": figure.plate }}
+	>
 		{entry.data.description && <p class={styles.lead}>{entry.data.description}</p>}
 		{(author || bundleSize) && <GuideSpec author={author} bundleSize={bundleSize} />}
 		{figure && <GuideFigure figure={figure} />}

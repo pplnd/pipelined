@@ -2,27 +2,62 @@
 import "../styles/global.css";
 import interTightUrl from "../assets/fonts/InterTight-Latin-400-500-5.3.0.woff2?url";
 import CodePackageManagers from "../components/CodePackageManagers.astro";
-import type { SocialImage } from "../data/social-images";
+import { HOME_SOCIAL_CARD, type SocialImage } from "../data/social-images";
 import { NAV_ENTRIES, TICKER_NAMES } from "../nav";
 import { starterSearchHash } from "../searchStarter";
 
 export interface Props {
 	title: string;
 	description?: string;
+	author?: string;
 	currentSlug?: string;
 	isHome?: boolean;
+	noindex?: boolean;
 	layout?: "index" | "article";
 	socialImage?: SocialImage;
 }
 
-const { title, description, currentSlug, isHome = false, layout = isHome ? "index" : "article", socialImage } =
-	Astro.props;
+const {
+	title,
+	description,
+	author,
+	currentSlug,
+	isHome = false,
+	noindex = false,
+	layout = isHome ? "index" : "article",
+	socialImage,
+} = Astro.props;
 const isIndexLayout = layout === "index";
 const pageTitle = isHome ? "pipelined — @pplnd/core" : `${title} — @pplnd/core`;
-const canonicalUrl = new URL(Astro.url.pathname, Astro.site ?? "https://pplnd.dev").href;
+const siteUrl = Astro.site ?? "https://pplnd.dev";
+const canonicalUrl = new URL(Astro.url.pathname, siteUrl).href;
 const metaDescription = description
 	?? "Typed errors, explicit absence, composable async. Plain TypeScript, tree-shakeable, zero dependencies.";
-const socialImageUrl = socialImage && new URL(socialImage.path, canonicalUrl).href;
+const socialCard = socialImage ?? HOME_SOCIAL_CARD.image;
+const socialImageUrl = new URL(socialCard.path, canonicalUrl).href;
+const licenseUrl = "https://github.com/pplnd/pipelined/blob/main/LICENCE";
+const structuredData = isHome
+	? {
+		"@context": "https://schema.org",
+		"@type": "WebSite",
+		name: "pipelined",
+		url: canonicalUrl,
+		description: metaDescription,
+		inLanguage: "en",
+		license: licenseUrl,
+	}
+	: noindex
+	? undefined
+	: {
+		"@context": "https://schema.org",
+		"@type": "TechArticle",
+		headline: title,
+		description: metaDescription,
+		url: canonicalUrl,
+		isPartOf: { "@type": "WebSite", name: "pipelined", url: new URL("/", siteUrl).href },
+		...(author ? { author: { "@type": "Person", name: author } } : {}),
+	};
+const structuredDataJson = structuredData && JSON.stringify(structuredData).replace(/</gu, "\\u003c");
 ---
 
 <!DOCTYPE html>
@@ -33,18 +68,21 @@ const socialImageUrl = socialImage && new URL(socialImage.path, canonicalUrl).hr
 		<link rel="preload" href={interTightUrl} as="font" type="font/woff2" crossorigin="anonymous" />
 		<script is:inline>
 			try {
-				document.documentElement.dataset.theme = localStorage.getItem("pplnd-theme") === "dark" ? "dark" : "light";
+				const stored = localStorage.getItem("pplnd-theme");
+				document.documentElement.dataset.theme = stored
+					?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 			} catch {}
 		</script>
 		<title>{pageTitle}</title>
 		<meta name="description" content={metaDescription} />
-		<link rel="canonical" href={canonicalUrl} />
+		{noindex && <meta name="robots" content="noindex" />}
+		{!noindex && <link rel="canonical" href={canonicalUrl} />}
 		<link rel="sitemap" href="/sitemap-index.xml" />
 		{currentSlug && (
 			<link
 				rel="alternate"
 				type="text/markdown"
-				href={new URL(`/${currentSlug}.md`, Astro.site ?? "https://pplnd.dev").href}
+				href={new URL(`/${currentSlug}.md`, siteUrl).href}
 			/>
 		)}
 		<meta property="og:title" content={pageTitle} />
@@ -53,21 +91,19 @@ const socialImageUrl = socialImage && new URL(socialImage.path, canonicalUrl).hr
 		<meta property="og:locale" content="en" />
 		<meta property="og:description" content={metaDescription} />
 		<meta property="og:site_name" content="pipelined" />
-		{socialImage && (
-			<>
-				<meta property="og:image" content={socialImageUrl} />
-				<meta property="og:image:type" content="image/png" />
-				<meta property="og:image:width" content={socialImage.width} />
-				<meta property="og:image:height" content={socialImage.height} />
-				<meta property="og:image:alt" content={socialImage.alt} />
-				<meta name="twitter:card" content="summary_large_image" />
-				<meta name="twitter:image" content={socialImageUrl} />
-				<meta name="twitter:image:alt" content={socialImage.alt} />
-			</>
-		)}
+		<meta property="og:image" content={socialImageUrl} />
+		<meta property="og:image:type" content="image/png" />
+		<meta property="og:image:width" content={socialCard.width} />
+		<meta property="og:image:height" content={socialCard.height} />
+		<meta property="og:image:alt" content={socialCard.alt} />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:image" content={socialImageUrl} />
+		<meta name="twitter:image:alt" content={socialCard.alt} />
+		{structuredDataJson && <script type="application/ld+json" set:html={structuredDataJson} />}
 		<link id="site-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
 	</head>
 	<body id="top">
+		<a class="skip-link" href="#page-content">Skip to content</a>
 		<div class="ticker" aria-hidden="true">
 			<div class="ticker-track" id="ticker-track">
 				<div class="ticker-group">
@@ -82,10 +118,10 @@ const socialImageUrl = socialImage && new URL(socialImage.path, canonicalUrl).hr
 		<header class="head">
 			<a class="head-brand" href="/" aria-label="pipelined home">pipelined</a>
 			<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="module-menu">Menu</button>
-			<button class="search" type="button">Search</button>
+			<button class="search" type="button" aria-haspopup="dialog">Search</button>
 		</header>
 
-		<main class={isIndexLayout ? "home-layout" : undefined}>
+		<div class={isIndexLayout ? "home-layout" : undefined}>
 			<slot name="hero" />
 
 			<div class={isIndexLayout ? "page" : "page guide-page"}>
@@ -95,7 +131,7 @@ const socialImageUrl = socialImage && new URL(socialImage.path, canonicalUrl).hr
 							{NAV_ENTRIES.map((entry) => {
 								if (entry.kind === "link") {
 									const isActive = currentSlug === entry.slug
-										|| (entry.slug === "api/readme" && (currentSlug === "api" || currentSlug?.startsWith("api/")));
+										|| (entry.slug === "api" && (currentSlug === "api" || currentSlug?.startsWith("api/")));
 									return (
 										<li>
 											<a
@@ -167,15 +203,17 @@ const socialImageUrl = socialImage && new URL(socialImage.path, canonicalUrl).hr
 					</div>
 				</aside>
 
-				<slot />
+				<main id="main-content">
+					<slot />
+				</main>
 			</div>
-		</main>
+		</div>
 
 		<footer class="foot">
 			<div class="foot-brand">
 				<div class="foot-meta">
 					<span>@pplnd/core · @pplnd/react</span>
-					<span>BSD-3-Clause License</span>
+					<span><a href={licenseUrl} rel="license">BSD-3-Clause License</a></span>
 				</div>
 				<a class="brand-home" href="/" aria-label="pipelined home">
 					<span class="brand-mark" data-logo-wrap aria-hidden="true">
@@ -191,7 +229,7 @@ const socialImageUrl = socialImage && new URL(socialImage.path, canonicalUrl).hr
 					<li><a href="/basics/pipelines/">Pipelines</a></li>
 				</ul>
 				<ul class="foot-list">
-					<li><a href="/api/readme/">API reference</a></li>
+					<li><a href="/api/">API reference</a></li>
 					<li><a href="/appendix/design-notes/">Design notes</a></li>
 					<li><a href="/appendix/benchmarks/">Benchmarks</a></li>
 					<li><a href="/contributing/">Contributing</a></li>

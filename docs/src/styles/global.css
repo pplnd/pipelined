@@ -7,13 +7,23 @@
 	font-weight: 400 500;
 	font-display: swap;
 }
+
+/* Iosevka Fixed ships 1,459 glyphs; the site renders it only for code, which uses ASCII,
+   Latin-1, general punctuation, arrows and U+2713. Both weights are subset to exactly the
+   `unicode-range` declared below (57 KB -> 25 KB each):
+   pyftsubset IosevkaFixed-Regular-34.9.1.woff2 \
+     --unicodes="U+0020-007E,U+00A0-017F,U+2000-206F,U+2190-21FF,U+2713" \
+     --layout-features="kern,liga,calt,clig,ccmp,locl,mark,mkmk,rlig" --output-file=subset.ttf
+   fonttools ttLib.woff2 compress subset.ttf IosevkaFixed-Regular-34.9.1.woff2
+   Re-run both steps (and widen the ranges below) whenever documentation starts using a
+   character outside them — otherwise that character silently falls back to ui-monospace. */
 @font-face {
 	font-family: "Iosevka Fixed";
 	src: url("../assets/fonts/IosevkaFixed-Regular-34.9.1.woff2") format("woff2");
 	font-style: normal;
 	font-weight: 400;
 	font-display: swap;
-	unicode-range: U+0020-007E, U+00A0-017F, U+0300-036F, U+2000-206F, U+2190-21FF, U+2200-22FF, U+2500-257F, U+2713;
+	unicode-range: U+0020-007E, U+00A0-017F, U+2000-206F, U+2190-21FF, U+2713;
 }
 @font-face {
 	font-family: "Iosevka Fixed";
@@ -21,7 +31,7 @@
 	font-style: normal;
 	font-weight: 500;
 	font-display: swap;
-	unicode-range: U+0020-007E, U+00A0-017F, U+0300-036F, U+2000-206F, U+2190-21FF, U+2200-22FF, U+2500-257F, U+2713;
+	unicode-range: U+0020-007E, U+00A0-017F, U+2000-206F, U+2190-21FF, U+2713;
 }
 * {
 	box-sizing: border-box;
@@ -32,7 +42,7 @@
 	--pplnd-muted: #666;
 	--pplnd-surface: #f2f2ef;
 	--pplnd-search-bg: #c0c1c0;
-	--pplnd-search-muted: #686968;
+	--pplnd-search-muted: #4a4a4a;
 	--pplnd-pad: clamp(16px, 1.4vw, 28px);
 	--pplnd-split: 31.3%;
 	--pplnd-rail-inset: 14%;
@@ -115,6 +125,39 @@ a:hover, button:hover {
 :focus-visible {
 	outline: 2px solid currentColor;
 	outline-offset: 3px;
+}
+.skip-link,
+.copy-status {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+.skip-link:focus {
+	position: fixed;
+	top: 8px;
+	left: 8px;
+	z-index: 100;
+	display: inline-flex;
+	align-items: center;
+	width: auto;
+	height: auto;
+	min-height: 44px;
+	padding: 12px 16px;
+	margin: 0;
+	overflow: visible;
+	clip: auto;
+	clip-path: none;
+	background: var(--pplnd-ink);
+	color: var(--pplnd-paper);
+	outline: 2px solid var(--pplnd-ink);
+	outline-offset: 2px;
 }
 
 .ticker {
@@ -203,6 +246,11 @@ a:hover, button:hover {
 	}
 	.brand-mark[data-logo-ready] .brand-canvas {
 		display: block;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	a, button, .brand-mark {
+		transition: none;
 	}
 }
 .head-brand, .menu-toggle {
@@ -299,6 +347,9 @@ a:hover, button:hover {
 	letter-spacing: -0.032em;
 	white-space: nowrap;
 }
+.go-up:focus-visible {
+	outline-offset: -2px;
+}
 .go-up-arrow {
 	width: 0.52em;
 	height: 0.48em;
@@ -336,9 +387,18 @@ a:hover, button:hover {
 	height: calc(100% + var(--pplnd-tree-gap));
 }
 .tree button {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.22em;
+	min-height: 24px;
 	text-align: left;
 	letter-spacing: inherit;
 	line-height: inherit;
+}
+.tree .row {
+	display: inline-flex;
+	align-items: center;
+	min-height: 24px;
 }
 .tree {
 	--pplnd-disclosure-motion: 240ms cubic-bezier(0.25, 0.8, 0.25, 1);
@@ -378,6 +438,9 @@ a:hover, button:hover {
 }
 .panel-items > a {
 	flex: none;
+	display: inline-flex;
+	align-items: center;
+	min-height: 24px;
 	line-height: 1.18;
 }
 .panel-items > a:first-child {
@@ -396,6 +459,8 @@ a:hover, button:hover {
 }
 .panel a[aria-current], .tree .row[aria-current] {
 	color: var(--pplnd-muted);
+	text-decoration: underline;
+	text-underline-offset: 0.18em;
 }
 .install-box {
 	--pm-arrow-center: 38px;
@@ -491,6 +556,9 @@ a:hover, button:hover {
 }
 
 .right {
+	min-width: 0;
+}
+main {
 	min-width: 0;
 }
 .statement > * {
@@ -635,6 +703,10 @@ a:hover, button:hover {
 	color: var(--pplnd-search-muted);
 	opacity: 1;
 }
+.search-form input:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 4px;
+}
 .search-form input::-webkit-search-cancel-button {
 	-webkit-appearance: none;
 	display: none;
@@ -765,7 +837,7 @@ a:hover, button:hover {
 		grid-template-columns: 32px minmax(0, 1fr);
 		column-gap: 14px;
 	}
-	.home-layout :is(.hero, .hero-r, .page, .right) {
+	.home-layout :is(main, .hero, .hero-r, .page, .right) {
 		display: contents;
 	}
 	.hero-brand {
@@ -832,8 +904,8 @@ a:hover, button:hover {
 	body.menu-open .install-box {
 		max-width: none;
 	}
-	body.menu-open main :is(.hero, .hero-brand, .hero-r, .right),
-	body.menu-open .guide-page > article,
+	body.menu-open :is(.hero, .hero-brand, .hero-r, .right),
+	body.menu-open main,
 	body.menu-open .foot {
 		display: none;
 	}
@@ -870,5 +942,37 @@ a:hover, button:hover {
 	}
 	.search-results {
 		grid-template-columns: 1fr;
+	}
+}
+@media print {
+	:root[data-theme="dark"] {
+		--pplnd-paper: #fff;
+		--pplnd-ink: #111;
+		--pplnd-muted: #666;
+		--pplnd-surface: #f2f2ef;
+		--pplnd-search-bg: #c0c1c0;
+		--pplnd-search-muted: #4a4a4a;
+		--pplnd-code-fg: #222630;
+		--pplnd-code-comment: #676173;
+		--pplnd-code-punct: #596271;
+		--pplnd-code-keyword: #a12862;
+		--pplnd-code-type: #6945a5;
+		--pplnd-code-function: #135aab;
+		--pplnd-code-string: #396521;
+		--pplnd-code-constant: #90531b;
+		color-scheme: light;
+	}
+	.ticker,
+	.head,
+	.left,
+	pplnd-search,
+	.go-up-wrap,
+	.brand-canvas,
+	.skip-link {
+		display: none;
+	}
+	*, *::before, *::after {
+		animation: none !important;
+		transition: none !important;
 	}
 }

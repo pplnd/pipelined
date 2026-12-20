@@ -84,12 +84,14 @@
 	line-height: 1.02;
 	letter-spacing: -0.025em;
 }
-.card:hover .specimen {
-	opacity: 0.68;
-}
 .card:hover .card-title {
 	text-decoration: underline;
 	text-underline-offset: 0.12em;
+}
+@media (prefers-reduced-motion: reduce) {
+	.specimen {
+		transition: none;
+	}
 }
 @media (min-width: 768px) {
 	/* The CTA is rotated, so its box rises above the flex gap by about tan(4deg) * width / 2.

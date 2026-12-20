@@ -305,6 +305,20 @@ function deferFooterLogo(): void {
 	syncObservation();
 }
 
+// Article tables are horizontally scrollable boxes. A scroll container that is
+// not focusable cannot be scrolled from the keyboard (WCAG 2.1.1), so a table
+// that actually overflows becomes a tab stop; one that fits stays out of the
+// tab order. Re-evaluated on resize because the overflow depends on width.
+function syncScrollableTables(): void {
+	const apply = (): void => {
+		for (const table of document.querySelectorAll<HTMLTableElement>("article table")) {
+			table.tabIndex = table.scrollWidth > table.clientWidth ? 0 : -1;
+		}
+	};
+	apply();
+	window.addEventListener("resize", apply, { passive: true });
+}
+
 function initShell(): void {
 	const searchEl = document.querySelector<PplndSearch>("pplnd-search");
 	for (const trigger of document.querySelectorAll<HTMLButtonElement>(".search")) {
@@ -438,6 +452,7 @@ function initShell(): void {
 	}
 
 	deferFooterLogo();
+	syncScrollableTables();
 }
 
 if (!customElements.get("pplnd-pm-tabs")) {

@@ -3,8 +3,8 @@ import figureStyles from "../components/GuideFigure.module.css";
 import BaseLayout from "../layouts/BaseLayout.astro";
 ---
 
-<BaseLayout title="404 — Route Not Found" description="The requested route resolved to None." layout="index">
-	<header slot="hero" class="hero">
+<BaseLayout title="Page not found" description="The requested route resolved to None." layout="index" noindex={true}>
+	<div slot="hero" class="hero">
 		<div class="hero-brand">
 			<a class="wordmark" href="/">pipelined</a>
 			<svg class="title-arrow" aria-hidden="true" focusable="false">
@@ -16,9 +16,9 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 			<h1>404</h1>
 			<span class="aside">Result.Err("NOT_FOUND")</span>
 		</div>
-	</header>
+	</div>
 
-	<div class="right">
+	<div class="right" id="page-content" tabindex="-1">
 		<p class="statement not-found-lead">
 			This path resolved to <code>None</code>. The route is unmapped or has moved.
 		</p>

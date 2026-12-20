@@ -55,6 +55,7 @@
 .disclosure tbody th {
 	color: var(--pplnd-ink);
 	border-block-end: 1px solid var(--pplnd-surface);
+	border-block-end: 1px solid color-mix(in srgb, var(--pplnd-muted) 75%, transparent);
 }
 .disclosure tbody tr:last-child th {
 	border-block-end-color: currentColor;

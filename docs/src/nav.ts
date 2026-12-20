@@ -19,6 +19,8 @@ export interface NavLink {
 	readonly slug: string;
 	readonly href: string;
 	readonly desc?: string;
+	/** Search-section label; defaults to the link label. */
+	readonly section?: string;
 }
 
 export type NavEntry = NavGroup | NavLink;
@@ -173,7 +175,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
 				label: "Aborted",
 				slug: "guides/aborted",
 				href: "/guides/aborted/",
-				desc: "Cancellation token and abort signal helpers",
+				desc: "One shared cancellation outcome shape across async engines",
 			},
 			{
 				label: "EventBus",
@@ -392,13 +394,13 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
 				label: "useMachine",
 				slug: "guides/use-machine",
 				href: "/guides/use-machine/",
-				desc: "Subscribe a component to a Machine interpreter",
+				desc: "Interpret and own a machine per component mount",
 			},
 			{
 				label: "useActor",
 				slug: "guides/use-actor",
 				href: "/guides/use-actor/",
-				desc: "Spawn and scope a local actor per component lifecycle",
+				desc: "Subscribe to an externally owned actor with selectors",
 			},
 			{
 				label: "useEventBus",
@@ -464,11 +466,20 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
 		],
 	},
 	{
+		id: "p-mcp",
+		kind: "link",
+		label: "MCP server",
+		slug: "basics/mcp",
+		href: "/basics/mcp/",
+		desc: "Feed declarations, guides, and checked examples to a coding agent",
+	},
+	{
 		id: "p-api",
 		kind: "link",
 		label: "API",
-		slug: "api/readme",
-		href: "/api/readme/",
+		slug: "api",
+		href: "/api/",
+		section: "API Reference",
 		desc: "Generated TypeDoc reference for @pplnd/core",
 	},
 ];
@@ -476,7 +487,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
 export const SEARCH_ITEMS: readonly SearchEntry[] = NAV_ENTRIES.flatMap((entry) =>
 	entry.kind === "group"
 		? entry.items.map((item) => ({ label: item.label, href: item.href, section: entry.label, desc: item.desc ?? "" }))
-		: [{ label: entry.label, href: entry.href, section: "API Reference", desc: entry.desc ?? "" }]
+		: [{ label: entry.label, href: entry.href, section: entry.section ?? entry.label, desc: entry.desc ?? "" }]
 );
 
 export const TICKER_NAMES: readonly string[] = [
