@@ -40,10 +40,10 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
-		"@babel/parser": "8.1.6",
-		"@modelcontextprotocol/client": "2.5.0",
-		"@modelcontextprotocol/node": "2.1.2",
-		"@modelcontextprotocol/server": "2.5.0",
+		"@babel/parser": "8.1.9",
+		"@modelcontextprotocol/client": "2.6.0",
+		"@modelcontextprotocol/node": "2.1.3",
+		"@modelcontextprotocol/server": "2.6.0",
 		"@pplnd/core": "workspace:^",
 		"@pplnd/react": "workspace:^",
 		"@types/node": "catalog:",
